@@ -1,0 +1,337 @@
+<!-- Modals.html: Slot Detail Modal, Booking Result Modal, Stealth Admin Gateway & Global Loading Overlay -->
+
+<!-- 0. Global Loading Overlay -->
+<div id="globalLoadingOverlay" class="loading-overlay">
+  <div class="loading-card">
+    <div class="spinner"></div>
+    <div>
+      <div id="globalLoadingTitle" style="font-weight:700; color:#0f3d68; font-size:14px;">Loading Schedule Matrix...</div>
+      <div id="globalLoadingSub" style="font-size:12px; color:#64748b; margin-top:2px;">Connecting to Lab Oops OS Kernel</div>
+    </div>
+  </div>
+</div>
+
+<!-- 1. Slot Detail Modal -->
+<div id="slotDetailModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeSlotModal()">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="modalTitle" style="margin:0; color:#0f3d68; font-size:16px;">Booking Details</h3>
+      <button type="button" class="btn btn-secondary" onclick="closeSlotModal()">Close</button>
+    </div>
+    <div id="modalBodyContent"></div>
+  </div>
+</div>
+
+<!-- 1b. Booking Submitted Result Modal (iPadOS Safari Popup-Safe) -->
+<div id="bookingResultModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeBookingResultModal()">
+  <div class="modal-box" style="border-top:4px solid #16a34a; max-width:520px;">
+    <div class="modal-header">
+      <h3 id="resultModalTitle" style="margin:0; color:#166534; font-size:16px;">✅ Booking Submitted</h3>
+      <button type="button" class="btn btn-secondary" onclick="closeBookingResultModal()">Close</button>
+    </div>
+    <div id="resultModalBody" style="font-size:13.5px; line-height:1.6; color:#334155;"></div>
+    <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="closeBookingResultModal()">Stay Here</button>
+      <a id="resultDocLinkBtn" href="#" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" class="btn btn-primary" style="text-decoration:none;">Open Booking Tab in Google Docs &rarr;</a>
+    </div>
+  </div>
+</div>
+
+<!-- 1c. Wednesday P8 (30min) Confirmation Modal -->
+<div id="wedP8ConfirmModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeWedP8ConfirmModal()">
+  <div class="modal-box" style="border-top:4px solid #d97706; max-width:460px;">
+    <div class="modal-header">
+      <h3 style="margin:0; color:#9a3412; font-size:16px;">⏱️ Wed P8 (30 Minutes)</h3>
+      <button type="button" class="btn btn-secondary" onclick="closeWedP8ConfirmModal()">Close</button>
+    </div>
+    <div style="font-size:13.5px; line-height:1.5; color:#334155;">
+      <p style="margin-top:0;">Wednesday P8 is <strong>30 minutes</strong> long (<span id="wedP8DateLabel" style="font-weight:700; color:#0f3d68;">-</span>). Proceed?</p>
+      <label class="confirm-check-row" for="wedP8AckCheck">
+        <input type="checkbox" id="wedP8AckCheck" onchange="toggleWedP8ProceedButton(this.checked)">
+        <span>I understand Wed P8 is 30 min.</span>
+      </label>
+    </div>
+    <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="closeWedP8ConfirmModal()">Cancel</button>
+      <button type="button" id="wedP8ProceedBtn" class="btn btn-primary" onclick="confirmWedP8AndSubmit()" disabled>Confirm &amp; Submit</button>
+    </div>
+  </div>
+</div>
+
+<!-- 1d. Staff Review Booking Form Modal (Launched from Approval Queue) -->
+<div id="reviewBookingModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeReviewBookingModal()">
+  <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:920px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="revModalTitle" style="margin:0; color:#0f3d68; font-size:16px;">📋 Review Booking Form</h3>
+        <div id="revModalSub" style="font-size:12px; color:#64748b; margin-top:2px;">-</div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <a id="revBookingDocLink" href="#" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" class="btn btn-secondary" style="text-decoration:none;">Open Doc &rarr;</a>
+        <button type="button" class="btn btn-secondary" onclick="closeReviewBookingModal()">Close</button>
+      </div>
+    </div>
+
+    <input type="hidden" id="revRowNum">
+    <div id="revMetaGrid" class="review-meta-grid"></div>
+
+    <div class="review-section-card" style="background:#f8fafc;">
+      <div class="grid-2" style="margin-bottom:0;">
+        <div>
+          <label style="margin-bottom:6px;">Assign Lab Room * <span style="font-weight:400; color:#64748b; font-size:11.5px;">(# = booked/pending in slot)</span></label>
+          <div id="revRoomRadios" class="radio-pill-group"></div>
+        </div>
+        <div>
+          <label style="margin-bottom:6px;">Assign Supervisor * <span style="font-weight:400; color:#64748b; font-size:11.5px;">(# = active in slot)</span></label>
+          <div id="revSupRadios" class="radio-pill-group"></div>
+          <div id="revSupTeacherWrap" class="hidden" style="margin-top:8px;">
+            <select id="revSupTeacher"></select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <label style="font-size:13px; color:#0f3d68; margin-top:10px;">Requesting Equipment</label>
+    <div class="table-responsive">
+      <table class="edit-items-mini-table">
+        <thead>
+          <tr>
+            <th style="width:13%;">From Lab?</th>
+            <th style="width:27%;">Item Name</th>
+            <th style="width:8%;">Qty</th>
+            <th style="width:18%;">Approval</th>
+            <th style="width:20%;">Comments</th>
+            <th class="rev-clarify-col hidden" style="width:14%;">Clarify?</th>
+          </tr>
+        </thead>
+        <tbody id="revEquipBody"></tbody>
+      </table>
+    </div>
+
+    <label style="font-size:13px; color:#0f3d68; margin-top:8px;">Requesting Chemicals</label>
+    <div class="table-responsive">
+      <table class="edit-items-mini-table">
+        <thead>
+          <tr>
+            <th style="width:12%;">From Lab?</th>
+            <th style="width:22%;">Chemical</th>
+            <th style="width:16%;">State / Conc</th>
+            <th style="width:10%;">Qty</th>
+            <th style="width:16%;">Approval</th>
+            <th style="width:14%;">Comments</th>
+            <th class="rev-clarify-col hidden" style="width:10%;">Clarify?</th>
+          </tr>
+        </thead>
+        <tbody id="revChemBody"></tbody>
+      </table>
+    </div>
+
+    <div class="grid-3" style="margin-top:8px;">
+      <div class="review-section-card">
+        <div class="review-sec-title">Full Procedure</div>
+        <div id="revProcedureText" class="review-sec-body">-</div>
+        <div id="revClarifyProcWrap" class="rev-clarify-panel hidden">
+          <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_proc" onchange="toggleReviewClarifyInput('proc')"> Need Clarify</label>
+          <input type="text" id="revClarQ_proc" class="hidden" placeholder="Question about procedure...">
+        </div>
+      </div>
+      <div class="review-section-card">
+        <div class="review-sec-title">Waste Disposal Plan</div>
+        <div id="revWasteText" class="review-sec-body">-</div>
+        <div id="revClarifyWasteWrap" class="rev-clarify-panel hidden">
+          <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_waste" onchange="toggleReviewClarifyInput('waste')"> Need Clarify</label>
+          <input type="text" id="revClarQ_waste" class="hidden" placeholder="Question about waste plan...">
+        </div>
+      </div>
+      <div class="review-section-card">
+        <div class="review-sec-title">Student Notes</div>
+        <div id="revNotesText" class="review-sec-body">-</div>
+        <div id="revClarifyNotesWrap" class="rev-clarify-panel hidden">
+          <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_notes" onchange="toggleReviewClarifyInput('notes')"> Need Clarify</label>
+          <input type="text" id="revClarQ_notes" class="hidden" placeholder="Question about notes...">
+        </div>
+      </div>
+    </div>
+
+    <div id="revClarifyHistoryBox" class="hidden" style="margin-top:8px;">
+      <label style="font-size:12.5px; color:#9a3412;">Previous Clarification &amp; Student Responses</label>
+      <div class="table-responsive">
+        <table class="clarify-history-table">
+          <thead><tr><th style="width:50%;">Clarification Request (TALT)</th><th style="width:50%;">Student Response</th></tr></thead>
+          <tbody id="revClarifyHistoryBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div style="margin-top:10px;">
+      <label id="revGeneralFeedbackLabel">General Staff Feedback / Remark (required for Reject; optional with item clarify checkboxes)</label>
+      <textarea id="revGeneralFeedback" rows="2" placeholder="Overall remark, rejection reason, or additional clarification question..." oninput="this.classList.remove('input-invalid')"></textarea>
+    </div>
+
+    <div id="revFooterDefault" style="margin-top:16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="closeReviewBookingModal()">Cancel</button>
+      <div id="revActionBtns" style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-danger" onclick="submitReviewDecision('REJECTED', false)">Reject</button>
+        <button type="button" class="btn btn-warn" onclick="enterReviewClarifyMode()">Clarify...</button>
+        <button type="button" class="btn btn-success" onclick="submitReviewDecision('APPROVED', false)">Approve</button>
+      </div>
+    </div>
+
+    <div id="revFooterClarify" class="hidden" style="margin-top:14px; background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div style="font-size:12.5px; color:#92400e;">
+        <strong>Clarification Mode:</strong> Check any items/sections above to flag them for student clarification, enter your questions, then send.
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" onclick="exitReviewClarifyMode()">Cancel Clarify</button>
+        <button type="button" id="revSendClarifyBtn" class="btn btn-warn" onclick="submitReviewDecision('NEEDS CLARIFICATION', false)">Send Clarification Request</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 1e. Staff Edit Booking Modal (Launched from Booking Logs) -->
+<div id="editBookingModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeEditBookingModal()">
+  <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:740px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="editModalTitle" style="margin:0; color:#0f3d68; font-size:16px;">✏️ Edit Booking Details</h3>
+        <div id="editModalSub" style="font-size:12px; color:#64748b; margin-top:2px;">-</div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <a id="editBookingDocLink" href="#" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" class="btn btn-secondary" style="text-decoration:none;">Open Doc &rarr;</a>
+        <button type="button" class="btn btn-secondary" onclick="closeEditBookingModal()">Close</button>
+      </div>
+    </div>
+
+    <input type="hidden" id="editRowNum">
+    <div class="grid-3">
+      <div>
+        <label>Approval Status *</label>
+        <select id="editBookingStatus">
+          <option value="PENDING">PENDING</option>
+          <option value="APPROVED">APPROVED</option>
+          <option value="NEEDS CLARIFICATION">NEEDS CLARIFICATION</option>
+          <option value="REJECTED">REJECTED</option>
+          <option value="UNAVAILABLE (Lab Class)">UNAVAILABLE (Lab Class)</option>
+        </select>
+      </div>
+      <div>
+        <label>Assigned Lab Room</label>
+        <select id="editBookingRoom"></select>
+      </div>
+      <div>
+        <label>Assigned Supervisor</label>
+        <select id="editBookingSup"></select>
+      </div>
+    </div>
+
+    <label style="font-size:13px; color:#0f3d68; margin-top:6px;">Equipment</label>
+    <div class="table-responsive">
+      <table class="edit-items-mini-table">
+        <thead>
+          <tr>
+            <th style="width:26%;">From Lab?</th>
+            <th style="width:48%;">Item Name</th>
+            <th style="width:18%;">Qty</th>
+            <th style="width:8%;"></th>
+          </tr>
+        </thead>
+        <tbody id="editEquipBody"></tbody>
+      </table>
+    </div>
+    <button type="button" class="btn btn-secondary" onclick="addEditEquipRow()" style="margin-bottom:12px;">+ Add Equipment</button>
+
+    <label style="font-size:13px; color:#0f3d68;">Chemicals</label>
+    <div class="table-responsive">
+      <table class="edit-items-mini-table">
+        <thead>
+          <tr>
+            <th style="width:22%;">From Lab?</th>
+            <th style="width:28%;">Chemical Name</th>
+            <th style="width:24%;">State / Conc.</th>
+            <th style="width:12%;">Qty</th>
+            <th style="width:8%;">Unit</th>
+            <th style="width:6%;"></th>
+          </tr>
+        </thead>
+        <tbody id="editChemBody"></tbody>
+      </table>
+    </div>
+    <button type="button" class="btn btn-secondary" onclick="addEditChemRow()" style="margin-bottom:12px;">+ Add Chemical</button>
+
+    <label>Staff Feedback / Remark</label>
+    <textarea id="editBookingFeedback" rows="2" placeholder="Feedback (required if Clarify or Reject)..."></textarea>
+
+    <div id="editFooterDefault" style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="closeEditBookingModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="promptEditBookingEmailChoice()">Save Changes</button>
+    </div>
+
+    <div id="editFooterEmailAsk" class="hidden" style="margin-top:16px; background:#eff6ff; border:1px solid #93c5fd; border-radius:8px; padding:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <span style="font-size:13px; font-weight:700; color:#1e3a8a;">Send notification email listing only changed fields?</span>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" onclick="cancelEditEmailPrompt()">Back</button>
+        <button type="button" id="editSaveSilentBtn" class="btn btn-secondary" onclick="saveEditBookingFromLog(false)">Don't Send Email</button>
+        <button type="button" id="editSaveEmailBtn" class="btn btn-primary" onclick="saveEditBookingFromLog(true)">Send Diff Email &amp; Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 2. Stealth Developer Admin Gateway Modal (Ctrl+Shift+Q or Developer Signature) -->
+<div id="stealthAdminModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeStealthModal()">
+  <div class="modal-box" style="border-top:4px solid #10b981; max-width:540px;">
+    <div class="modal-header">
+      <h3 style="margin:0; color:#0f3d68; font-size:16px; display:flex; align-items:center; gap:8px;">
+        <span>🛡️ Stealth Admin Gateway</span>
+        <span class="version-pill no-sync">Kernel Level</span>
+      </h3>
+      <button type="button" class="btn btn-secondary" onclick="closeStealthModal()">✕</button>
+    </div>
+    
+    <div id="stealthPinSection">
+      <p style="font-size:13px; color:#475569; margin-top:0;">Enter developer security PIN to access the kernel control console:</p>
+      <input type="password" id="stealthPinInput" placeholder="Security PIN" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();verifyStealthPin();}" style="margin-bottom:12px; font-size:16px; letter-spacing:4px; text-align:center;">
+      <button type="button" id="stealthUnlockBtn" class="btn btn-primary" onclick="verifyStealthPin()" style="width:100%; justify-content:center;">Unlock Console</button>
+    </div>
+
+    <div id="stealthControlSection" class="hidden">
+      <!-- Live Operational Diagnostics -->
+      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px 14px; margin-bottom:14px; font-size:12.5px; line-height:1.7;">
+        <div><strong>Current Actor:</strong> <span id="stealthUserEmail" style="color:#0f3d68; font-weight:700;">-</span></div>
+        <div><strong>Active Role:</strong> <span id="stealthUserRole" style="color:#10b981; font-weight:700;">-</span></div>
+        <div><strong>App Version:</strong> <span id="stealthAppVersion" style="font-family:monospace; font-weight:700;">-</span></div>
+        <div><strong>Advance Booking Lead Time:</strong> <span id="stealthAdvanceDays" style="font-weight:700;">-</span> (<span id="stealthLeadLock">-</span>)</div>
+        <div><strong>Ledger Activity:</strong> <span id="stealthQueueStats">-</span></div>
+        <div><strong>Active Project Rosters:</strong> <span id="stealthProjectsCount">-</span></div>
+        <div><strong>Inventory Catalog Size:</strong> <span id="stealthInventoryCount">-</span></div>
+      </div>
+
+      <!-- Quick Operational Actions -->
+      <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+        <button type="button" id="flushCacheBtn" class="btn btn-secondary" onclick="flushAdminCacheFromModal()" style="justify-content:center; background:#0f3d68;">⚡ Flush RAM Cache &amp; Re-Sync Config</button>
+        <button type="button" class="btn btn-secondary" onclick="triggerClientRefresh()" style="justify-content:center;">🔄 Force Reload Client App State</button>
+        <button type="button" class="btn btn-secondary" onclick="toggleViewMode(); closeStealthModal();" style="justify-content:center;">👁️ Toggle View Simulator (Staff ⇄ Student)</button>
+      </div>
+
+      <!-- Google Chat Space Webhook Controls -->
+      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <strong style="color:#0f3d68;">💬 TALT Google Chat Webhook</strong>
+          <span id="stealthGChatStatus" style="font-weight:700; color:#64748b;">Checking...</span>
+        </div>
+        <input type="url" id="stealthGChatWebhookInput" placeholder="https://chat.googleapis.com/v1/spaces/.../messages?key=...&token=..." style="margin-bottom:8px; font-size:12px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="saveGChatBtn" class="btn btn-primary" onclick="saveGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Save Webhook</button>
+          <button type="button" id="testGChatBtn" class="btn btn-secondary" onclick="testGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Send Test Ping</button>
+        </div>
+      </div>
+
+      <!-- Ecosystem Workspace Deep Links (populated dynamically after server PIN verification) -->
+      <div style="border-top:1px solid #e2e8f0; padding-top:10px; font-size:11.5px; color:#64748b;">
+        <div style="font-weight:700; margin-bottom:6px; color:#334155;">Ecosystem Resource Direct Links:</div>
+        <div id="stealthEcosystemLinks" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>
+      </div>
+    </div>
+  </div>
+</div>

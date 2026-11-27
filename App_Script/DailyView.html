@@ -1,0 +1,31 @@
+<!-- DailyView.html: Tab 2 - Role-Adaptive Daily View (Single-Column Student vs 3-Room Matrix Staff) -->
+<div id="calTab" class="hidden">
+  <div class="cal-toolbar">
+    <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="switchTab('weekTab', document.getElementById('navWeekBtn'))">&larr; Back to Week</button>
+      <div class="daily-nav-group">
+        <button type="button" id="dailyPrevBtn" class="btn btn-secondary btn-compact" onclick="navigateDailyDate(-1)" title="Previous School Date">&lt;</button>
+        <button type="button" id="dailyTodayBtn" class="btn btn-secondary btn-compact" onclick="jumpToDailyToday()" title="Jump to Today">Today</button>
+        <button type="button" id="dailyNextBtn" class="btn btn-secondary btn-compact" onclick="navigateDailyDate(1)" title="Next School Date">&gt;</button>
+        <div>
+          <label style="margin:0 0 3px 0; font-size:12px;">Select School Date:</label>
+          <select id="calDateFilter" onchange="renderCalendarGrid()" style="width:270px; max-width:100%;"></select>
+        </div>
+      </div>
+    </div>
+    <div id="dayMetaBanner" style="font-size:13.5px; font-weight:700; color:#0f3d68;"></div>
+    <div style="font-size:12px; display:flex; gap:6px; flex-wrap:wrap;">
+      <span class="legend-pill legend-open">Open (Book)</span>
+      <span class="legend-pill legend-pending">Pending</span>
+      <span class="legend-pill legend-approved">Approved</span>
+      <span class="legend-pill legend-class">Lab Class</span>
+    </div>
+  </div>
+
+  <div id="dailyTableWrapper" class="table-responsive">
+    <table>
+      <thead id="calendarGridHead"></thead>
+      <tbody id="calendarGridBody"></tbody>
+    </table>
+  </div>
+</div>

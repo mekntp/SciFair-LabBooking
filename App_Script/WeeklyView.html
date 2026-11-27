@@ -1,0 +1,21 @@
+<!-- WeeklyView.html: Tab 1 - Aligned 5-Day School Calendar View -->
+<div id="weekTab">
+  <div class="cal-toolbar">
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary" onclick="jumpToCurrentWeek()">This Week</button>
+      <button type="button" class="btn btn-secondary" onclick="changeWeek(-7)">&lt; Prev Week</button>
+      <button type="button" class="btn btn-secondary" onclick="changeWeek(7)">Next Week &gt;</button>
+      <strong id="weekTitleLabel" style="font-size:16px; margin-left:8px; color:#0f3d68;"></strong>
+    </div>
+    <div style="font-size:12px; display:flex; gap:6px; flex-wrap:wrap;">
+      <span class="legend-pill legend-open">Open (Click to Book)</span>
+      <span class="legend-pill legend-pending">Pending</span>
+      <span class="legend-pill legend-approved">Approved</span>
+      <span class="legend-pill legend-class">Lab Class</span>
+    </div>
+  </div>
+
+  <div class="week-grid-scroll">
+    <div class="week-grid" id="weekGridContainer"></div>
+  </div>
+</div>

@@ -1,0 +1,657 @@
+/**
+ * 02_DatabaseService.js
+ * Spreadsheet Operations, Lock Wrapper, Header Mapping, Schedule Synchronization & Triggers
+ * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ */
+
+const BACKEND_QUEUE_HEADERS_ = [
+  'Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members',
+  'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status',
+  'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab',
+  'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON'
+];
+
+const BACKEND_LOGS_HEADERS_ = [
+  'Log Timestamp', 'Reviewer Email', 'Booking ID', 'Date', 'Period', 'Project Name',
+  'Action / Decision', 'Assigned Room', 'Assigned Supervisor', 'TALT Feedback',
+  'Booking Tab URL', 'Booking Tab'
+];
+
+/**
+ * Safely parses a JSON array/object stored in spreadsheet cells.
+ * @param {string} raw
+ * @param {*} fallback
+ * @returns {*}
+ */
+function parseJsonSafe_(raw, fallback) {
+  try {
+    const parsed = JSON.parse(raw || '');
+    return parsed == null ? fallback : parsed;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+/**
+ * Ensures Backend Queue / Logs headers include Booking Tab URL (renamed from Google Doc URL)
+ * and Booking Tab without overwriting existing cell data.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
+ * @param {Array<string>} expectedHeaders
+ */
+function ensureBackendHeaders_(sheet, expectedHeaders) {
+  if (!sheet || !Array.isArray(expectedHeaders) || expectedHeaders.length === 0) return;
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, expectedHeaders.length).setValues([expectedHeaders]);
+    return;
+  }
+  const width = Math.max(expectedHeaders.length, sheet.getLastColumn());
+  const curHeaders = sheet.getRange(1, 1, 1, width).getValues()[0];
+  let changed = false;
+  for (let c = 0; c < expectedHeaders.length; c++) {
+    const curVal = String(curHeaders[c] || '').trim();
+    const wantVal = expectedHeaders[c];
+    if (!curVal || (wantVal === 'Booking Tab URL' && curVal.toLowerCase() === 'google doc url')) {
+      curHeaders[c] = wantVal;
+      changed = true;
+    }
+  }
+  if (changed) {
+    sheet.getRange(1, 1, 1, expectedHeaders.length).setValues([curHeaders.slice(0, expectedHeaders.length)]);
+  }
+}
+
+/**
+ * Formula Injection Guard: prefixes dangerous leading characters (=, +, -, @, \t, \r) with a single quote.
+ * @param {*} val
+ * @returns {*}
+ */
+function sanitizeFormulaCell_(val) {
+  if (typeof val !== 'string') return val;
+  return (/^[=+\-@\t\r]/.test(val) || /^[=+\-@\t\r]/.test(val.trim())) ? "'" + val : val;
+}
+
+/**
+ * Header-based column mapper to avoid fragile positional assumptions across sheets.
+ * Accepts candidate prefixes (lowercased) per canonical key; throws SCHEMA_HEADER_MISMATCH if missing.
+ * @param {Array} headerRow
+ * @param {Object<string, Array<string>>} requiredSpecs
+ * @returns {Object<string, number>}
+ */
+function mapHeaders_(headerRow, requiredSpecs) {
+  const normHeaders = (headerRow || []).map(h => String(h || '').toLowerCase().trim());
+  const idxMap = {};
+  Object.keys(requiredSpecs).forEach(key => {
+    const candidates = requiredSpecs[key] || [key.toLowerCase()];
+    let found = -1;
+    // Exact match pass first
+    for (const c of candidates) {
+      found = normHeaders.indexOf(c.toLowerCase());
+      if (found !== -1) break;
+    }
+    // Prefix match pass second (handles descriptive headers like "Members (Nickname)" or "Role (TALT / ...)")
+    if (found === -1) {
+      for (const c of candidates) {
+        found = normHeaders.findIndex(h => h.startsWith(c.toLowerCase()));
+        if (found !== -1) break;
+      }
+    }
+    // Substring match pass third (handles headers like "Project Doc URL", "Booking Doc Link", etc.)
+    if (found === -1) {
+      for (const c of candidates) {
+        found = normHeaders.findIndex(h => h.includes(c.toLowerCase()));
+        if (found !== -1) break;
+      }
+    }
+    if (found === -1) {
+      throw new Error('SCHEMA_HEADER_MISMATCH:' + key);
+    }
+    idxMap[key] = found;
+  });
+  return idxMap;
+}
+
+/**
+ * Concurrency lock wrapper with mandatory SpreadsheetApp.flush() prior to lock release.
+ * Never swallows lock timeouts or falls back silently.
+ * @param {number} timeoutMs
+ * @param {Function} fn
+ * @returns {*}
+ */
+function withScriptLock_(timeoutMs, fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(timeoutMs)) {
+    throw new Error('LOCK_TIMEOUT: Server busy processing another booking request, please retry.');
+  }
+  try {
+    const result = fn();
+    SpreadsheetApp.flush();
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 1. Populates the student-facing Schedule sheet from the Temp staging sheet (4 rows/day)
+ */
+function populateScheduleFromTemp_() {
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const tempSheet = studentSS.getSheetByName('Temp');
+  const schedSheet = studentSS.getSheetByName('Schedule');
+
+  if (!tempSheet) {
+    throw new Error('Sheet named "Temp" was not found in the Student Workbook.');
+  }
+
+  const tempData = tempSheet.getDataRange().getValues();
+  const startRow = (tempData[0][0] instanceof Date || String(tempData[0][0]).match(/^\d{4}-\d{2}-\d{2}/)) ? 0 : 1;
+
+  schedSheet.clear();
+  const headers = ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'];
+  schedSheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#fff2cc');
+  schedSheet.setFrozenRows(1);
+
+  const outputRows = [];
+  for (let i = startRow; i < tempData.length; i++) {
+    const rawDate = tempData[i][0];
+    if (!rawDate) continue;
+    const dateVal = rawDate instanceof Date
+      ? Utilities.formatDate(rawDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd')
+      : String(rawDate).trim();
+    const dayType = String(tempData[i][1] || '').trim();
+    const bellSched = String(tempData[i][2] || '').trim();
+    const p8Label = (bellSched.toLowerCase() === 'wed') ? 'P8 (30min)' : 'P8';
+
+    ['P4', 'P5', 'P6', p8Label].forEach(periodLabel => {
+      outputRows.push([dateVal, dayType, bellSched, periodLabel, '', 'OPEN', '', '', '']);
+    });
+  }
+
+  if (outputRows.length > 0) {
+    schedSheet.getRange(2, 1, outputRows.length, 9).setValues(outputRows);
+    schedSheet.getRange(2, 1, outputRows.length, 1).setNumberFormat('yyyy-mm-dd');
+  }
+
+  applyDataValidations_();
+  setupTriggers_();
+  SpreadsheetApp.flush();
+}
+
+/**
+ * 2. Applies Data Validation Rules Across Both Workbooks dynamically beyond row 500.
+ * Explicitly removes and clears validations on Student!Schedule columns G and H (Supervisor / Lab Room summaries).
+ */
+function applyDataValidations_() {
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+
+  const schedSheet = studentSS.getSheetByName('Schedule');
+  const queueSheet = backendSS.getSheetByName('Queue');
+
+  const supNames = [...new Set(
+    readSupervisorsDirectory_().map(s => s.displayName).filter(Boolean)
+  )];
+  const supListRule = SpreadsheetApp.newDataValidation().requireValueInList(supNames, true).setAllowInvalid(true).build();
+
+  const schedLastRow = Math.max(2, schedSheet ? schedSheet.getLastRow() : 2);
+  const uniqueDates = schedSheet ? [...new Set(
+    schedSheet.getRange(`A2:A${schedLastRow}`).getValues().flat()
+      .map(d => d instanceof Date ? Utilities.formatDate(d, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(d).trim())
+      .filter(Boolean)
+  )] : [];
+  const dateListRule = SpreadsheetApp.newDataValidation().requireValueInList(uniqueDates, true).setAllowInvalid(true).build();
+
+  const roomRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.LAB_ROOMS, true).setAllowInvalid(true).build();
+  const queueStatusRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.QUEUE_STATUSES, true).build();
+  const schedStatusRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.SCHED_STATUSES, true).setAllowInvalid(true).build();
+
+  if (queueSheet) {
+    const queueMaxRow = Math.max(500, queueSheet.getLastRow() + 200);
+    if (uniqueDates.length > 0) queueSheet.getRange(`C2:C${queueMaxRow}`).setDataValidation(dateListRule);
+    queueSheet.getRange(`J2:J${queueMaxRow}`).setDataValidation(roomRule);
+    if (supNames.length > 0) queueSheet.getRange(`K2:K${queueMaxRow}`).setDataValidation(supListRule);
+    queueSheet.getRange(`L2:L${queueMaxRow}`).setDataValidation(queueStatusRule);
+  }
+
+  if (schedSheet && schedLastRow >= 2) {
+    schedSheet.getRange(`F2:F${schedLastRow}`).setDataValidation(schedStatusRule);
+    schedSheet.getRange(`G2:H${schedLastRow}`).clearDataValidations();
+  }
+}
+
+/**
+ * 3. Rebuilds the Matching (Date + Period) Row in Student Schedule Sheet
+ * @param {string} dateStr
+ * @param {string} period
+ */
+function rebuildScheduleSlotRow_(dateStr, period) {
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const schedSheet = studentSS.getSheetByName('Schedule');
+  const queueSheet = backendSS.getSheetByName('Queue');
+  if (!schedSheet || !queueSheet) return;
+
+  const queueData = queueSheet.getDataRange().getValues().slice(1);
+  const basePeriod = period.startsWith('P8') ? 'P8' : period;
+
+  const matchingEntries = queueData.filter(r => {
+    const d = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2]).trim();
+    const p = String(r[3]).trim();
+    const pBase = p.startsWith('P8') ? 'P8' : p;
+    const st = String(r[11]).trim();
+    return d === dateStr && pBase === basePeriod && st !== 'REJECTED';
+  });
+
+  const schedData = schedSheet.getDataRange().getValues();
+  for (let i = 1; i < schedData.length; i++) {
+    const d = schedData[i][0] instanceof Date ? Utilities.formatDate(schedData[i][0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(schedData[i][0]).trim();
+    const p = String(schedData[i][3]).trim();
+    const pBase = p.startsWith('P8') ? 'P8' : p;
+
+    if (d === dateStr && pBase === basePeriod) {
+      if (matchingEntries.length === 0) {
+        schedSheet.getRange(i + 1, 5, 1, 5).setValues([['', 'OPEN', '', '', '']]);
+      } else {
+        const titles = matchingEntries.map((m, idx) => `${idx + 1}. ${m[4]} [${m[11]}]`).join('\n');
+        const sups = matchingEntries.map((m, idx) => `${idx + 1}. ${m[10] || 'TBD'}`).join('\n');
+        const rooms = matchingEntries.map((m, idx) => `${idx + 1}. ${m[9] || 'TBD'}`).join('\n');
+        const remarks = matchingEntries.map((m, idx) => m[15] ? `${idx + 1}. ${m[15]}` : '').filter(Boolean).join('\n');
+
+        const hasPending = matchingEntries.some(m => m[11] === 'PENDING' || m[11] === 'NEEDS CLARIFICATION');
+        const hasBlockedClass = matchingEntries.some(m => m[11] === 'UNAVAILABLE (Lab Class)');
+        const summaryStatus = hasBlockedClass ? 'UNAVAILABLE (Lab Class)' : (hasPending ? 'PARTIAL / PENDING' : 'BOOKED');
+
+        schedSheet.getRange(i + 1, 5, 1, 5).setValues([[titles, summaryStatus, sups, rooms, remarks]]);
+      }
+      return;
+    }
+  }
+}
+
+/**
+ * 4. Filters Supervisor Dropdown Against Cross-Room Conflicts (includes NEEDS CLARIFICATION holds)
+ */
+function updateSupervisorDropdownForRow_(queueSheet, targetRow, dateStr, period, selectedRoom) {
+  const directory = readSupervisorsDirectory_();
+  const allSupervisors = [...new Set(directory.map(s => s.displayName).filter(Boolean))];
+
+  const basePeriod = period.startsWith('P8') ? 'P8' : period;
+  const allQueue = queueSheet.getDataRange().getValues().slice(1);
+  const conflictedNorms = new Set();
+
+  allQueue.forEach(r => {
+    const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2]).trim();
+    const rPeriod = String(r[3]).trim();
+    const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
+    const rRoom = String(r[9]).trim();
+    const rSup = String(r[10]).trim();
+    const rStatus = String(r[11]).trim();
+
+    if (rDate === dateStr && rBase === basePeriod && rSup && rRoom && rRoom !== selectedRoom && ['APPROVED', 'PENDING', 'NEEDS CLARIFICATION'].includes(rStatus)) {
+      conflictedNorms.add(rSup.toLowerCase());
+      const entry = directory.find(s => s.displayName.toLowerCase() === rSup.toLowerCase() || s.name.toLowerCase() === rSup.toLowerCase());
+      if (entry) {
+        conflictedNorms.add(entry.displayName.toLowerCase());
+        conflictedNorms.add(entry.name.toLowerCase());
+      }
+    }
+  });
+
+  const validList = allSupervisors.filter(supDisplay => {
+    const entry = directory.find(s => s.displayName === supDisplay);
+    if (conflictedNorms.has(supDisplay.toLowerCase())) return false;
+    if (entry && conflictedNorms.has(entry.name.toLowerCase())) return false;
+    return true;
+  });
+  const rule = SpreadsheetApp.newDataValidation().requireValueInList(validList, true).build();
+  queueSheet.getRange(targetRow, 11).setDataValidation(rule);
+}
+
+/**
+ * Formats an equipment or chemical list deterministically for change-diff comparisons and email summaries.
+ * @param {Array<Object>} items
+ * @param {boolean} isChemical
+ * @returns {string}
+ */
+function summarizeItemsList_(items, isChemical) {
+  if (!Array.isArray(items) || items.length === 0) return 'None';
+  return items.map(item => {
+    const src = item.fromLab === 'Yes' ? 'Lab' : 'Own';
+    const app = item.approval && item.approval !== 'Pending' && item.approval !== 'Bring own'
+      ? ` [${item.approval}${item.remark ? ': ' + item.remark : ''}]`
+      : (item.remark ? ` [${item.remark}]` : '');
+    if (isChemical) {
+      const conc = (item.state === 'Liquid' && item.concentration) ? ` ${item.concentration}` : '';
+      return `[${src}] ${item.name} (${item.state}${conc}) x ${item.qty}${item.unit || ''}${app}`;
+    }
+    return `[${src}] ${item.name} x ${item.qty}${app}`;
+  }).join('; ');
+}
+
+/**
+ * Normalizes a 21-column Backend!Queue row into a consistent booking record object.
+ * @param {Array} r
+ * @param {number} rowNum
+ * @returns {Object}
+ */
+function parseQueueRow_(r, rowNum) {
+  const bookingId = String(r[0] || '').trim();
+  const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
+  const period = String(r[3] || '').trim();
+  const equipRaw = parseJsonSafe_(r[12], []);
+  const chemRaw = parseJsonSafe_(r[13], []);
+  const clarifyRaw = parseJsonSafe_(r[20], []);
+
+  const normItems = (arr) => (Array.isArray(arr) ? arr : []).map(it => Object.assign({}, it, {
+    approval: String(it.approval || (it.fromLab === 'Yes' ? 'Pending' : 'Bring own')).trim(),
+    remark: String(it.remark || '').trim()
+  }));
+
+  return {
+    rowNum: rowNum,
+    bookingId: bookingId,
+    timestamp: r[1] instanceof Date ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[1] || ''),
+    date: rDate,
+    period: period,
+    projectName: String(r[4] || '').trim(),
+    grade: String(r[5] || '').trim(),
+    members: String(r[6] || '').trim(),
+    memberEmails: String(r[7] || '').trim(),
+    teacher: String(r[8] || '').trim(),
+    labRoom: String(r[9] || '').trim(),
+    supervisor: String(r[10] || '').trim(),
+    status: String(r[11] || '').trim(),
+    equipment: normItems(equipRaw),
+    chemicals: normItems(chemRaw),
+    docUrl: String(r[14] || '').trim(),
+    feedback: String(r[15] || '').trim(),
+    tabTitle: String(r[16] || '').trim() ||
+      (bookingId && !bookingId.startsWith('BLK-') && rDate && period ? formatBookingTabTitle_(rDate, period) : ''),
+    procedure: String(r[17] || '').trim(),
+    wasteDisposal: String(r[18] || '').trim(),
+    notes: String(r[19] || '').trim(),
+    clarificationLog: Array.isArray(clarifyRaw) ? clarifyRaw : []
+  };
+}
+
+/**
+ * Shared append-only writer for Backend!Logs.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {string} reviewer
+ * @param {Object} entry
+ */
+function appendAuditLogRow_(backendSS, reviewer, entry) {
+  let logsSheet = backendSS.getSheetByName('Logs');
+  if (!logsSheet) {
+    logsSheet = backendSS.insertSheet('Logs');
+  }
+  ensureBackendHeaders_(logsSheet, BACKEND_LOGS_HEADERS_);
+
+  logsSheet.appendRow([
+    new Date(),
+    sanitizeFormulaCell_(reviewer),
+    entry.bookingId,
+    entry.dateStr,
+    entry.period,
+    sanitizeFormulaCell_(String(entry.projectName || '')),
+    entry.actionLabel,
+    entry.labRoom || '',
+    entry.supervisor || '',
+    sanitizeFormulaCell_(String(entry.feedback || '')),
+    entry.docUrl || '',
+    entry.tabTitle || ''
+  ]);
+}
+
+/**
+ * 5. Finalizes Status Changes, Syncs Doc Tab, Records Audit Log & Dispatches Notifications
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
+ * @param {number} row
+ * @param {string} status
+ * @param {string} [actorEmail]
+ * @param {Object} [prevSnapshot]
+ */
+function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorEmail, prevSnapshot, docSyncExtra) {
+  const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+  const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
+  const parsedRec = parseQueueRow_(rowValues, row);
+  const bookingId = parsedRec.bookingId;
+  const period = parsedRec.period;
+  const projectName = parsedRec.projectName;
+  const memberEmails = parsedRec.memberEmails;
+  const labRoom = parsedRec.labRoom;
+  const supervisor = parsedRec.supervisor;
+  const docUrl = parsedRec.docUrl;
+  const feedback = parsedRec.feedback;
+  const dateStr = parsedRec.date;
+  const tabTitle = parsedRec.tabTitle;
+
+  rebuildScheduleSlotRow_(dateStr, period);
+
+  // Two-way update of Status, Assigned Room, Supervisor, TALT Comments, Item Approval/Remarks & Clarification Log in Doc tab
+  try {
+    if (docUrl) {
+      updateBookingTabReviewFields_(docUrl, {
+        status: status,
+        labRoom: labRoom,
+        supervisor: supervisor,
+        feedback: feedback,
+        prevStatus: prevSnapshot && prevSnapshot.status,
+        prevRoom: prevSnapshot && prevSnapshot.labRoom,
+        prevSupervisor: prevSnapshot && prevSnapshot.supervisor,
+        prevFeedback: prevSnapshot && prevSnapshot.feedback
+      });
+      if (docSyncExtra && docSyncExtra.syncItems) {
+        updateBookingTabItems_(docUrl, parsedRec.equipment, parsedRec.chemicals);
+      }
+      if ((docSyncExtra && docSyncExtra.syncClarifications) || parsedRec.clarificationLog.length > 0) {
+        updateBookingTabClarificationTable_(docUrl, parsedRec.clarificationLog);
+      }
+    }
+  } catch (docSyncErr) {
+    Logger.log('[DatabaseService] Doc review sync warning: ' + docSyncErr.message);
+  }
+
+  const reviewer = actorEmail || getTriggerActorEmail_() || 'Lab Staff';
+  appendAuditLogRow_(backendSS, reviewer, {
+    bookingId: bookingId,
+    dateStr: dateStr,
+    period: period,
+    projectName: projectName,
+    actionLabel: status,
+    labRoom: labRoom,
+    supervisor: supervisor,
+    feedback: feedback,
+    docUrl: docUrl,
+    tabTitle: tabTitle
+  });
+  SpreadsheetApp.flush();
+
+  dispatchBookingDecisionNotification_({
+    status: status,
+    bookingId: bookingId,
+    tabTitle: tabTitle,
+    dateStr: dateStr,
+    period: period,
+    projectName: projectName,
+    labRoom: labRoom,
+    supervisor: supervisor,
+    feedback: feedback,
+    docUrl: docUrl,
+    memberEmails: memberEmails,
+    clarificationItems: (docSyncExtra && docSyncExtra.clarificationItems) || null,
+    cancelledByStudent: Boolean(docSyncExtra && docSyncExtra.cancelledByStudent),
+    actorEmail: reviewer
+  });
+}
+
+/**
+ * 6. Automated Triggers Configuration
+ */
+function setupTriggers_() {
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+
+  ScriptApp.newTrigger('onBackendEdit').forSpreadsheet(backendSS).onEdit().create();
+  ScriptApp.newTrigger('hidePastWeekRows').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(8).create();
+  ScriptApp.newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(7).create();
+}
+
+/**
+ * Backend Spreadsheet On-Edit Trigger
+ */
+function onBackendEdit(e) {
+  if (!e || !e.range) return;
+  const sheet = e.range.getSheet();
+  if (sheet.getName() !== 'Queue') return;
+
+  const row = e.range.getRow();
+  const col = e.range.getColumn();
+  if (row < 2) return;
+
+  const rowValues = sheet.getRange(row, 1, 1, 16).getValues()[0];
+  const dateStr = rowValues[2] instanceof Date ? Utilities.formatDate(rowValues[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rowValues[2]).trim();
+  const period = String(rowValues[3]).trim();
+  const labRoom = String(rowValues[9]).trim();
+  const status = String(rowValues[11]).trim();
+
+  if (col === 10) {
+    updateSupervisorDropdownForRow_(sheet, row, dateStr, period, labRoom);
+    rebuildScheduleSlotRow_(dateStr, period);
+    return;
+  }
+
+  if (col === 11) {
+    rebuildScheduleSlotRow_(dateStr, period);
+    return;
+  }
+
+  if (col === 12) {
+    if (status === 'APPROVED') {
+      const cfg = getConfigMap_();
+      const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+      const allQueue = sheet.getDataRange().getValues().slice(1);
+      let roomCount = 0;
+      allQueue.forEach(r => {
+        const d = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2]).trim();
+        if (d === dateStr && String(r[3]).trim() === period && String(r[9]).trim() === labRoom && String(r[11]).trim() === 'APPROVED') {
+          roomCount++;
+        }
+      });
+      if (roomCount > maxCap) {
+        try {
+          const ui = SpreadsheetApp.getUi();
+          const resp = ui.alert(
+            'Room Capacity Warning',
+            `${labRoom} now has ${roomCount} approved projects for ${dateStr} (${period}) (soft cap: ${maxCap}). Click OK to override, or Cancel to revert to PENDING.`,
+            ui.ButtonSet.OK_CANCEL
+          );
+          if (resp !== ui.Button.OK) {
+            sheet.getRange(row, 12).setValue('PENDING');
+            return;
+          }
+        } catch (uiErr) {}
+      }
+    }
+    const triggerUser = (e && e.user && typeof e.user.getEmail === 'function') ? e.user.getEmail() : '';
+    const prevSnap = {
+      status: (e && e.oldValue) ? String(e.oldValue).trim() : '',
+      labRoom: labRoom,
+      supervisor: String(rowValues[10] || '').trim(),
+      feedback: String(rowValues[15] || '').trim()
+    };
+    finalizeBookingStatusChange_(e.source, sheet, row, status, triggerUser, prevSnap);
+  }
+}
+
+/**
+ * Saturday Schedule Hygiene
+ */
+function hidePastWeekRows() {
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const schedSheet = studentSS.getSheetByName('Schedule');
+  if (!schedSheet) return;
+
+  const data = schedSheet.getDataRange().getValues();
+  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+
+  for (let i = 1; i < data.length; i++) {
+    const d = data[i][0] instanceof Date ? Utilities.formatDate(data[i][0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(data[i][0]).trim();
+    if (d && d < todayStr) {
+      schedSheet.hideRows(i + 1);
+    }
+  }
+}
+
+function menuPopulateSchedule() {
+  populateScheduleFromTemp_();
+  SpreadsheetApp.getUi().alert('✅ Schedule successfully rebuilt from Temp sheet.');
+}
+
+function menuApplyValidations() {
+  applyDataValidations_();
+  SpreadsheetApp.getUi().alert('✅ Data validations refreshed across Queue and Schedule (Schedule G & H cleared).');
+}
+
+/**
+ * Schema migration helper runnable from Sheets menu:
+ * 1) Renames Queue!O1 & Logs!K1 to 'Booking Tab URL' and adds/backfills 'Booking Tab' in Queue!Q & Logs!L
+ * 2) Does NOT add Tab URL or Booking Tab columns to Student!Schedule
+ * 3) Clears Schedule G & H validations and reapplies clean validations
+ */
+function restructureSheetsSchema_() {
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const queueSheet = backendSS.getSheetByName('Queue');
+  const logsSheet = backendSS.getSheetByName('Logs');
+  let queueUpdated = 0;
+  let logsUpdated = 0;
+
+  if (queueSheet) {
+    ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+    const qRows = queueSheet.getDataRange().getValues();
+    for (let i = 1; i < qRows.length; i++) {
+      const r = qRows[i];
+      const bookingId = String(r[0] || '').trim();
+      if (!bookingId) continue;
+      const dateStr = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
+      const period = String(r[3] || '').trim();
+      const existingTab = String(r[16] || '').trim();
+      if (!existingTab && !bookingId.startsWith('BLK-') && dateStr && period) {
+        queueSheet.getRange(i + 1, 17).setValue(formatBookingTabTitle_(dateStr, period));
+        queueUpdated++;
+      }
+    }
+  }
+
+  if (logsSheet) {
+    ensureBackendHeaders_(logsSheet, BACKEND_LOGS_HEADERS_);
+    const lRows = logsSheet.getDataRange().getValues();
+    for (let i = 1; i < lRows.length; i++) {
+      const r = lRows[i];
+      const bookingId = String(r[2] || '').trim();
+      if (!bookingId) continue;
+      const dateStr = r[3] instanceof Date ? Utilities.formatDate(r[3], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[3] || '').trim();
+      const period = String(r[4] || '').trim();
+      const existingTab = String(r[11] || '').trim();
+      if (!existingTab && !bookingId.startsWith('BLK-') && dateStr && period) {
+        logsSheet.getRange(i + 1, 12).setValue(formatBookingTabTitle_(dateStr, period));
+        logsUpdated++;
+      }
+    }
+  }
+
+  applyDataValidations_();
+  SpreadsheetApp.flush();
+  return { queueBackfilled: queueUpdated, logsBackfilled: logsUpdated };
+}
+
+function menuRestructureSheets() {
+  const res = restructureSheetsSchema_();
+  SpreadsheetApp.getUi().alert(
+    `✅ Sheets restructured cleanly:\n` +
+    `• Queue & Logs headers migrated to Booking Tab URL + Booking Tab\n` +
+    `• Backfilled Booking Tab on ${res.queueBackfilled} Queue row(s) and ${res.logsBackfilled} Log row(s)\n` +
+    `• Removed data validations from Student!Schedule cols G & H (no Tab URL added to Student sheets)`
+  );
+}

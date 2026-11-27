@@ -1,0 +1,168 @@
+{
+  "schemaVersion": "1.0.0",
+  "suite": "Science Fair Lab Booking Workflow — Dummy Test Group",
+  "generatedAt": "2026-11-25T14:48:00+07:00",
+  "timezone": "Asia/Bangkok",
+  "testPolicy": {
+    "roleMode": "Viewing as Student",
+    "verifyApprovalAutomatically": false,
+    "approvalNote": "Approval workflow is intentionally left PENDING for manual staff testing."
+  },
+  "project": {
+    "lookupName": "Dummy",
+    "fallbackProjectId": "G10-TEST",
+    "projectName": "Dummy Test",
+    "grade": "G10",
+    "allowedLunchPeriod": "P6",
+    "docUrl": "https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.7dvdqppgj5gm",
+    "docId": "1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68",
+    "docTabId": "t.7dvdqppgj5gm"
+  },
+  "offlineSeedInventory": [
+    { "category": "Equipment", "name": "Hotplate stirrer", "type": "Tool", "totalStock": 8, "unit": "pcs", "notes": "Live inventory match" },
+    { "category": "Equipment", "name": "Beaker 100mL", "type": "Glassware", "totalStock": 20, "unit": "pcs", "notes": "Live inventory match" },
+    { "category": "Chemical", "name": "Hydrochloric Acid (HCl)", "type": "Liquid", "totalStock": 500, "unit": "mL", "notes": "Live inventory match" },
+    { "category": "Chemical", "name": "Sodium Chloride (NaCl)", "type": "Solid", "totalStock": 500, "unit": "g", "notes": "Live inventory match" }
+  ],
+  "bookings": [
+    {
+      "caseId": "MOCK-BOOK-THU-P6",
+      "label": "Thursday Nov 26 — Period P6 (Borrowed + Non-Borrowed Equipment + Chemicals)",
+      "date": "2026-11-26",
+      "dayOfWeek": "Thu",
+      "period": "P6",
+      "requiresChemical": true,
+      "equipment": [
+        {
+          "fromLab": "Yes",
+          "name": "Hotplate stirrer",
+          "qty": 1,
+          "liveFallbackCategory": "Equipment"
+        },
+        {
+          "fromLab": "Yes",
+          "name": "Beaker 100mL",
+          "qty": 2,
+          "liveFallbackCategory": "Equipment"
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Digital Kitchen Scale (0.1g)",
+          "qty": 1
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Plastic Sample Cups",
+          "qty": 6
+        }
+      ],
+      "chemicals": [
+        {
+          "fromLab": "Yes",
+          "name": "Hydrochloric Acid (HCl)",
+          "state": "Liquid",
+          "concentration": "0.5M",
+          "qty": 25,
+          "unit": "mL",
+          "liveFallbackCategory": "Chemical"
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Sodium Bicarbonate (Baking Soda)",
+          "state": "Solid",
+          "concentration": "",
+          "qty": 15,
+          "unit": "g"
+        }
+      ],
+      "procedure": "1. Label 3 Plastic Sample Cups (Control, Trial A, Trial B) and weigh 5.0 g of Sodium Bicarbonate per cup using the student Digital Kitchen Scale.\n2. Using a lab Beaker 100mL, prepare 25 mL of 0.5M Hydrochloric Acid (HCl) solution and warm gently on the Hotplate stirrer to 35 C.\n3. Add the pre-weighed Sodium Bicarbonate into the beaker, record effervescence reaction time, and measure final pH/temperature stability.\n4. Repeat twice across cups and log observations in the group notebook.",
+      "wasteDisposal": "Neutralize residual 0.5M HCl mixture with excess Sodium Bicarbonate until bubbling ceases and pH tests neutral (pH 6-8), then flush down the designated chemical sink with plenty of running water. Rinse and dry Plastic Sample Cups for general solid waste.",
+      "notes": "Dummy Test booking #1 (Thu Nov 26 P6): tests mixed borrowed/bring-own equipment plus lab and student-supplied chemicals."
+    },
+    {
+      "caseId": "MOCK-BOOK-THU-P8",
+      "label": "Thursday Nov 26 — Period P8 (Borrowed + Non-Borrowed Equipment + Chemical)",
+      "date": "2026-11-26",
+      "dayOfWeek": "Thu",
+      "period": "P8",
+      "requiresChemical": true,
+      "equipment": [
+        {
+          "fromLab": "Yes",
+          "name": "Hotplate stirrer",
+          "qty": 1,
+          "liveFallbackCategory": "Equipment"
+        },
+        {
+          "fromLab": "Yes",
+          "name": "Beaker 100mL",
+          "qty": 2,
+          "liveFallbackCategory": "Equipment"
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Digital Stopwatch",
+          "qty": 1
+        }
+      ],
+      "chemicals": [
+        {
+          "fromLab": "Yes",
+          "name": "Sodium Chloride (NaCl)",
+          "state": "Solid",
+          "concentration": "",
+          "qty": 10,
+          "unit": "g",
+          "liveFallbackCategory": "Chemical"
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Citric Acid Powder",
+          "state": "Solid",
+          "concentration": "",
+          "qty": 10,
+          "unit": "g"
+        }
+      ],
+      "procedure": "1. Measure 10 g of lab Sodium Chloride (NaCl) and 10 g of student-brought Citric Acid Powder into Beaker 100mL with 50 mL water.\n2. Stir and heat gently on the Hotplate stirrer.\n3. Record dissolution time using the Digital Stopwatch.",
+      "wasteDisposal": "Verify neutral aqueous salt solution before pouring into the lab sink with continuous water flush. Rinse and return lab glassware.",
+      "notes": "Dummy Test booking #2 (Thu Nov 26 P8): afternoon session following P6 run; includes borrowed + own equipment and solid chemicals."
+    },
+    {
+      "caseId": "MOCK-BOOK-FRI-P6",
+      "label": "Friday Nov 27 — Period P6 (Borrowed + Non-Borrowed Equipment, NO Chemical)",
+      "date": "2026-11-27",
+      "dayOfWeek": "Fri",
+      "period": "P6",
+      "requiresChemical": false,
+      "equipment": [
+        {
+          "fromLab": "Yes",
+          "name": "Hotplate stirrer",
+          "qty": 1,
+          "liveFallbackCategory": "Equipment"
+        },
+        {
+          "fromLab": "Yes",
+          "name": "Beaker 100mL",
+          "qty": 2,
+          "liveFallbackCategory": "Equipment"
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Dry Sample Petri Dishes",
+          "qty": 4
+        },
+        {
+          "fromLab": "No. Bring your own",
+          "name": "Metric Ruler & Permanent Marker",
+          "qty": 1
+        }
+      ],
+      "chemicals": [],
+      "procedure": "1. Retrieve dried crystalline residue samples in student-provided Dry Sample Petri Dishes.\n2. Inspect and gently warm dry sample stage using Beaker 100mL and Hotplate stirrer (dry calibration check only).\n3. Measure crystal dimensions with the Metric Ruler and photograph results for the Science Fair board.",
+      "wasteDisposal": "No hazardous chemicals used in this session. Seal dry harmless salt/citrate crystal samples in student containers to take home, or dispose of solid non-hazardous residue in dry general waste bin.",
+      "notes": "Dummy Test booking #3 (Fri Nov 27 P6): physical measurement session only — no chemicals requested."
+    }
+  ]
+}

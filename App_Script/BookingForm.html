@@ -1,0 +1,107 @@
+<!-- BookingForm.html: Tab 3 - Student / Staff Dynamic Lab Booking Form -->
+<div id="studentTab" class="hidden">
+  <div id="studentEditBanner" class="hidden" style="background:#eff6ff; border:1px solid #93c5fd; border-left:4px solid #2563eb; border-radius:8px; padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <span id="studentEditBannerText" style="font-size:13px; font-weight:700; color:#1e40af;">✏️ Editing Booking</span>
+    <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:30px; font-size:12px;" onclick="cancelStudentEditMode()">Cancel Edit</button>
+  </div>
+  <form id="bookingForm" onsubmit="handleStudentSubmit(event)">
+    <div class="grid-3">
+      <div>
+        <label>Project *</label>
+        <select id="projectSelect" onchange="onProjectChange()" required></select>
+      </div>
+      <div>
+        <label>Grade Level *</label>
+        <input type="text" id="gradeField" readonly required>
+      </div>
+      <div>
+        <label>Science Fair Teacher *</label>
+        <input type="text" id="teacherField" readonly required>
+      </div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <label>Members (Nickname &amp; Section) *</label>
+      <input type="text" id="membersField" readonly required>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <label id="bookingDateLabel">Booking Date *</label>
+        <select id="dateSelect" onchange="onBookingDateChange()" required></select>
+      </div>
+      <div>
+        <label>Period (Grade-Dependent Lunch or P8) *</label>
+        <select id="periodSelect" onchange="refreshSlotStock()" required></select>
+      </div>
+    </div>
+
+    <label style="font-size:14px; color:#0f3d68; margin-top:8px;">Requesting Equipment (Borrowable Tools &amp; Glassware)</label>
+    <datalist id="equipDatalist"></datalist>
+    <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th class="from-lab-th" style="width:22%;">
+            <span class="autoclave-pill-opt">
+              <span>From Lab? *</span>
+              <span class="autoclave-tooltip">Yes = Borrow from lab stock &bull; No = Bring your own</span>
+            </span>
+            <button type="button" class="autoclave-touch-info" aria-label="Show From Lab details" onclick="toggleFromLabTouchInfo(this)">i</button>
+            <div class="autoclave-touch-desc hidden"><b>Yes:</b> Borrow from lab stock &bull; <b>No:</b> Bring your own</div>
+          </th>
+          <th style="width:48%;">Item Name (e.g., Beaker 100mL) *</th>
+          <th style="width:22%;">Quantity (Positive Integer) *</th>
+          <th style="width:8%;"></th>
+        </tr>
+      </thead>
+      <tbody id="equipBody"></tbody>
+    </table>
+    </div>
+    <button type="button" class="btn btn-secondary" onclick="addEquipRow()">+ Add Equipment</button>
+    <br><br>
+
+    <label style="font-size:14px; color:#0f3d68; margin-top:8px;">Requesting Chemicals</label>
+    <datalist id="chemDatalist"></datalist>
+    <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th class="from-lab-th" style="width:18%;">
+            <span class="autoclave-pill-opt">
+              <span>From Lab? *</span>
+              <span class="autoclave-tooltip">Yes = Borrow from lab stock &bull; No = Bring your own</span>
+            </span>
+            <button type="button" class="autoclave-touch-info" aria-label="Show From Lab details" onclick="toggleFromLabTouchInfo(this)">i</button>
+            <div class="autoclave-touch-desc hidden"><b>Yes:</b> Borrow from lab stock &bull; <b>No:</b> Bring your own</div>
+          </th>
+          <th style="width:28%;">Chemical Name *</th>
+          <th style="width:24%;">State &amp; Concentration *</th>
+          <th style="width:14%;">Quantity *</th>
+          <th style="width:8%;">Unit</th>
+          <th style="width:8%;"></th>
+        </tr>
+      </thead>
+      <tbody id="chemBody"></tbody>
+    </table>
+    </div>
+    <button type="button" class="btn btn-secondary" onclick="addChemRow()">+ Add Chemical</button>
+    <br><br>
+
+    <label>Full Procedure *</label>
+    <textarea id="procedureField" rows="4" required placeholder="Describe step-by-step experimental procedure..."></textarea>
+    <br><br>
+
+    <label>Waste Disposal Plan *</label>
+    <textarea id="wasteField" rows="2" required placeholder="How will chemical/biological waste be safely disposed?"></textarea>
+    <br><br>
+
+    <label>Student Notes (Optional)</label>
+    <textarea id="notesField" rows="2" placeholder="Any extra notes or safety apparatus requests for lab staff..."></textarea>
+    <br><br>
+
+    <button type="submit" class="btn btn-primary" id="submitBtn" style="padding:10px 20px; font-size:14px;">
+      Submit Lab Booking
+    </button>
+  </form>
+</div>

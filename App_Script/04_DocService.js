@@ -1,0 +1,893 @@
+/**
+ * 04_DocService.js
+ * Google Docs Document Tabs API Automation, Dynamic Plain-Text Table Parsing,
+ * 2-Column Clarification Log Sync, NamedRange Two-Way Review Sync & Silent Drive Sharing
+ * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ */
+
+const BOOKING_DOC_RANGES_ = {
+  STATUS: 'BOOKING_STATUS',
+  LAB_ROOM: 'BOOKING_LAB_ROOM',
+  SUPERVISOR: 'BOOKING_SUPERVISOR',
+  TALT_COMMENTS: 'BOOKING_TALT_COMMENTS'
+};
+
+/**
+ * Escapes literal '$' characters so Google Docs Body.replaceText() does not interpret regex group tokens ($1, $$).
+ * @param {*} val
+ * @returns {string}
+ */
+function escapeReplacementText_(val) {
+  return String(val == null ? '' : val).replace(/\$/g, '$$$$');
+}
+
+/**
+ * Formats canonical booking tab title: "DDD P$, MMM-dd" (preserving Wednesday "P8 (30min)").
+ * Example: "Thu P6, Nov-26", "Wed P8 (30min), Nov-25".
+ * @param {string} dateStr yyyy-MM-dd
+ * @param {string} period
+ * @returns {string}
+ */
+function formatBookingTabTitle_(dateStr, period) {
+  const cleanDate = String(dateStr || '').trim();
+  const cleanPeriod = String(period || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return `${cleanPeriod}, ${cleanDate}`.trim();
+  }
+  const dateObj = new Date(`${cleanDate}T12:00:00+07:00`);
+  const weekday = Utilities.formatDate(dateObj, ECOSYSTEM_CONFIG.TIMEZONE, 'EEE');
+  const shortDate = Utilities.formatDate(dateObj, ECOSYSTEM_CONFIG.TIMEZONE, 'MMM-dd');
+  return `${weekday} ${cleanPeriod}, ${shortDate}`;
+}
+
+/**
+ * Formats human-readable date for {{Formatted_Date}}, emails, and frontend parity: "DDD, MMM-dd" (e.g., "Thu, Nov-27").
+ * @param {string} dateStr yyyy-MM-dd
+ * @returns {string}
+ */
+function formatBookingDisplayDate_(dateStr) {
+  const cleanDate = String(dateStr || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return cleanDate;
+  const dateObj = new Date(`${cleanDate}T12:00:00+07:00`);
+  const weekday = Utilities.formatDate(dateObj, ECOSYSTEM_CONFIG.TIMEZONE, 'EEE');
+  const shortDate = Utilities.formatDate(dateObj, ECOSYSTEM_CONFIG.TIMEZONE, 'MMM-dd');
+  return `${weekday}, ${shortDate}`;
+}
+
+/**
+ * Extracts Google Doc ID and optional ?tab= ID from a Google Doc URL.
+ * @param {string} docUrl
+ * @returns {{ docId: string, tabId: string }}
+ */
+function extractDocAndTabIdFromUrl_(docUrl) {
+  const urlStr = String(docUrl || '').trim();
+  const docMatch = urlStr.match(/[-\w]{25,}/);
+  const tabMatch = urlStr.match(/[?&]tab=([^&#]+)/);
+  return {
+    docId: docMatch ? docMatch[0] : '',
+    tabId: tabMatch ? tabMatch[1] : ''
+  };
+}
+
+/**
+ * Deletes previously created booking tabs in the designated sandbox Doc using stored Booking Tab URLs,
+ * strictly preserving Tab 1 (the initial Proposal Info tab) so at least 1 tab always remains.
+ * @param {Array<string>} tabUrls
+ * @param {string} allowedDocId
+ * @returns {{ deletedTabIds: Array<string>, preservedInitialTabId: string }}
+ */
+function deleteDocTabsByUrls_(tabUrls, allowedDocId) {
+  const targetDocId = String(allowedDocId || '').trim();
+  if (!targetDocId || typeof Docs === 'undefined' || !Docs.Documents || typeof Docs.Documents.get !== 'function') {
+    return { deletedTabIds: [], preservedInitialTabId: '' };
+  }
+
+  const requestedTabIds = new Set();
+  (tabUrls || []).forEach(u => {
+    const parsed = extractDocAndTabIdFromUrl_(u);
+    if (parsed.docId === targetDocId && parsed.tabId) {
+      requestedTabIds.add(parsed.tabId);
+    }
+  });
+  if (requestedTabIds.size === 0) {
+    return { deletedTabIds: [], preservedInitialTabId: '' };
+  }
+
+  const docJson = Docs.Documents.get(targetDocId, { includeTabsContent: false });
+  const tabs = (docJson && Array.isArray(docJson.tabs)) ? docJson.tabs : [];
+  if (tabs.length <= 1) {
+    return {
+      deletedTabIds: [],
+      preservedInitialTabId: (tabs[0] && tabs[0].tabProperties && tabs[0].tabProperties.tabId) || ''
+    };
+  }
+
+  const initialTabId = (tabs[0] && tabs[0].tabProperties && tabs[0].tabProperties.tabId) || '';
+  const removableTabIds = tabs.slice(1)
+    .map(t => t.tabProperties && t.tabProperties.tabId)
+    .filter(tid => tid && tid !== initialTabId && requestedTabIds.has(tid));
+
+  if (removableTabIds.length > 0) {
+    Docs.Documents.batchUpdate({
+      requests: removableTabIds.map(tid => ({ deleteTab: { tabId: tid } }))
+    }, targetDocId);
+  }
+
+  return {
+    deletedTabIds: removableTabIds,
+    preservedInitialTabId: initialTabId
+  };
+}
+
+/**
+ * Appends a new standardized booking tab "DDD P$, MMM-dd" from the single-tab Master Template
+ * and uses the created Google Doc tabId as canonical Booking ID.
+ * Writes plain-text Approval & Remark columns for record keeping (no Docs dropdown chips).
+ * @param {string} bookingIdFallback
+ * @param {Object} payload
+ * @returns {{ bookingId: string, docUrl: string, tabTitle: string, tabId: string }}
+ */
+function resolveUniqueTabTitle_(projectDoc, baseTitle) {
+  const cleanBase = String(baseTitle || 'Booking').trim();
+  const tabs = (projectDoc && typeof projectDoc.getTabs === 'function') ? projectDoc.getTabs() : [];
+  const existing = new Set(
+    tabs.map(t => (t && typeof t.getTitle === 'function' ? String(t.getTitle() || '').trim().toLowerCase() : '')).filter(Boolean)
+  );
+  if (!existing.has(cleanBase.toLowerCase())) return cleanBase;
+  let suffix = 2;
+  while (existing.has(`${cleanBase} (${suffix})`.toLowerCase())) {
+    suffix++;
+  }
+  return `${cleanBase} (${suffix})`;
+}
+
+function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
+  const parsedDoc = extractDocAndTabIdFromUrl_(payload.docUrl);
+  if (!parsedDoc.docId) {
+    throw new Error('โครงงานนี้ยังไม่มีลิงก์ Google Doc ที่ถูกต้องในชีต Projects กรุณาติดต่อเจ้าหน้าที่แล็บ');
+  }
+  const projectDocId = parsedDoc.docId;
+  const projectDoc = DocumentApp.openById(projectDocId);
+  const newTabTitle = resolveUniqueTabTitle_(projectDoc, formatBookingTabTitle_(payload.date, payload.period));
+  projectDoc.saveAndClose();
+
+  const batchResp = Docs.Documents.batchUpdate({
+    requests: [{ addDocumentTab: { tabProperties: { title: newTabTitle } } }]
+  }, projectDocId);
+  const tabId = batchResp && batchResp.replies && batchResp.replies[0] &&
+    batchResp.replies[0].addDocumentTab && batchResp.replies[0].addDocumentTab.tabProperties &&
+    batchResp.replies[0].addDocumentTab.tabProperties.tabId;
+  if (!tabId) {
+    throw new Error('Failed to create Google Doc tab via Docs API');
+  }
+
+  const canonicalBookingId = String(tabId || bookingIdFallback || '').trim();
+
+  let refreshedDoc = null;
+  let newTab = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) Utilities.sleep(400);
+    refreshedDoc = DocumentApp.openById(projectDocId);
+    newTab = (typeof refreshedDoc.getTab === 'function' ? refreshedDoc.getTab(tabId) : null) ||
+      refreshedDoc.getTabs().find(t => t.getId() === tabId);
+    if (newTab) break;
+  }
+  if (!newTab) {
+    throw new Error('Failed to locate newly created Google Doc tab: ' + tabId);
+  }
+
+  const docTab = newTab.asDocumentTab();
+  const targetBody = docTab.getBody();
+
+  const templateDoc = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID);
+  const templateTabs = templateDoc.getTabs();
+  const sourceTemplateTab = templateTabs[0];
+  const sourceBody = sourceTemplateTab.asDocumentTab().getBody();
+
+  for (let i = 0; i < sourceBody.getNumChildren(); i++) {
+    const child = sourceBody.getChild(i).copy();
+    const type = child.getType();
+    if (type === DocumentApp.ElementType.PARAGRAPH) {
+      targetBody.appendParagraph(child.asParagraph());
+    } else if (type === DocumentApp.ElementType.TABLE) {
+      targetBody.appendTable(child.asTable());
+    } else if (type === DocumentApp.ElementType.LIST_ITEM) {
+      targetBody.appendListItem(child.asListItem());
+    }
+  }
+  if (targetBody.getNumChildren() > 1 && targetBody.getChild(0).getText() === '') {
+    targetBody.removeChild(targetBody.getChild(0));
+  }
+
+  // Sort From Lab (Yes) above Bring own, then alphabetically by base name
+  const sortedEquip = sortLabItemsFirst_(payload.equipment || []);
+  const sortedChem = sortLabItemsFirst_(payload.chemicals || []);
+
+  // Populate Equipment, Chemicals, and Clarification Log tables (or remove empty tables cleanly)
+  populateEquipmentAndChemicalTables_(targetBody, sortedEquip, sortedChem);
+  populateClarificationTable_(targetBody, []);
+
+  // Replace scalar placeholders
+  const formattedDate = formatBookingDisplayDate_(payload.date);
+  targetBody.replaceText('\\{\\{Tab Booking Title\\}\\}', escapeReplacementText_(newTabTitle));
+  targetBody.replaceText('\\{\\{Booking_ID\\}\\}', escapeReplacementText_(canonicalBookingId));
+  targetBody.replaceText('\\{\\{Status\\}\\}', 'PENDING');
+  targetBody.replaceText('\\{\\{Project\\}\\}', escapeReplacementText_(`${payload.projectId} - ${payload.projectName}`));
+  targetBody.replaceText('\\{\\{Grade\\}\\}', escapeReplacementText_(payload.grade));
+  targetBody.replaceText('\\{\\{Members\\}\\}', escapeReplacementText_(payload.members));
+  targetBody.replaceText('\\{\\{Teacher\\}\\}', escapeReplacementText_(payload.teacher));
+  targetBody.replaceText('\\{\\{Formatted_Date\\}\\}', escapeReplacementText_(formattedDate));
+  targetBody.replaceText('\\{\\{Date\\}\\}', escapeReplacementText_(payload.date));
+  targetBody.replaceText('\\{\\{Period\\}\\}', escapeReplacementText_(payload.period));
+  targetBody.replaceText('\\{\\{Lab_Room\\}\\}', 'Pending Staff Assignment');
+  targetBody.replaceText('\\{\\{Supervisor\\}\\}', 'Pending Staff Assignment');
+  targetBody.replaceText('\\{\\{Procedure\\}\\}', escapeReplacementText_(payload.procedure || '-'));
+  targetBody.replaceText('\\{\\{Waste_Disposal\\}\\}', escapeReplacementText_(payload.wasteDisposal || '-'));
+  targetBody.replaceText('\\{\\{Notes\\}\\}', escapeReplacementText_(payload.notes || '-'));
+  targetBody.replaceText('\\{\\{TALT_Comments\\}\\}', '-');
+
+  // Attach tab-scoped NamedRanges for reliable post-approval status, room, supervisor & comment updates
+  attachBookingReviewNamedRanges_(docTab, targetBody);
+
+  refreshedDoc.saveAndClose();
+
+  // Share silently (no Drive share spam emails)
+  grantSilentDocEditors_(projectDocId, payload.memberEmails);
+
+  return {
+    bookingId: canonicalBookingId,
+    docUrl: `https://docs.google.com/document/d/${projectDocId}/edit?tab=${tabId}`,
+    tabTitle: newTabTitle,
+    tabId: tabId
+  };
+}
+
+/**
+ * Sorts lab-borrowed items (fromLab === 'Yes') before bring-your-own items, then alphabetically by base name.
+ * Strips purpose prefix like [Prep] / [Clean up] for intuitive alphabetical order.
+ * @param {Array<Object>} items
+ * @returns {Array<Object>}
+ */
+function sortLabItemsFirst_(items) {
+  const cleanName = (n) => String(n || '').replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim();
+  return [...items].sort((a, b) => {
+    const aLab = a.fromLab === 'Yes' ? 0 : 1;
+    const bLab = b.fromLab === 'Yes' ? 0 : 1;
+    if (aLab !== bLab) return aLab - bLab;
+    return cleanName(a.name).localeCompare(cleanName(b.name));
+  });
+}
+
+function getItemApprovalLabel_(item) {
+  const raw = String((item && item.approval) || '').trim();
+  if (raw) return raw;
+  return item && item.fromLab === 'Yes' ? 'Pending' : 'Bring own';
+}
+
+function fillEquipmentDocRow_(row, item, rowNum) {
+  const sourceText = item.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)';
+  const nameText = String(item.name || '').trim();
+  const qtyText = String(item.qty || '').trim();
+  const approvalText = getItemApprovalLabel_(item);
+  const remarkText = String(item.remark || '').trim() || '-';
+
+  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.1\\}\\}`, sourceText, 0);
+  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.2\\}\\}`, nameText, 1);
+  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.3\\}\\}`, qtyText, 2);
+  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.4\\}\\}`, approvalText, 3);
+  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.5\\}\\}`, remarkText, 4);
+}
+
+function fillChemicalDocRow_(row, chem, rowNum) {
+  const sourceText = chem.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)';
+  const nameText = String(chem.name || '').trim();
+  const stateText = (chem.state === 'Liquid' && chem.concentration)
+    ? `${chem.state} (${chem.concentration})`
+    : String(chem.state || '');
+  const qtyUnitText = `${chem.qty} ${chem.unit || ''}`.trim();
+  const approvalText = getItemApprovalLabel_(chem);
+  const remarkText = String(chem.remark || '').trim() || '-';
+
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.1\\}\\}`, sourceText, 0);
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.2\\}\\}`, nameText, 1);
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.3\\}\\}`, stateText, 2);
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.4(?:\\+Unit)?\\}\\}`, qtyUnitText, 3);
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.5\\}\\}`, approvalText, 4);
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.6\\}\\}`, remarkText, 5);
+}
+
+function flattenClarificationRows_(clarRounds) {
+  const rounds = Array.isArray(clarRounds) ? clarRounds : [];
+  const flat = [];
+  rounds.forEach((roundObj, idx) => {
+    const roundNum = roundObj.round || (idx + 1);
+    const askedHdr = `[Round ${roundNum}${roundObj.askedAt ? ' — ' + roundObj.askedAt : ''}]`;
+    const ansHdr = roundObj.answeredAt ? `[Answered${roundObj.answeredAt ? ' — ' + roundObj.answeredAt : ''}]` : '';
+    const items = Array.isArray(roundObj.items) ? roundObj.items : [];
+    const answers = Array.isArray(roundObj.answers) ? roundObj.answers : [];
+
+    items.forEach(it => {
+      const matchedAns = answers.find(a => (it.key && a.key === it.key) || a.label === it.label);
+      const askText = `${askedHdr} ${it.label || 'Item'}:\n${it.question || ''}`.trim();
+      const ansText = roundObj.answeredAt
+        ? `${ansHdr}\n${matchedAns ? matchedAns.answer : '-'}`
+        : 'Awaiting student response...';
+      flat.push({ askText: askText, ansText: ansText });
+    });
+
+    if (roundObj.generalQuestion || roundObj.generalAnswer || items.length === 0) {
+      const genTitle = roundObj.generalQuestion ? 'General Question' : 'Additional Note';
+      const genBody = roundObj.generalQuestion || '(Optional student clarification note)';
+      const askText = `${askedHdr} ${genTitle}:\n${genBody}`;
+      const ansText = roundObj.answeredAt
+        ? `${ansHdr}\n${roundObj.generalAnswer || '-'}`
+        : 'Awaiting student response...';
+      flat.push({ askText: askText, ansText: ansText });
+    }
+  });
+  return flat;
+}
+
+function formatClarifyAskCell_(roundObj) {
+  if (roundObj && typeof roundObj.askText === 'string') return roundObj.askText;
+  const items = Array.isArray(roundObj.items) ? roundObj.items : [];
+  const lines = [`[Round ${roundObj.round || 1}${roundObj.askedAt ? ' — ' + roundObj.askedAt : ''}]`];
+  items.forEach(it => {
+    lines.push(`• ${it.label}: ${it.question}`);
+  });
+  if (roundObj.generalQuestion) {
+    lines.push(`• General Note: ${roundObj.generalQuestion}`);
+  }
+  return lines.join('\n');
+}
+
+function formatClarifyAnswerCell_(roundObj) {
+  if (roundObj && typeof roundObj.ansText === 'string') return roundObj.ansText;
+  if (!roundObj.answeredAt) {
+    return 'Awaiting student response...';
+  }
+  const answers = Array.isArray(roundObj.answers) ? roundObj.answers : [];
+  const lines = [`[Answered${roundObj.answeredAt ? ' — ' + roundObj.answeredAt : ''}]`];
+  answers.forEach(a => {
+    lines.push(`• ${a.label}: ${a.answer}`);
+  });
+  if (roundObj.generalAnswer) {
+    lines.push(`• Note: ${roundObj.generalAnswer}`);
+  }
+  return lines.join('\n');
+}
+
+function fillClarifyDocRow_(row, roundObj, rowNum) {
+  const askText = formatClarifyAskCell_(roundObj);
+  const ansText = formatClarifyAnswerCell_(roundObj);
+  replaceCellRegex_(row, `\\{\\{#Clarify(?:1|${rowNum})\\.1\\}\\}`, askText, 0);
+  replaceCellRegex_(row, `\\{\\{#Clarify(?:1|${rowNum})\\.2\\}\\}`, ansText, 1);
+}
+
+/**
+ * Populates Equipment ({{#Mat1.1..1.5}}) and Chemicals ({{#Chem1.1..1.6}}) Google Docs tables.
+ * Deletes empty tables completely while replacing {{Equipment_Table}} / {{Chemicals_Table}}
+ * with "None requested".
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {Array<Object>} sortedEquip
+ * @param {Array<Object>} sortedChem
+ */
+function populateEquipmentAndChemicalTables_(body, sortedEquip, sortedChem) {
+  const hasTablesApi = typeof body.getTables === 'function';
+  if (!hasTablesApi) {
+    const eqFallback = sortedEquip.length
+      ? sortedEquip.map((e, idx) => `${idx + 1}. [${e.fromLab === 'Yes' ? 'From Lab' : 'Bring Own'}] ${e.name} — Qty: ${e.qty}`).join('\n')
+      : 'None requested';
+    const chFallback = sortedChem.length
+      ? sortedChem.map((c, idx) => `${idx + 1}. [${c.fromLab === 'Yes' ? 'From Lab' : 'Bring Own'}] ${c.name} (${c.state}${c.concentration ? ', ' + c.concentration : ''}) — Qty: ${c.qty} ${c.unit || ''}`).join('\n')
+      : 'None requested';
+    body.replaceText('\\{\\{Equipment_Table\\}\\}', escapeReplacementText_(eqFallback));
+    body.replaceText('\\{\\{Chemicals_Table\\}\\}', escapeReplacementText_(chFallback));
+    return;
+  }
+
+  populateSingleSectionTable_(body, {
+    markerPattern: '\\{\\{Equipment_Table\\}\\}',
+    emptyLabel: 'None requested',
+    rowMatchText: '#Mat',
+    fallbackHeaderText: 'Item Name',
+    items: sortedEquip,
+    dataColsCount: 3,
+    bindRow: fillEquipmentDocRow_
+  });
+
+  populateSingleSectionTable_(body, {
+    markerPattern: '\\{\\{Chemicals_Table\\}\\}',
+    emptyLabel: 'None requested',
+    rowMatchText: '#Chem',
+    fallbackHeaderText: 'Chemical Name',
+    items: sortedChem,
+    dataColsCount: 4,
+    bindRow: fillChemicalDocRow_
+  });
+}
+
+/**
+ * Populates the 2-column Clarification & Student Response Log table ({{Clarification_Table}} / #Clarify).
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {Array<Object>} clarRounds
+ */
+function populateClarificationTable_(body, clarRounds) {
+  if (typeof body.getTables !== 'function') return;
+  const tables = body.getTables();
+  const hasClarSection = tables.some(t => {
+    const txt = t.getText();
+    return txt.includes('#Clarify') || txt.toLowerCase().includes('clarification');
+  }) || (typeof body.findText === 'function' && body.findText('\\{\\{Clarification_Table\\}\\}'));
+  if (!hasClarSection) return;
+
+  const flatRows = flattenClarificationRows_(clarRounds);
+  populateSingleSectionTable_(body, {
+    markerPattern: '\\{\\{Clarification_Table\\}\\}',
+    emptyLabel: 'No clarifications requested',
+    rowMatchText: '#Clarify',
+    fallbackHeaderText: 'Clarification Request',
+    items: flatRows,
+    dataColsCount: 2,
+    keepEmptyTable: true,
+    bindRow: fillClarifyDocRow_
+  });
+}
+
+/**
+ * Populates a single template table by cloning Row 1 for each item, deleting empty rows,
+ * or removing the table entirely if zero content rows exist.
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {Object} spec
+ */
+function populateSingleSectionTable_(body, spec) {
+  const tables = body.getTables();
+  const targetTable = tables.find(t => t.getText().includes(spec.rowMatchText) || (spec.fallbackHeaderText && t.getText().includes(spec.fallbackHeaderText)));
+
+  if (!spec.items || spec.items.length === 0) {
+    if (spec.keepEmptyTable && targetTable) {
+      while (targetTable.getNumRows() > 2) {
+        targetTable.removeRow(2);
+      }
+      const dataRow = targetTable.getNumRows() >= 2 ? targetTable.getRow(1) : targetTable.getRow(0);
+      replaceCellRegex_(dataRow, '\\{\\{#Clarify1\\.1\\}\\}', 'No clarifications requested yet', 0);
+      replaceCellRegex_(dataRow, '\\{\\{#Clarify1\\.2\\}\\}', '-', 1);
+      body.replaceText(spec.markerPattern, '');
+      return;
+    }
+    if (targetTable) {
+      targetTable.removeFromParent();
+    }
+    body.replaceText(spec.markerPattern, escapeReplacementText_(spec.emptyLabel || 'None requested'));
+    return;
+  }
+
+  body.replaceText(spec.markerPattern, '');
+  if (!targetTable || targetTable.getNumRows() < 2) return;
+
+  const rowTemplate = targetTable.getRow(1).copy();
+  while (targetTable.getNumRows() > 2) {
+    targetTable.removeRow(2);
+  }
+
+  spec.bindRow(targetTable.getRow(1), spec.items[0], 1);
+  for (let i = 1; i < spec.items.length; i++) {
+    targetTable.appendTableRow(rowTemplate.copy());
+    const appendedLiveRow = targetTable.getRow(targetTable.getNumRows() - 1);
+    spec.bindRow(appendedLiveRow, spec.items[i], i + 1);
+  }
+
+  for (let r = targetTable.getNumRows() - 1; r >= 1; r--) {
+    const row = targetTable.getRow(r);
+    let hasContent = false;
+    const checkCols = Math.min(spec.dataColsCount, row.getNumCells());
+    for (let c = 0; c < checkCols; c++) {
+      const txt = row.getCell(c).getText().trim();
+      if (txt && !/^\{\{#.*\}\}$/.test(txt)) {
+        hasContent = true;
+        break;
+      }
+    }
+    if (!hasContent) {
+      targetTable.removeRow(r);
+    }
+  }
+
+  if (targetTable.getNumRows() <= 1) {
+    targetTable.removeFromParent();
+  }
+}
+
+/**
+ * Replaces a placeholder regex inside a TableRow cell while preserving styling,
+ * or sets targetColIdx directly if placeholder tokens are already replaced or absent.
+ * @param {GoogleAppsScript.Document.TableRow} row
+ * @param {string} pattern
+ * @param {string} replacement
+ * @param {number} [targetColIdx]
+ */
+function replaceCellRegex_(row, pattern, replacement, targetColIdx) {
+  const safeVal = escapeReplacementText_(replacement);
+  const plainVal = String(replacement == null ? '' : replacement);
+  const re = new RegExp(pattern);
+  let matched = false;
+  for (let c = 0; c < row.getNumCells(); c++) {
+    const cell = row.getCell(c);
+    const before = cell.getText();
+    if (re.test(before)) {
+      matched = true;
+      cell.replaceText(pattern, safeVal);
+      if (re.test(cell.getText()) && typeof cell.setText === 'function') {
+        cell.setText(plainVal);
+      }
+    }
+  }
+  if (!matched && typeof targetColIdx === 'number' && targetColIdx >= 0 && targetColIdx < row.getNumCells()) {
+    const targetCell = row.getCell(targetColIdx);
+    if (typeof targetCell.setText === 'function') {
+      targetCell.setText(plainVal);
+    }
+  }
+}
+
+/**
+ * Shared helper that updates or restores (from Master Template) a Doc table inside an existing booking tab.
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {Object} opts
+ */
+function syncOrRestoreDocTable_(body, opts) {
+  if (!body || typeof body.getTables !== 'function') return;
+  const isTargetTbl = opts.matchTable || (t => t.getText().includes(opts.headerNeedle));
+  let tbl = body.getTables().find(isTargetTbl);
+  const items = opts.items || [];
+
+  if (!tbl) {
+    if (items.length === 0) return;
+    try {
+      const tmplBody = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID).getTabs()[0].asDocumentTab().getBody();
+      const tmplTbl = tmplBody.getTables().find(isTargetTbl);
+      if (!tmplTbl) return;
+      const tCopy = tmplTbl.copy();
+      const paras = body.getParagraphs();
+      const anchorIdx = opts.findAnchorIdx(paras);
+      if (anchorIdx >= 0) {
+        paras[anchorIdx].setText('');
+        tbl = body.insertTable(body.getChildIndex(paras[anchorIdx]) + 1, tCopy);
+      } else {
+        tbl = body.appendTable(tCopy);
+      }
+    } catch (e) {
+      Logger.log('[DocService] Table restore warning: ' + e.message);
+      return;
+    }
+  }
+  if (!tbl || tbl.getNumRows() < 1) return;
+  if (items.length === 0) {
+    tbl.removeFromParent();
+    return;
+  }
+
+  const rowProto = (tbl.getNumRows() >= 2 ? tbl.getRow(1) : tbl.getRow(0)).copy();
+  while (tbl.getNumRows() > 1) {
+    tbl.removeRow(tbl.getNumRows() - 1);
+  }
+  items.forEach((item, idx) => {
+    const cloned = rowProto.copy();
+    for (let c = 0; c < cloned.getNumCells(); c++) {
+      if (typeof cloned.getCell(c).setText === 'function') cloned.getCell(c).setText('');
+    }
+    tbl.appendTableRow(cloned);
+    const liveRow = tbl.getRow(tbl.getNumRows() - 1);
+    opts.bindRow(liveRow, item, idx + 1);
+  });
+}
+
+/**
+ * Updates Equipment and Chemicals tables (including plain-text Approval & Remark cells) in an existing booking Doc tab.
+ * @param {string} docUrl
+ * @param {Array<Object>} equipmentList
+ * @param {Array<Object>} chemicalsList
+ */
+function updateBookingTabItems_(docUrl, equipmentList, chemicalsList) {
+  const parsed = extractDocAndTabIdFromUrl_(docUrl);
+  if (!parsed.docId || !parsed.tabId) return;
+
+  const sortedEquip = sortLabItemsFirst_(equipmentList || []);
+  const sortedChem = sortLabItemsFirst_(chemicalsList || []);
+  const doc = DocumentApp.openById(parsed.docId);
+  const targetTab = (typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
+    doc.getTabs().find(t => t.getId() === parsed.tabId);
+  if (!targetTab) {
+    doc.saveAndClose();
+    return;
+  }
+
+  const body = targetTab.asDocumentTab().getBody();
+  syncOrRestoreDocTable_(body, {
+    headerNeedle: 'Item Name',
+    items: sortedEquip,
+    findAnchorIdx: (paras) => paras.findIndex(p => p.getText().trim() === 'None requested'),
+    bindRow: fillEquipmentDocRow_
+  });
+  syncOrRestoreDocTable_(body, {
+    headerNeedle: 'Chemical Name',
+    items: sortedChem,
+    findAnchorIdx: (paras) => paras.findLastIndex(p => p.getText().trim() === 'None requested'),
+    bindRow: fillChemicalDocRow_
+  });
+
+  doc.saveAndClose();
+}
+
+/**
+ * Updates or restores the 2-column Clarification & Student Response Log table in an existing booking Doc tab.
+ * @param {string} docUrl
+ * @param {Array<Object>} clarRounds
+ */
+function updateBookingTabClarificationTable_(docUrl, clarRounds) {
+  const parsed = extractDocAndTabIdFromUrl_(docUrl);
+  if (!parsed.docId || !parsed.tabId) return;
+
+  const flatRows = flattenClarificationRows_(clarRounds);
+  const doc = DocumentApp.openById(parsed.docId);
+  const targetTab = (typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
+    doc.getTabs().find(t => t.getId() === parsed.tabId);
+  if (!targetTab) {
+    doc.saveAndClose();
+    return;
+  }
+
+  const body = targetTab.asDocumentTab().getBody();
+  syncOrRestoreDocTable_(body, {
+    headerNeedle: 'Clarification',
+    matchTable: (t) => {
+      const txt = t.getText();
+      return txt.includes('#Clarify') || txt.toLowerCase().includes('clarification');
+    },
+    items: flatRows,
+    findAnchorIdx: (paras) => paras.findIndex(p => {
+      const t = p.getText().trim();
+      return t === 'No clarifications requested' || t === '{{Clarification_Table}}';
+    }),
+    bindRow: fillClarifyDocRow_
+  });
+
+  doc.saveAndClose();
+}
+
+/**
+ * Attaches tab-scoped NamedRanges onto Status, Assigned Lab Room, Assigned Supervisor,
+ * and TALT Comments right after initial placeholder replacement.
+ * @param {GoogleAppsScript.Document.DocumentTab} docTab
+ * @param {GoogleAppsScript.Document.Body} body
+ */
+function attachBookingReviewNamedRanges_(docTab, body) {
+  if (!docTab || typeof docTab.newRange !== 'function' || typeof docTab.addNamedRange !== 'function') {
+    return;
+  }
+  try {
+    const paragraphs = body.getParagraphs();
+    let commentsHeadingIdx = -1;
+
+    paragraphs.forEach((p, idx) => {
+      const txt = p.getText();
+      if (txt.includes('Booking ID:') && txt.includes('Status:')) {
+        addRangeOnMatchedToken_(docTab, p, 'PENDING', BOOKING_DOC_RANGES_.STATUS);
+      } else if (txt.includes('Assigned Lab Room:')) {
+        addRangeOnMatchedToken_(docTab, p, 'Pending Staff Assignment', BOOKING_DOC_RANGES_.LAB_ROOM);
+      } else if (txt.includes('Assigned Supervisor:')) {
+        addRangeOnMatchedToken_(docTab, p, 'Pending Staff Assignment', BOOKING_DOC_RANGES_.SUPERVISOR);
+      } else if (txt.includes('TALT Comments:')) {
+        commentsHeadingIdx = idx;
+        if (txt.replace('TALT Comments:', '').trim() === '-') {
+          addRangeOnMatchedToken_(docTab, p, '-', BOOKING_DOC_RANGES_.TALT_COMMENTS);
+        }
+      }
+    });
+
+    if (commentsHeadingIdx >= 0 && commentsHeadingIdx + 1 < paragraphs.length) {
+      const nextP = paragraphs[commentsHeadingIdx + 1];
+      if (nextP.getText().trim() === '-') {
+        addRangeOnMatchedToken_(docTab, nextP, '-', BOOKING_DOC_RANGES_.TALT_COMMENTS);
+      }
+    }
+  } catch (err) {
+    Logger.log('[DocService] NamedRange attach warning: ' + err.message);
+  }
+}
+
+function addRangeOnMatchedToken_(docTab, paragraph, token, rangeName) {
+  const txt = paragraph.getText();
+  const offset = txt.lastIndexOf(token);
+  if (offset < 0) return;
+  const found = paragraph.findText(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!found) return;
+  const builder = docTab.newRange();
+  builder.addElement(found.getElement(), found.getStartOffset(), found.getEndOffsetInclusive());
+  docTab.addNamedRange(rangeName, builder.build());
+}
+
+/**
+ * Updates Status, Assigned Lab Room, Assigned Supervisor, and TALT Comments in an existing
+ * booking tab when TALT reviews or edits a Queue entry.
+ * Uses tab-scoped NamedRanges first, preserving text color/highlight (e.g., #188038 + yellow on Supervisor).
+ * @param {string} docUrl
+ * @param {Object} updates
+ */
+function updateBookingTabReviewFields_(docUrl, updates) {
+  const urlStr = String(docUrl || '').trim();
+  const docMatch = urlStr.match(/[-\w]{25,}/);
+  if (!docMatch) return;
+  const tabMatch = urlStr.match(/[?&]tab=([^&#]+)/);
+  const projectDocId = docMatch[0];
+  const tabId = tabMatch ? tabMatch[1] : '';
+
+  const doc = DocumentApp.openById(projectDocId);
+  const targetTab = (tabId && typeof doc.getTab === 'function' ? doc.getTab(tabId) : null) ||
+    (tabId ? doc.getTabs().find(t => t.getId() === tabId) : doc.getTabs()[0]);
+  if (!targetTab) {
+    doc.saveAndClose();
+    return;
+  }
+
+  const docTab = targetTab.asDocumentTab();
+  const body = docTab.getBody();
+  const nextStatus = String(updates.status || 'PENDING').trim();
+  const nextRoom = String(updates.labRoom || '').trim() || 'Pending Staff Assignment';
+  const nextSup = String(updates.supervisor || '').trim() || 'Pending Staff Assignment';
+  const nextComments = String(updates.feedback || '').trim() || '-';
+
+  const fieldTargets = [
+    { rangeName: BOOKING_DOC_RANGES_.STATUS, value: nextStatus, prefix: '| Status: ', prevVal: updates.prevStatus },
+    { rangeName: BOOKING_DOC_RANGES_.LAB_ROOM, value: nextRoom, prefix: 'Assigned Lab Room: ', prevVal: updates.prevRoom },
+    { rangeName: BOOKING_DOC_RANGES_.SUPERVISOR, value: nextSup, prefix: 'Assigned Supervisor: ', prevVal: updates.prevSupervisor },
+    { rangeName: BOOKING_DOC_RANGES_.TALT_COMMENTS, value: nextComments, prefix: 'TALT Comments:', prevVal: updates.prevFeedback }
+  ];
+
+  fieldTargets.forEach(ft => {
+    const updatedViaRange = replaceNamedRangeText_(docTab, ft.rangeName, ft.value);
+    if (!updatedViaRange) {
+      replaceFieldByContextFallback_(body, ft.prefix, ft.prevVal, ft.value);
+    }
+  });
+
+  doc.saveAndClose();
+}
+
+function replaceNamedRangeText_(docTab, rangeName, newValue) {
+  if (typeof docTab.getNamedRanges !== 'function') return false;
+  const ranges = docTab.getNamedRanges(rangeName);
+  if (!ranges || ranges.length === 0) return false;
+
+  const nr = ranges[0];
+  const elems = nr.getRange().getRangeElements();
+  if (!elems || elems.length === 0) return false;
+
+  const re = elems[0];
+  const el = re.getElement();
+  if (!el || typeof el.asText !== 'function') return false;
+
+  const textEl = el.asText();
+  const start = re.isPartial() ? re.getStartOffset() : 0;
+  const end = re.isPartial() ? re.getEndOffsetInclusive() : Math.max(0, textEl.getText().length - 1);
+  const safeVal = String(newValue || '-');
+
+  const existingAttrs = start < textEl.getText().length ? textEl.getAttributes(start) : null;
+  textEl.insertText(start, safeVal);
+  if (end >= start) {
+    textEl.deleteText(start + safeVal.length, end + safeVal.length);
+  }
+  if (existingAttrs && safeVal.length > 0 && typeof textEl.setAttributes === 'function') {
+    textEl.setAttributes(start, start + safeVal.length - 1, existingAttrs);
+  }
+
+  try { nr.remove(); } catch (e) {}
+  const builder = docTab.newRange();
+  builder.addElement(textEl, start, start + Math.max(0, safeVal.length - 1));
+  docTab.addNamedRange(rangeName, builder.build());
+  return true;
+}
+
+function replaceFieldByContextFallback_(body, prefix, prevVal, newVal) {
+  if (typeof body.getParagraphs === 'function') {
+    const paragraphs = body.getParagraphs();
+    for (let i = 0; i < paragraphs.length; i++) {
+      const txt = paragraphs[i].getText();
+      if (prefix.startsWith('TALT Comments:') && txt.includes('TALT Comments:')) {
+        const inlineComment = txt.replace(/^.*?TALT Comments:/, '').trim();
+        if (inlineComment) {
+          paragraphs[i].setText('TALT Comments: ' + String(newVal || '-'));
+          return;
+        }
+        if (i + 1 < paragraphs.length) {
+          paragraphs[i + 1].setText(String(newVal || '-'));
+          return;
+        }
+        paragraphs[i].setText('TALT Comments: ' + String(newVal || '-'));
+        return;
+      } else if (txt.includes(prefix)) {
+        const idx = txt.indexOf(prefix);
+        const startOffset = idx + prefix.length;
+        const pText = paragraphs[i].editAsText();
+        const suffixEnd = txt.indexOf(' (Assigned by TALT', startOffset);
+        const replaceEnd = suffixEnd >= 0 ? suffixEnd - 1 : txt.length - 1;
+        const preservedAttrs = (startOffset < txt.length && typeof pText.getAttributes === 'function')
+          ? pText.getAttributes(startOffset)
+          : null;
+        if (replaceEnd >= startOffset) {
+          pText.deleteText(startOffset, replaceEnd);
+        }
+        const safeStr = String(newVal || '');
+        pText.insertText(startOffset, safeStr);
+        if (preservedAttrs && safeStr.length > 0 && typeof pText.setAttributes === 'function') {
+          pText.setAttributes(startOffset, startOffset + safeStr.length - 1, preservedAttrs);
+        }
+        return;
+      }
+    }
+  }
+  const cleanNew = escapeReplacementText_(newVal);
+  if (prevVal) {
+    const escapedFull = (prefix + prevVal).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const found = body.findText(escapedFull);
+    if (found) {
+      body.replaceText(escapedFull, escapeReplacementText_(prefix) + cleanNew);
+    }
+  }
+}
+
+/**
+ * Grants Editor access silently to student team members and canonical Staff roles (TA, LabTech, Admin)
+ * without triggering Gmail "Shared with you" notification emails.
+ * @param {string} projectDocId
+ * @param {string} memberEmailsCsv
+ */
+function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
+  try {
+    const docFile = DriveApp.getFileById(projectDocId);
+    const existingSet = new Set();
+
+    if (typeof docFile.getOwner === 'function') {
+      try {
+        const owner = docFile.getOwner();
+        if (owner && owner.getEmail()) existingSet.add(owner.getEmail().toLowerCase().trim());
+      } catch (e) {}
+    }
+    if (typeof docFile.getEditors === 'function') {
+      docFile.getEditors().forEach(u => {
+        if (u && u.getEmail()) existingSet.add(u.getEmail().toLowerCase().trim());
+      });
+    }
+
+    const targets = new Set(
+      String(memberEmailsCsv || '').split(',').map(e => e.trim()).filter(Boolean)
+    );
+    readSupervisorsDirectory_().forEach(s => {
+      if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(s.roleNorm) && s.email) {
+        targets.add(s.email);
+      }
+    });
+
+    const missing = [...targets].filter(email => !existingSet.has(email.toLowerCase()));
+    if (missing.length === 0) return;
+
+    const useSilentDriveApi = typeof Drive !== 'undefined' && Drive.Permissions && typeof Drive.Permissions.create === 'function';
+    missing.forEach(email => {
+      try {
+        if (useSilentDriveApi) {
+          Drive.Permissions.create(
+            { role: 'writer', type: 'user', emailAddress: email },
+            projectDocId,
+            { sendNotificationEmail: false, supportsAllDrives: true }
+          );
+        } else {
+          docFile.addEditor(email);
+        }
+      } catch (e) {
+        Logger.log(`[DocService] Skipped adding editor (${email}): ${e.message}`);
+      }
+    });
+  } catch (err) {
+    Logger.log('[DocService] Auto-share warning: ' + err.message);
+  }
+}

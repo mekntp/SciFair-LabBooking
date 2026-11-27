@@ -1,0 +1,109 @@
+<!-- BookingLogs.html: Tab 6 - Searchable All-Bookings Log, Filters, Clarification Tracker & Edit Modal -->
+<div id="logsTab" class="hidden">
+  <div id="clarifyAlertBanner" class="hidden" style="background:#fff7ed; border:1px solid #fdba74; border-left:4px solid #ea580c; border-radius:8px; padding:11px 15px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <div style="font-size:13px; color:#9a3412;">
+      <strong>⏳ <span id="clarifyBannerCount">0</span> booking(s) awaiting student clarification.</strong>
+      They reappear automatically in Approval Queue once the student submits an update, or you can review/edit them here.
+    </div>
+    <button type="button" class="btn btn-warn" onclick="filterLogsNeedClarification()">Show Needs Clarification Only</button>
+  </div>
+
+  <div class="chart-panel" style="margin-bottom:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+      <h3 style="margin:0; color:#0f3d68; font-size:15px;">All Bookings Log &amp; Inline Editor</h3>
+      <button type="button" class="btn btn-secondary" onclick="resetBookingLogFilters()">Reset Filters</button>
+    </div>
+
+    <div class="log-filter-grid">
+      <div>
+        <label style="font-size:11.5px;">Project</label>
+        <select id="logFilterProject" onchange="renderAllBookingsLogTable()">
+          <option value="">All Projects</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:11.5px;">Grade</label>
+        <select id="logFilterGrade" onchange="renderAllBookingsLogTable()">
+          <option value="">All Grades</option>
+          <option value="G10">G10</option>
+          <option value="G11">G11</option>
+          <option value="G12">G12</option>
+          <option value="CLASS">CLASS</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:11.5px;">Period</label>
+        <select id="logFilterPeriod" onchange="renderAllBookingsLogTable()">
+          <option value="">All Periods</option>
+          <option value="P4">P4</option>
+          <option value="P5">P5</option>
+          <option value="P6">P6</option>
+          <option value="P8">P8</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:11.5px;">Status</label>
+        <select id="logFilterStatus" onchange="renderAllBookingsLogTable()">
+          <option value="">All Statuses</option>
+          <option value="PENDING">PENDING</option>
+          <option value="NEEDS CLARIFICATION">NEEDS CLARIFICATION</option>
+          <option value="APPROVED">APPROVED</option>
+          <option value="REJECTED">REJECTED</option>
+          <option value="UNAVAILABLE (Lab Class)">UNAVAILABLE (Lab Class)</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:11.5px;">Sort by Date</label>
+        <select id="logSortDate" onchange="renderAllBookingsLogTable()">
+          <option value="desc">Date: Latest First</option>
+          <option value="asc">Date: Earliest First</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:11.5px;">Quick Search</label>
+        <input type="text" id="logBookingSearchInput" oninput="renderAllBookingsLogTable()" placeholder="Search project, Tab ID, supervisor...">
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:15%;">Date &amp; Tab ID</th>
+            <th style="width:18%;">Project &amp; Grade</th>
+            <th style="width:15%;">Room &amp; Supervisor</th>
+            <th style="width:22%;">Equipment &amp; Chemicals</th>
+            <th style="width:12%;">Status</th>
+            <th style="width:11%;">Feedback</th>
+            <th style="width:7%;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="allBookingsLogBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="chart-panel">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+      <h3 style="margin:0; color:#0f3d68; font-size:15px;">Immutable Status &amp; Edit Audit History</h3>
+      <input type="text" id="logSearchInput" oninput="renderAuditLogsTable()" placeholder="Filter audit events by project, reviewer, status, or date..." style="width:340px; max-width:100%;">
+    </div>
+    <div class="table-responsive">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:14%;">Log Timestamp</th>
+            <th style="width:14%;">Reviewer</th>
+            <th style="width:12%;">Booking ID</th>
+            <th style="width:14%;">Date &amp; Period</th>
+            <th style="width:16%;">Project</th>
+            <th style="width:10%;">Decision</th>
+            <th style="width:10%;">Room &amp; Sup</th>
+            <th style="width:10%;">Feedback</th>
+          </tr>
+        </thead>
+        <tbody id="auditLogsBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>

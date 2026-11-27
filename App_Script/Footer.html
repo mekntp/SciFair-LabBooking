@@ -1,0 +1,215 @@
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Stealth Gateway Hook -->
+<footer class="brand-footer">
+  <div class="footer-flex">
+    <!-- Left Column: Application Metadata & Ecosystem Credit -->
+    <div>
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+        <span style="color:#10b981; font-weight:800; font-size:12.5px;">Science Fair Lab Booking System</span>
+        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= appVersion ?></span>
+      </div>
+      <div>
+        <span style="font-weight:600; color:#475569;">Lab Oops OS Ecosystem</span> • 
+        <span>MUIDS — Science Department</span>
+      </div>
+    </div>
+
+    <!-- Right Column: Developer Signature & Acronym Legend -->
+    <div style="text-align:right;">
+      <div>
+        <span>Vibe Coded by </span>
+        <span class="signature-link" id="devSignature" onclick="handleSignatureClick()" title="">Nattapat Poolyam</span>, 2026
+      </div>
+      <div style="font-size:10px; color:#94a3b8; margin-top:3px;">
+        Science <strong style="color:#10b981;">Lab</strong>oratory 
+        <strong style="color:#10b981;">O</strong>perations &amp; 
+        <strong style="color:#10b981;">O</strong>ppositely-Organized 
+        <strong style="color:#10b981;">P</strong>roblems 
+        <strong style="color:#10b981;">S</strong>olved 
+        <strong style="color:#10b981;">O</strong>perating 
+        <strong style="color:#10b981;">S</strong>ystem
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // Stealth Admin Gateway Shortcut (Ctrl + Shift + Q)
+  document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'Q' || e.key === 'q')) {
+      e.preventDefault();
+      openStealthModal();
+    }
+  });
+
+  function handleSignatureClick() {
+    openStealthModal();
+  }
+
+  function openStealthModal() {
+    const modal = document.getElementById('stealthAdminModal');
+    if (!modal) return;
+    document.getElementById('stealthPinSection').classList.remove('hidden');
+    document.getElementById('stealthControlSection').classList.add('hidden');
+    document.getElementById('stealthPinInput').value = '';
+    modal.classList.remove('hidden');
+    document.getElementById('stealthPinInput').focus();
+  }
+
+  function closeStealthModal() {
+    const modal = document.getElementById('stealthAdminModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function verifyStealthPin() {
+    const pin = document.getElementById('stealthPinInput').value.trim();
+    const unlockBtn = document.getElementById('stealthUnlockBtn');
+    if (!pin) {
+      document.getElementById('stealthPinInput').focus();
+      return;
+    }
+    if (unlockBtn) {
+      unlockBtn.disabled = true;
+      unlockBtn.innerText = 'Verifying...';
+    }
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (unlockBtn) {
+          unlockBtn.disabled = false;
+          unlockBtn.innerText = 'Unlock Console';
+        }
+        if (!res || !res.ok) {
+          alert('❌ ' + (res && res.message ? res.message : 'Invalid security PIN or unauthorized'));
+          document.getElementById('stealthPinInput').value = '';
+          document.getElementById('stealthPinInput').focus();
+          return;
+        }
+
+        document.getElementById('stealthPinSection').classList.add('hidden');
+        document.getElementById('stealthControlSection').classList.remove('hidden');
+
+        const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
+        document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
+        document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
+        document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.2.5';
+        document.getElementById('stealthAdvanceDays').innerText = `${data.minAdvanceDays ?? 0} school day(s)`;
+        document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
+        document.getElementById('stealthQueueStats').innerText = `${(data.allQueueRecords || []).length} total records (${(data.pendingQueue || []).length} pending)`;
+        document.getElementById('stealthProjectsCount').innerText = `${(data.projects || []).length} active project teams`;
+        document.getElementById('stealthInventoryCount').innerText = `${(data.inventory || []).length} items registered in stock`;
+
+        const gchatStatusEl = document.getElementById('stealthGChatStatus');
+        if (gchatStatusEl) {
+          const isSet = Boolean(res.data && res.data.gchatConfigured);
+          gchatStatusEl.innerText = isSet ? '✅ Configured' : '⚠️ Not Set';
+          gchatStatusEl.style.color = isSet ? '#15803d' : '#b45309';
+        }
+
+        const linksBox = document.getElementById('stealthEcosystemLinks');
+        const links = (res.data && res.data.ecosystemLinks) || {};
+        if (linksBox) {
+          const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v => String(v || '').replace(/[<>"'&]/g, ''));
+          linksBox.innerHTML = [
+            links.backendSheetUrl ? `<a href="${esc(links.backendSheetUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📊 Backend Sheet &rarr;</a>` : '',
+            links.studentSheetUrl ? `<a href="${esc(links.studentSheetUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📋 Student Sheet &rarr;</a>` : '',
+            links.templateDocUrl ? `<a href="${esc(links.templateDocUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📑 Master Template &rarr;</a>` : '',
+            links.testDocUrl ? `<a href="${esc(links.testDocUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">🧪 Sandbox Doc &rarr;</a>` : '',
+            links.webAppExecUrl ? `<a href="${esc(links.webAppExecUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;">🌐 Production Portal (/exec) &rarr;</a>` : '',
+            links.webAppDevUrl ? `<a href="${esc(links.webAppDevUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;">🚀 Open Head Deployment (/dev) &rarr;</a>` : ''
+          ].join('');
+        }
+      })
+      .withFailureHandler(function(err) {
+        if (unlockBtn) {
+          unlockBtn.disabled = false;
+          unlockBtn.innerText = 'Unlock Console';
+        }
+        alert('❌ Error: ' + (err && err.message ? err.message : 'Verification failed'));
+      })
+      .apiVerifyAdminGatewayPin(pin);
+  }
+
+  function flushAdminCacheFromModal() {
+    const btn = document.getElementById('flushCacheBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'Flushing RAM Cache...';
+    }
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = '⚡ Flush RAM Cache & Re-Sync Config';
+        }
+        alert('✅ ' + (res && res.message ? res.message : 'Cache flushed successfully'));
+        triggerClientRefresh();
+      })
+      .withFailureHandler(function(err) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = '⚡ Flush RAM Cache & Re-Sync Config';
+        }
+        alert('❌ Error: ' + err.message);
+      })
+      .apiAdminFlushCache();
+  }
+
+  function saveGChatWebhookFromModal() {
+    const inp = document.getElementById('stealthGChatWebhookInput');
+    const url = inp ? String(inp.value || '').trim() : '';
+    if (!url) {
+      alert('Please paste the Google Chat Space Webhook URL.');
+      return;
+    }
+    const btn = document.getElementById('saveGChatBtn');
+    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (btn) { btn.disabled = false; btn.innerText = 'Save Webhook'; }
+        if (!res || !res.ok) {
+          alert('❌ ' + (res && res.message ? res.message : 'Unable to save webhook'));
+          return;
+        }
+        const statusEl = document.getElementById('stealthGChatStatus');
+        if (statusEl) {
+          statusEl.innerText = '✅ Configured';
+          statusEl.style.color = '#15803d';
+        }
+        if (inp) inp.value = '';
+        alert('✅ ' + (res.message || 'Google Chat webhook saved to ScriptProperties.'));
+      })
+      .withFailureHandler(function(err) {
+        if (btn) { btn.disabled = false; btn.innerText = 'Save Webhook'; }
+        alert('❌ Error: ' + (err && err.message ? err.message : 'Save failed'));
+      })
+      .apiAdminSaveGChatWebhook(url);
+  }
+
+  function testGChatWebhookFromModal() {
+    const btn = document.getElementById('testGChatBtn');
+    if (btn) { btn.disabled = true; btn.innerText = 'Sending...'; }
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (btn) { btn.disabled = false; btn.innerText = 'Send Test Ping'; }
+        if (!res || !res.ok) {
+          alert('❌ ' + (res && res.message ? res.message : 'Test ping failed'));
+          return;
+        }
+        alert('✅ ' + (res.message || 'Test card sent to Google Chat Space!'));
+      })
+      .withFailureHandler(function(err) {
+        if (btn) { btn.disabled = false; btn.innerText = 'Send Test Ping'; }
+        alert('❌ Error: ' + (err && err.message ? err.message : 'Test ping failed'));
+      })
+      .apiAdminTestGChatWebhook();
+  }
+
+  function triggerClientRefresh() {
+    closeStealthModal();
+    if (typeof loadInitialData === 'function') {
+      loadInitialData();
+    } else {
+      window.location.reload();
+    }
+  }
+</script>

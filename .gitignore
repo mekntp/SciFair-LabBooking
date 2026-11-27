@@ -1,0 +1,11 @@
+# Clasp credentials & local project binding
+App_Script/.clasp.json
+.clasp.json
+
+# Legacy baseline & local snapshots
+Input/
+Archive/
+
+# Scratch / OS junk
+.DS_Store
+Thumbs.db

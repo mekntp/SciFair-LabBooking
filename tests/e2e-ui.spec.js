@@ -1,0 +1,219 @@
+/**
+ * gworkspace-qa-suite: e2e-ui spec (tests/e2e-ui.spec.js)
+ * Online E2E assertions for Science Fair Lab Booking Portal (v3.2.0a).
+ * Includes read-only smoke suite (TC-ONLINE-01..07), Wed P8 (30min) concise checkbox modal check,
+ * and opt-in Dummy: Test booking workflow suite (TC-BOOK-E2E-01..03) with pre-test cleanup.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const { test, expect } = (() => {
+  try { return require('@playwright/test'); } catch (e) { return { test: null, expect: null }; }
+})();
+
+if (test) {
+  const targetUrl = process.env.WEBAPP_DEV_URL;
+  const adminPin = process.env.ADMIN_GATEWAY_PIN || '';
+  const runBookingE2E = process.env.RUN_BOOKING_E2E === '1';
+  const mockBookings = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'mock-bookings.json'), 'utf8')
+  );
+
+  function getAppFrame(page) {
+    return page.frameLocator('#sandboxFrame').frameLocator('#userHtmlFrame');
+  }
+
+  test('TC-ONLINE-01..07: Read-only Online E2E Smoke Suite (v3.2.0a)', async ({ page }) => {
+    test.skip(!targetUrl, 'WEBAPP_DEV_URL env var not set');
+    await page.goto(targetUrl, { waitUntil: 'networkidle' });
+    const app = getAppFrame(page);
+
+    // TC-ONLINE-01: Header, Footer, Version & Badge
+    await expect(app.locator('#appVersionBadge')).toHaveText('v3.2.0a');
+    await expect(app.locator('#footerVersionBadge')).toHaveText('v3.2.0a');
+    await expect(app.locator('#weekGridContainer .week-day-col')).toHaveCount(5);
+
+    // TC-ONLINE-02: Weekly headers render unified "DDD, MMM-dd" format
+    const weekHeadText = await app.locator('#weekGridContainer .week-day-head strong').first().innerText();
+    expect(weekHeadText).toMatch(/^(Mon|Tue|Wed|Thu|Fri), [A-Z][a-z]{2}-\d{2}$/);
+
+    // TC-ONLINE-03: Daily Room View Navigators (<, Today, >) & Date Format
+    await app.locator('#navCalBtn').click();
+    await expect(app.locator('#dailyPrevBtn')).toBeVisible();
+    await expect(app.locator('#dailyTodayBtn')).toBeVisible();
+    await expect(app.locator('#dailyNextBtn')).toBeVisible();
+    await expect(app.locator('#calDateFilter option[disabled]').first()).toBeAttached();
+    const dailyOptText = await app.locator('#calDateFilter option:not([disabled])').first().innerText();
+    expect(dailyOptText).toMatch(/^(Mon|Tue|Wed|Thu|Fri), [A-Z][a-z]{2}-\d{2}/);
+    expect(dailyOptText).not.toMatch(/\(\d{4}-\d{2}-\d{2}\)/);
+
+    // TC-ONLINE-04: Lab Booking Form (Staff P4-P8 periods) + Approval Queue 5-Col Clean Teacher Select
+    await app.locator('#navBookBtn').click();
+    const periodVals = await app.locator('#periodSelect option').allTextContents();
+    expect(periodVals.some(t => t.includes('P4'))).toBeTruthy();
+    expect(periodVals.some(t => t.includes('P5'))).toBeTruthy();
+    expect(periodVals.some(t => t.includes('P6'))).toBeTruthy();
+
+    // TC-ONLINE-05: Admin Tabs (5-Col Approval Queue -> Review Modal, Booking Logs filters, Stats KPI cards)
+    await app.locator('#navApproveBtn').click();
+    await expect(app.locator('#approveTab thead th')).toHaveCount(5);
+    await expect(app.locator('#approveTab thead th').last()).toHaveText('Review & Action');
+    const reviewBtnCount = await app.locator('#approvalQueueBody button:has-text("Review the booking form")').count();
+    if (reviewBtnCount > 0) {
+      await app.locator('#approvalQueueBody button:has-text("Review the booking form")').first().click();
+      await expect(app.locator('#reviewBookingModal')).toBeVisible();
+      const firstTeacherHeader = await app.locator('#revSupTeacher option').first().innerText();
+      expect(firstTeacherHeader).toBe('-- Select Teacher --');
+      await app.locator('#reviewBookingModal button[onclick*="closeReviewBookingModal"]').first().click();
+    }
+    await app.locator('#navLogsBtn').click();
+    await expect(app.locator('#logFilterProject')).toBeVisible();
+    await expect(app.locator('#logFilterGrade')).toBeVisible();
+    await expect(app.locator('#logFilterPeriod')).toBeVisible();
+    await expect(app.locator('#logFilterStatus')).toBeVisible();
+    await expect(app.locator('#logSortDate')).toBeVisible();
+    await app.locator('#navStatsBtn').click();
+    await expect(app.locator('#statsKpiGrid .kpi-card')).toHaveCount(4);
+
+    // TC-ONLINE-06: Student View Switcher & Restore
+    await app.locator('#userBadge').click();
+    await expect(app.locator('#navApproveBtn')).toBeHidden();
+    await expect(app.locator('#navLogsBtn')).toBeHidden();
+    await app.locator('#userBadge').click();
+    await expect(app.locator('#navApproveBtn')).toBeVisible();
+    await expect(app.locator('#navLogsBtn')).toBeVisible();
+
+    // TC-ONLINE-07: Stealth Admin Gateway via Enter Key
+    if (adminPin) {
+      await app.locator('#devSignature').click();
+      await app.locator('#stealthPinInput').fill(adminPin);
+      await app.locator('#stealthPinInput').press('Enter');
+      await expect(app.locator('#stealthAppVersion')).toHaveText('v3.2.0a');
+      await expect(app.locator('#stealthEcosystemLinks a').first()).toBeVisible();
+    }
+  });
+
+  test('TC-BOOK-E2E-01..03: Pre-Test Dummy Cleanup + Student View Bookings Workflow', async ({ page }) => {
+    test.skip(!targetUrl || !runBookingE2E, 'Set WEBAPP_DEV_URL and RUN_BOOKING_E2E=1 to run live booking tests');
+
+    await page.goto(targetUrl, { waitUntil: 'networkidle' });
+    const app = getAppFrame(page);
+
+    await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });
+
+    // Step 0: Remove prior Dummy: Test Queue bookings & stored Doc tabs (keeping Proposal Info Tab 1) before running test
+    const cleanupResult = await app.locator('body').evaluate(() => new Promise((resolve, reject) => {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        reject(new Error('GAS runtime unavailable'));
+        return;
+      }
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)
+        .apiCleanupDummyTestData();
+    }));
+    expect(cleanupResult && cleanupResult.ok, 'Dummy Test pre-cleanup RPC must succeed').toBeTruthy();
+
+    await app.locator('body').evaluate(() => {
+      if (typeof loadInitialData === 'function') loadInitialData();
+    });
+    await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });
+
+    const badgeText = await app.locator('#userBadge').innerText();
+    if (badgeText.includes('⇄') && !badgeText.includes('Viewing as Student')) {
+      await app.locator('#userBadge').click();
+      await expect(app.locator('#userBadge')).toContainText('Viewing as Student');
+      await expect(app.locator('#navApproveBtn')).toBeHidden();
+    }
+
+    const liveEquipNames = await app.locator('#equipDatalist option').evaluateAll(opts => opts.map(o => o.value).filter(Boolean));
+    const liveChemNames = await app.locator('#chemDatalist option').evaluateAll(opts => opts.map(o => o.value).filter(Boolean));
+
+    const submittedBookingIds = [];
+
+    for (const booking of mockBookings.bookings) {
+      await app.locator('#navBookBtn').click();
+
+      const dummyOptVal = await app.locator('#projectSelect option').evaluateAll((opts, lookup) => {
+        const match = opts.find(o => o.textContent.toLowerCase().includes(lookup.toLowerCase()));
+        return match ? match.value : '';
+      }, mockBookings.project.lookupName);
+      expect(dummyOptVal, 'Dummy project must exist in #projectSelect').not.toBe('');
+      await app.locator('#projectSelect').selectOption(dummyOptVal);
+
+      await app.locator('#dateSelect').selectOption(booking.date);
+      const periodOpts = await app.locator('#periodSelect option').evaluateAll(opts => opts.map(o => o.value));
+      expect(periodOpts).toContain(booking.period);
+      await app.locator('#periodSelect').selectOption(booking.period);
+
+      while ((await app.locator('#equipBody tr').count()) > 0) {
+        await app.locator('#equipBody tr').first().locator('button.btn-danger').click();
+      }
+      for (let i = 0; i < booking.equipment.length; i++) {
+        const eq = booking.equipment[i];
+        await app.locator('button:has-text("+ Add Equipment")').click();
+        const row = app.locator('#equipBody tr').nth(i);
+        await row.locator('.eq-from').selectOption(eq.fromLab);
+
+        let eqName = eq.name;
+        if (eq.fromLab === 'Yes' && liveEquipNames.length > 0 && !liveEquipNames.includes(eqName)) {
+          eqName = liveEquipNames[0];
+        }
+        await row.locator('.eq-name').fill(eqName);
+        await row.locator('.eq-qty').fill(String(eq.qty));
+      }
+
+      // On Friday (no chemicals), keep 1 blank chemical row to verify blank-row skip logic
+      while ((await app.locator('#chemBody tr').count()) > 1) {
+        await app.locator('#chemBody tr').first().locator('button.btn-danger').click();
+      }
+      if (booking.requiresChemical) {
+        while ((await app.locator('#chemBody tr').count()) > 0) {
+          await app.locator('#chemBody tr').first().locator('button.btn-danger').click();
+        }
+        for (let i = 0; i < booking.chemicals.length; i++) {
+          const ch = booking.chemicals[i];
+          await app.locator('button:has-text("+ Add Chemical")').click();
+          const row = app.locator('#chemBody tr').nth(i);
+          await row.locator('.ch-from').selectOption(ch.fromLab);
+
+          let chName = ch.name;
+          if (ch.fromLab === 'Yes' && liveChemNames.length > 0 && !liveChemNames.includes(chName)) {
+            chName = liveChemNames[0];
+          }
+          await row.locator('.ch-name').fill(chName);
+          await row.locator('.ch-state').selectOption(ch.state);
+          if (ch.state === 'Liquid') {
+            await row.locator('.ch-conc').fill(ch.concentration || '1M');
+          }
+          await row.locator('.ch-qty').fill(String(ch.qty));
+        }
+      }
+
+      await app.locator('#procedureField').fill(booking.procedure);
+      await app.locator('#wasteField').fill(booking.wasteDisposal);
+      await app.locator('#notesField').fill(booking.notes);
+
+      await app.locator('#submitBtn').click();
+
+      // If Wed P8 (30min), check acknowledgment box inside modal before submitting
+      if (String(booking.period).includes('30min')) {
+        await expect(app.locator('#wedP8ConfirmModal')).toBeVisible();
+        await expect(app.locator('#wedP8ProceedBtn')).toBeDisabled();
+        await app.locator('#wedP8AckCheck').check();
+        await expect(app.locator('#wedP8ProceedBtn')).toBeEnabled();
+        await app.locator('#wedP8ProceedBtn').click();
+      }
+
+      await expect(app.locator('#bookingResultModal')).toBeVisible({ timeout: 30000 });
+      const titleText = await app.locator('#resultModalTitle').innerText();
+      const idMatch = titleText.match(/\(([^)]+)\)/);
+      if (idMatch) submittedBookingIds.push(idMatch[1]);
+
+      await app.locator('#bookingResultModal button:has-text("Stay Here")').click();
+      await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });
+    }
+
+    expect(submittedBookingIds).toHaveLength(3);
+  });
+}

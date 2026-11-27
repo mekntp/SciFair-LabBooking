@@ -1,0 +1,55 @@
+<!-- RoomBlocker.html: Tab 5 - Multi-Slot Curriculum Lab Class Blocker -->
+<div id="taltTab" class="hidden">
+  <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:13px; color:#475569;">
+    Block out single or multiple (Date, Period) slots across labs for regular curriculum classes (e.g. Gen.Bio Osmosis Lab). Occupied equipment will automatically be deducted from live student stock for those specific slots.
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <label>Lab Class / Event Title *</label>
+      <input type="text" id="blockTitle" placeholder="e.g., Gen.Bio Osmosis Lab">
+    </div>
+    <div>
+      <label>Lab Room to Block *</label>
+      <div id="blockRoomRadios" class="radio-pill-group"></div>
+    </div>
+  </div>
+
+  <div style="margin-bottom:12px; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; background:#f8fafc;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+      <strong style="font-size:13px; color:#0f3d68;">📅 Quick Weekly Grid Multi-Slot Picker (Click slots to toggle)</strong>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:30px; font-size:12px;" onclick="shiftBlockWeek(-1)">&lt; Prev Week</button>
+        <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:30px; font-size:12px;" onclick="shiftBlockWeek(1)">Next Week &gt;</button>
+      </div>
+    </div>
+    <div id="blockWeekGrid" class="week-grid"></div>
+  </div>
+
+  <label>Selected Slots to Block:</label>
+  <div id="selectedSlotsBox" style="min-height:38px; border:1px dashed #cbd5e1; padding:8px 12px; border-radius:6px; margin-bottom:16px; background:#fff;"></div>
+
+  <label style="font-size:13.5px; color:#0f3d68;">Equipment Occupied by Lab Class (Deducts from Live Student Stock)</label>
+  <div class="table-responsive">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:60%;">Item Name</th>
+        <th style="width:30%;">Quantity Occupied</th>
+        <th style="width:10%;"></th>
+      </tr>
+    </thead>
+    <tbody id="blockEquipBody"></tbody>
+  </table>
+  </div>
+  <button type="button" class="btn btn-secondary" onclick="addBlockEquipRow()">+ Add Occupied Equipment</button>
+  <br><br>
+
+  <label>Remark (Optional)</label>
+  <input type="text" id="blockRemark" placeholder="e.g., All Grade 10 Biology sections">
+  <br><br>
+
+  <button type="button" id="submitBlockBtn" class="btn btn-primary" onclick="submitRoomBlock(this)" style="padding:10px 20px; font-size:14px;">
+    Block Selected Slots
+  </button>
+</div>

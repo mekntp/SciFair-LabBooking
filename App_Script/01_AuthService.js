@@ -1,0 +1,271 @@
+/**
+ * 01_AuthService.js
+ * Multi-Domain Authentication, Fail-Closed Web App Identity & Lab Oops RBAC
+ * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ */
+
+/**
+ * Resolves trigger actor email strictly for Spreadsheet onEdit / background trigger audit logging.
+ * NEVER use for Web App user authentication or RPC authorization.
+ * @returns {string}
+ */
+function getTriggerActorEmail_() {
+  let email = '';
+  try {
+    const active = Session.getActiveUser();
+    if (active) email = active.getEmail();
+  } catch (e) {
+    Logger.log('[AuthService] Trigger getActiveUser warning: ' + e.message);
+  }
+  if (!email) {
+    try {
+      const effective = Session.getEffectiveUser();
+      if (effective) email = effective.getEmail();
+    } catch (e) {
+      Logger.log('[AuthService] Trigger getEffectiveUser warning: ' + e.message);
+    }
+  }
+  return (email || '').toLowerCase().trim();
+}
+
+/**
+ * Reads active Web App user email without throwing (for Access Denied HTML screen display only).
+ * Never falls back to Session.getEffectiveUser().
+ * @returns {string}
+ */
+function getActiveEmailOptional_() {
+  try {
+    const active = Session.getActiveUser();
+    return active ? String(active.getEmail() || '').toLowerCase().trim() : '';
+  } catch (e) {
+    Logger.log('[AuthService] getActiveEmailOptional_ warning: ' + e.message);
+    return '';
+  }
+}
+
+/**
+ * Strict fail-closed Web App identity resolver.
+ * Requires verified Session.getActiveUser() email belonging to permitted domains or explicit whitelist.
+ * Never falls back to Session.getEffectiveUser() to prevent privilege escalation.
+ * @returns {string} Normalized active user email
+ */
+function getActiveUserEmailOrThrow_() {
+  const email = getActiveEmailOptional_();
+  if (!email) {
+    throw new Error('AUTH_DENIED: Missing active user identity');
+  }
+  if (!isEmailAllowed_(email)) {
+    throw new Error('AUTH_DENIED: Account domain is not permitted');
+  }
+  return email;
+}
+
+/**
+ * Checks whether the email belongs to allowed university domains (exact match after last @)
+ * or the explicit whitelist.
+ * @param {string} email
+ * @returns {boolean}
+ */
+function isEmailAllowed_(email) {
+  const clean = String(email || '').toLowerCase().trim();
+  if (!clean || !clean.includes('@')) return false;
+
+  const cfg = getConfigMap_();
+  const whitelist = Array.isArray(cfg.WHITELIST_EMAILS)
+    ? cfg.WHITELIST_EMAILS
+    : String(cfg.WHITELIST_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
+  if (whitelist.includes(clean)) return true;
+
+  const atIdx = clean.lastIndexOf('@');
+  const domain = atIdx >= 0 ? clean.slice(atIdx + 1) : '';
+  const allowedDomains = Array.isArray(cfg.ALLOWED_DOMAINS)
+    ? cfg.ALLOWED_DOMAINS
+    : String(cfg.ALLOWED_DOMAINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
+  return Boolean(domain) && allowedDomains.includes(domain);
+}
+
+/**
+ * Formats a supervisor name with optional honorific Title without spaces (e.g. "Mr." + "Mek" -> "Mr.Mek").
+ * @param {string} title
+ * @param {string} name
+ * @returns {string}
+ */
+function formatSupervisorDisplayName_(title, name) {
+  const cleanName = String(name || '').trim();
+  const cleanTitle = String(title || '').trim();
+  if (!cleanName) return '';
+  if (!cleanTitle) return cleanName;
+  if (cleanName.toLowerCase().startsWith(cleanTitle.toLowerCase())) return cleanName;
+  return `${cleanTitle}${cleanName}`;
+}
+
+/**
+ * Shared reader for the Supervisors directory (Col A: Name, Col B: Role, Col C: Email, Col D: Title).
+ * @returns {Array<{ name: string, title: string, displayName: string, role: string, roleNorm: string, email: string }>}
+ */
+function readSupervisorsDirectory_() {
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const supSheet = studentSS.getSheetByName('Supervisors');
+  const supData = supSheet ? supSheet.getDataRange().getValues() : [];
+  if (supData.length < 2) return [];
+
+  const col = mapHeaders_(supData[0], {
+    name: ['supervisor name', 'name'],
+    role: ['role'],
+    email: ['email address', 'email']
+  });
+  const normHeaders = supData[0].map(h => String(h || '').toLowerCase().trim());
+  let titleIdx = normHeaders.findIndex(h => h === 'title' || h.startsWith('title') || h === 'prefix');
+  if (titleIdx === -1 && supData[0].length >= 4) titleIdx = 3;
+
+  const list = [];
+  for (let i = 1; i < supData.length; i++) {
+    const name = String(supData[i][col.name] || '').trim();
+    if (!name) continue;
+    const roleRaw = String(supData[i][col.role] || '').trim();
+    const email = String(supData[i][col.email] || '').toLowerCase().trim();
+    const title = titleIdx >= 0 ? String(supData[i][titleIdx] || '').trim() : '';
+    const displayName = formatSupervisorDisplayName_(title, name);
+    list.push({
+      name,
+      title,
+      displayName,
+      role: roleRaw,
+      roleNorm: roleRaw.toUpperCase(),
+      email
+    });
+  }
+  return list;
+}
+
+/**
+ * Resolves user identity, canonical RBAC role string, and staff administrative permissions.
+ * Strictly enforces Lab Oops RBAC Rule: Valid database roles are TA, LabTech, Teacher, Admin, HoD.
+ * @param {string} userEmail
+ * @returns {{ isStaff: boolean, isTalt: boolean, role: string, supervisorName: string, supervisors: Array }}
+ */
+function resolveUserRoleAndSupervisors_(userEmail) {
+  const cleanEmail = String(userEmail || '').toLowerCase().trim();
+  const directory = readSupervisorsDirectory_();
+
+  let isStaff = false;
+  let userRoleLabel = 'Student';
+  let matchedSupervisorName = '';
+  const supervisors = [];
+
+  directory.forEach(entry => {
+    supervisors.push({
+      name: entry.name,
+      title: entry.title,
+      displayName: entry.displayName,
+      role: entry.role,
+      email: entry.email
+    });
+
+    if (cleanEmail && entry.email === cleanEmail) {
+      matchedSupervisorName = entry.displayName;
+      if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm)) {
+        isStaff = true;
+        userRoleLabel = entry.role; // TA, LabTech, Admin
+      } else if (entry.roleNorm === 'TEACHER' || entry.roleNorm === 'HOD') {
+        userRoleLabel = entry.roleNorm === 'HOD' ? 'HoD' : 'Teacher';
+      } else {
+        userRoleLabel = entry.role || 'Student';
+      }
+    }
+  });
+
+  // SuperAdmin baseline resolves strictly to canonical 'Admin' role
+  const cfg = getConfigMap_();
+  const superAdminEmail = String(cfg.SUPERADMIN_EMAIL || ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
+  if (cleanEmail && superAdminEmail && cleanEmail === superAdminEmail) {
+    isStaff = true;
+    if (!ECOSYSTEM_CONFIG.STAFF_ROLES.includes(userRoleLabel.toUpperCase())) {
+      userRoleLabel = 'Admin';
+    }
+  }
+
+  return {
+    isStaff: isStaff,
+    isTalt: isStaff, // Client view compatibility flag
+    role: userRoleLabel,
+    supervisorName: matchedSupervisorName,
+    supervisors: supervisors
+  };
+}
+
+/**
+ * Policy gatekeeper: ensures caller is authenticated AND holds an active Staff role (TA, LabTech, Admin).
+ * Throws AUTH_DENIED on violation.
+ * @returns {{ email: string, roleInfo: Object }}
+ */
+function requireStaffAccess_() {
+  const email = getActiveUserEmailOrThrow_();
+  const roleInfo = resolveUserRoleAndSupervisors_(email);
+  if (!roleInfo.isStaff) {
+    throw new Error('AUTH_DENIED: Staff role (TA, LabTech, Admin) required');
+  }
+  return { email, roleInfo };
+}
+
+/**
+ * Retrieves projects matching the student email or returns all active projects for Staff.
+ * @param {string} userEmail
+ * @param {boolean} isStaff
+ * @returns {Array<Object>}
+ */
+function getMatchedProjects_(userEmail, isStaff) {
+  const cleanEmail = String(userEmail || '').toLowerCase().trim();
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const projSheet = studentSS.getSheetByName('Projects');
+  if (!projSheet) return [];
+
+  const projData = projSheet.getDataRange().getValues();
+  if (projData.length < 2) return [];
+
+  const col = mapHeaders_(projData[0], {
+    projectId: ['project id'],
+    projectName: ['project name'],
+    members: ['members', 'member'],
+    section: ['section'],
+    teacher: ['science teacher', 'teacher', 'advisor'],
+    approval: ['approval'],
+    subject: ['subject'],
+    emails: ['email address', 'email'],
+    docUrl: ['google doc url', 'doc url', 'doc link', 'document url', 'document link', 'doc', 'url', 'link']
+  });
+
+  const matchedProjects = [];
+
+  for (let i = 1; i < projData.length; i++) {
+    const projectId = String(projData[i][col.projectId] || '').trim();
+    if (!projectId) continue;
+
+    const emailList = String(projData[i][col.emails] || '').split(',').map(e => e.toLowerCase().trim()).filter(Boolean);
+    const approvalVal = String(projData[i][col.approval] || '').toLowerCase().trim();
+
+    if (approvalVal === 'rejected' || approvalVal === 'cancelled') continue;
+
+    if (emailList.includes(cleanEmail) || isStaff) {
+      const gradeMatch = projectId.match(/^(G\d+)/i);
+      const grade = gradeMatch ? gradeMatch[1].toUpperCase() : 'G10';
+      const membersStr = `${projData[i][col.members]} (${projData[i][col.section]})`;
+
+      matchedProjects.push({
+        projectId: projectId,
+        name: String(projData[i][col.projectName] || '').trim(),
+        grade: grade,
+        members: membersStr,
+        teacher: String(projData[i][col.teacher] || '').trim(),
+        subject: String(projData[i][col.subject] || '').trim(),
+        emails: String(projData[i][col.emails] || '').trim(),
+        docUrl: String(projData[i][col.docUrl] || '').trim(),
+        allowedLunch: ECOSYSTEM_CONFIG.GRADE_LUNCH_MAP[grade] || 'P4'
+      });
+    }
+  }
+
+  return matchedProjects;
+}

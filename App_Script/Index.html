@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <title>Science Fair Lab Booking — Lab Oops OS</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div class="container">
+    <?!= include('Header'); ?>
+    <?!= include('WeeklyView'); ?>
+    <?!= include('DailyView'); ?>
+    <?!= include('BookingForm'); ?>
+    <?!= include('MyBookings'); ?>
+    <?!= include('ApprovalQueue'); ?>
+    <?!= include('RoomBlocker'); ?>
+    <?!= include('BookingLogs'); ?>
+    <?!= include('StatsAndLogs'); ?>
+    <?!= include('Modals'); ?>
+    <?!= include('Footer'); ?>
+  </div>
+
+  <div id="appInitMeta" class="hidden" data-booking-id="<?= typeof initialBookingId !== 'undefined' ? initialBookingId : '' ?>"></div>
+  <?!= include('ApiClient'); ?>
+</body>
+</html>

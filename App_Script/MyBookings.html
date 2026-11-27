@@ -1,0 +1,35 @@
+<!-- MyBookings.html: Student Booking History & Clarification Status -->
+<div id="myBookingsTab" class="hidden">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+    <div>
+      <h3 style="margin:0; color:#0f3d68; font-size:16px;">📋 My Bookings &amp; History</h3>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">View all submitted, pending, clarified, approved, and past lab bookings for your project(s).</div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <select id="myBookingsStatusFilter" onchange="renderMyBookings()" style="min-width:170px;">
+        <option value="">All Statuses</option>
+        <option value="PENDING">PENDING</option>
+        <option value="NEEDS CLARIFICATION">NEEDS CLARIFICATION</option>
+        <option value="APPROVED">APPROVED</option>
+        <option value="REJECTED">REJECTED</option>
+      </select>
+      <input type="text" id="myBookingsSearch" placeholder="Search date, tab ID, room..." oninput="renderMyBookings()" style="min-width:190px;">
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:17%;">Date &amp; Period</th>
+          <th style="width:13%;">Tab ID</th>
+          <th style="width:22%;">Project</th>
+          <th style="width:18%;">Room &amp; Supervisor</th>
+          <th style="width:15%;">Status</th>
+          <th style="width:15%;">Action</th>
+        </tr>
+      </thead>
+      <tbody id="myBookingsBody"></tbody>
+    </table>
+  </div>
+</div>

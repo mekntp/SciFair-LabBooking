@@ -1,0 +1,332 @@
+/**
+ * 00_Config.js
+ * Master Configuration Engine, ScriptProperties Accessor, 2-Tier Cache & Config/Stats Initializers
+ * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ */
+
+/**
+ * Retrieves a required configuration property from PropertiesService.getScriptProperties().
+ * Fails closed with CONFIG_MISSING_PROP:<key> if not configured.
+ * @param {string} key
+ * @returns {string}
+ */
+function getScriptProp_(key) {
+  const val = PropertiesService.getScriptProperties().getProperty(key);
+  if (!val || !String(val).trim()) {
+    throw new Error(`CONFIG_MISSING_PROP:${key}`);
+  }
+  return String(val).trim();
+}
+
+/**
+ * One-time Owner setup helper to populate ScriptProperties outside source control.
+ * Run once from the Apps Script editor with your institutional resource IDs and PIN.
+ * @param {Object} configObj
+ */
+function setupScriptProperties_(configObj) {
+  const required = [
+    'STUDENT_SHEET_ID',
+    'BACKEND_SHEET_ID',
+    'TEMPLATE_DOC_ID',
+    'TEST_DOC_ID',
+    'PROPOSAL_GENERATOR_SHEET_ID',
+    'WEBAPP_DEV_URL',
+    'SUPERADMIN_EMAIL',
+    'ADMIN_GATEWAY_PIN'
+  ];
+  const propsToSet = {};
+  required.forEach(k => {
+    const v = configObj && configObj[k] ? String(configObj[k]).trim() : '';
+    if (!v) throw new Error(`CONFIG_MISSING_PROP:${k}`);
+    propsToSet[k] = v;
+  });
+  if (configObj.SUPPORT_CONTACT_EMAIL) {
+    propsToSet.SUPPORT_CONTACT_EMAIL = String(configObj.SUPPORT_CONTACT_EMAIL).trim();
+  }
+  if (configObj.GCHAT_TALT_WEBHOOK_URL) {
+    propsToSet.GCHAT_TALT_WEBHOOK_URL = String(configObj.GCHAT_TALT_WEBHOOK_URL).trim();
+  }
+  PropertiesService.getScriptProperties().setProperties(propsToSet, false);
+}
+
+/**
+ * Resolves the TALT Google Chat Space Incoming Webhook URL from ScriptProperties
+ * (with optional Config sheet fallback). Returns empty string if unconfigured.
+ * @param {Object} [cfg]
+ * @returns {string}
+ */
+function getTaltChatWebhookUrl_(cfg) {
+  try {
+    const propVal = PropertiesService.getScriptProperties().getProperty('GCHAT_TALT_WEBHOOK_URL');
+    if (propVal && String(propVal).trim()) return String(propVal).trim();
+  } catch (e) {}
+  const fromCfg = cfg && cfg.GCHAT_TALT_WEBHOOK_URL ? String(cfg.GCHAT_TALT_WEBHOOK_URL).trim() : '';
+  return fromCfg;
+}
+
+const ECOSYSTEM_CONFIG = {
+  APP_NAME: 'Science Fair Lab Booking & Document Automation System',
+  APP_VERSION: 'v3.2.5',
+  ORGANIZATION: 'MUIDS — Science Department',
+  TIMEZONE: 'Asia/Bangkok',
+  DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
+  DEFAULT_WEBAPP_EXEC_URL: 'https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec',
+  AUTOCLAVE_ITEM_NAME: 'Autoclave',
+  AUTOCLAVE_PURPOSES: ['Prep', 'Clean up'],
+  DOC_ITEM_APPROVALS: ['Pending', 'Approved', 'Declined', 'Bring own'],
+
+  // Google Workspace Connected Assets (loaded dynamically from ScriptProperties)
+  get STUDENT_SHEET_ID() { return getScriptProp_('STUDENT_SHEET_ID'); },
+  get BACKEND_SHEET_ID() { return getScriptProp_('BACKEND_SHEET_ID'); },
+  get TEMPLATE_DOC_ID() { return getScriptProp_('TEMPLATE_DOC_ID'); },
+  get TEST_DOC_ID() { return getScriptProp_('TEST_DOC_ID'); },
+  get PROPOSAL_GENERATOR_SHEET_ID() { return getScriptProp_('PROPOSAL_GENERATOR_SHEET_ID'); },
+  get WEBAPP_DEV_URL() { return getScriptProp_('WEBAPP_DEV_URL'); },
+  get SUPERADMIN_EMAIL() { return getScriptProp_('SUPERADMIN_EMAIL'); },
+
+  // Canonical Lab Rooms
+  LAB_ROOMS: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
+
+  // Canonical Grade to Lunch Period Map
+  GRADE_LUNCH_MAP: {
+    'G10': 'P6',
+    'G11': 'P4',
+    'G12': 'P5'
+  },
+
+  // Canonical Status Sets
+  QUEUE_STATUSES: ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'REJECTED', 'UNAVAILABLE (Lab Class)'],
+  SCHED_STATUSES: ['OPEN', 'PARTIAL / PENDING', 'BOOKED', 'UNAVAILABLE (Lab Class)'],
+
+  // Lab Oops OS Canonical RBAC Roles (TALT is strictly an organizational team name, not a role string)
+  // HoD resolves to Teacher clearance while appearing in the Teacher/HoD dropdown & CC notifications
+  VALID_ROLES: ['TA', 'LABTECH', 'TEACHER', 'ADMIN', 'HOD'],
+  STAFF_ROLES: ['TA', 'LABTECH', 'ADMIN'],
+  TALT_RADIO_ORDER: ['Fern', 'Kris', 'Mek', 'Win', 'Mai'],
+
+  CACHE_KEY_CONFIG: 'CONFIG_MAP_V30',
+  CACHE_TTL_SECONDS: 21600 // 6 Hours
+};
+
+/**
+ * Resolves the active portal URL from Config!WEBAPP_EXEC_URL with automatic fallback to WEBAPP_DEV_URL.
+ * @param {Object} [cfg]
+ * @returns {string}
+ */
+function getPortalWebAppUrl_(cfg) {
+  const conf = cfg || getConfigMap_();
+  const execUrl = String(conf.WEBAPP_EXEC_URL || '').trim();
+  if (execUrl) return execUrl;
+  try {
+    return ECOSYSTEM_CONFIG.WEBAPP_DEV_URL;
+  } catch (e) {
+    try {
+      return ScriptApp.getService().getUrl() || '';
+    } catch (inner) {
+      return '';
+    }
+  }
+}
+
+/**
+ * Retrieves the configuration dictionary, utilizing 2-tier caching:
+ * 1. CacheService RAM -> 2. Config Sheet in Backend SS -> 3. Hardcoded / ScriptProperty Fallbacks
+ * @param {boolean} forceRefresh
+ * @returns {Object}
+ */
+function getConfigMap_(forceRefresh = false) {
+  const cache = CacheService.getScriptCache();
+  if (!forceRefresh) {
+    const cached = cache.get(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (e) {}
+    }
+  }
+
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const configSheet = createConfigSheetIfMissing_(backendSS);
+  const data = configSheet.getDataRange().getValues();
+
+  const optionalSupport = PropertiesService.getScriptProperties().getProperty('SUPPORT_CONTACT_EMAIL') || '';
+
+  const configMap = {
+    APP_VERSION: ECOSYSTEM_CONFIG.APP_VERSION,
+    MIN_ADVANCE_BOOKING_DAYS: 0,
+    ENABLE_ADVANCE_LEAD_TIME_LOCK: true,
+    ALLOWED_DOMAINS: ['mahidol.ac.th', 'student.mahidol.edu', 'student.mahidol.ac.th'],
+    WHITELIST_EMAILS: [],
+    MAX_PROJECTS_PER_ROOM: 3,
+    DAILY_DIGEST_ENABLED: true,
+    SENDER_ALIAS_EMAIL: ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS,
+    WEBAPP_EXEC_URL: '',
+    SUPERADMIN_EMAIL: ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL,
+    SUPPORT_CONTACT_EMAIL: optionalSupport
+  };
+
+  for (let i = 1; i < data.length; i++) {
+    const key = String(data[i][0] || '').trim();
+    const val = String(data[i][1] || '').trim();
+    const type = String(data[i][2] || 'STRING').toUpperCase().trim();
+    if (!key) continue;
+
+    if (type === 'NUMBER') {
+      configMap[key] = Number(val) || 0;
+    } else if (type === 'BOOLEAN') {
+      configMap[key] = val.toLowerCase() === 'true';
+    } else if (type === 'COMMA_LIST') {
+      configMap[key] = val.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    } else if (type === 'JSON') {
+      try { configMap[key] = JSON.parse(val); } catch (e) { configMap[key] = val; }
+    } else {
+      configMap[key] = val;
+    }
+  }
+
+  cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG, JSON.stringify(configMap), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+  return configMap;
+}
+
+/**
+ * Creates the standard Config tab if missing, or synchronizes APP_VERSION & missing default keys on existing Config sheets.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function createConfigSheetIfMissing_(backendSS) {
+  let sheet = backendSS.getSheetByName('Config');
+  const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+  const optionalSupport = PropertiesService.getScriptProperties().getProperty('SUPPORT_CONTACT_EMAIL') || '';
+
+  const defaultRows = [
+    ['APP_VERSION', ECOSYSTEM_CONFIG.APP_VERSION, 'STRING', 'Active application version tag', nowStr],
+    ['MIN_ADVANCE_BOOKING_DAYS', '0', 'NUMBER', 'Minimum advance school days required for student bookings (e.g. 0 during testing, 2 in live production)', nowStr],
+    ['ENABLE_ADVANCE_LEAD_TIME_LOCK', 'true', 'BOOLEAN', 'Whether to enforce lead time lock for students', nowStr],
+    ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Permitted Mahidol Google email domains', nowStr],
+    ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Optional external Google accounts granted testing access', nowStr],
+    ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft capacity limit of approved student projects per room per period', nowStr],
+    ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Whether to send 7:00 AM daily digest email to lab staff on school days', nowStr],
+    ['SENDER_ALIAS_EMAIL', ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS, 'STRING', 'Gmail Send-As alias used for outgoing notifications', nowStr],
+    ['WEBAPP_EXEC_URL', ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL, 'STRING', 'Production Web App /exec URL used in automated emails (falls back to /dev if blank)', nowStr],
+    ['SUPERADMIN_EMAIL', ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL, 'STRING', 'Primary architect and emergency fallback email', nowStr],
+    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr]
+  ];
+
+  if (!sheet) {
+    sheet = backendSS.insertSheet('Config', 0);
+    const headers = ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+
+    sheet.getRange(2, 1, defaultRows.length, 5).setValues(defaultRows);
+    sheet.autoResizeColumns(1, 5);
+    SpreadsheetApp.flush();
+    return sheet;
+  }
+
+  const existing = sheet.getDataRange().getValues();
+  const seenKeys = new Set();
+  let updated = false;
+
+  for (let i = 1; i < existing.length; i++) {
+    const k = String(existing[i][0] || '').trim();
+    if (!k) continue;
+    seenKeys.add(k);
+    if (k === 'APP_VERSION' && String(existing[i][1] || '').trim() !== ECOSYSTEM_CONFIG.APP_VERSION) {
+      sheet.getRange(i + 1, 2).setValue(ECOSYSTEM_CONFIG.APP_VERSION);
+      sheet.getRange(i + 1, 5).setValue(nowStr);
+      updated = true;
+    }
+  }
+
+  defaultRows.forEach(defRow => {
+    if (!seenKeys.has(defRow[0])) {
+      sheet.appendRow(defRow);
+      updated = true;
+    }
+  });
+
+  if (updated) {
+    SpreadsheetApp.flush();
+  }
+
+  return sheet;
+}
+
+/**
+ * Lazily creates the canonical Stats telemetry tab if missing (Config, Logs, Stats parity).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function createStatsSheetIfMissing_(backendSS) {
+  let sheet = backendSS.getSheetByName('Stats');
+  if (!sheet) {
+    sheet = backendSS.insertSheet('Stats');
+    const headers = ['Timestamp', 'ActorEmail', 'Role', 'EventType', 'TargetView', 'Details'];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return sheet;
+}
+
+/**
+ * Records a user telemetry event in Backend!Stats with formula injection sanitization.
+ * @param {string} eventType
+ * @param {string} targetView
+ * @param {string} details
+ * @param {string} roleLabel
+ * @param {string} actorEmail
+ */
+function recordUsageStat_(eventType, targetView, details, roleLabel, actorEmail) {
+  try {
+    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const statsSheet = createStatsSheetIfMissing_(backendSS);
+    statsSheet.appendRow([
+      new Date(),
+      sanitizeFormulaCell_(String(actorEmail || '')),
+      sanitizeFormulaCell_(String(roleLabel || '')),
+      sanitizeFormulaCell_(String(eventType || '')),
+      sanitizeFormulaCell_(String(targetView || '')),
+      sanitizeFormulaCell_(String(details || ''))
+    ]);
+  } catch (err) {
+    Logger.log('[Stats] Failed to record telemetry: ' + err.message);
+  }
+}
+
+/**
+ * Spreadsheet OnOpen Menu Hook: Installs Admin controls directly on Google Sheets UI
+ */
+function onOpen(e) {
+  try {
+    const ui = SpreadsheetApp.getUi();
+    ui.createMenu('⚙️ Lab Oops OS')
+      .addItem('Initialize / Refresh Config & Stats Sheets', 'menuInitializeConfigSheet')
+      .addItem('Re-Populate Schedule from Temp', 'menuPopulateSchedule')
+      .addItem('Re-Apply Data Validations', 'menuApplyValidations')
+      .addItem('Restructure Sheets & Migrate Headers', 'menuRestructureSheets')
+      .addItem('Flush RAM Cache', 'menuFlushAndSync')
+      .addToUi();
+  } catch (err) {
+    // onOpen may run in non-UI context
+  }
+}
+
+function menuInitializeConfigSheet() {
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  createConfigSheetIfMissing_(backendSS);
+  createStatsSheetIfMissing_(backendSS);
+  getConfigMap_(true);
+  SpreadsheetApp.getUi().alert('✅ Config & Stats sheets successfully initialized/refreshed and RAM cache updated.');
+}
+
+function menuFlushAndSync() {
+  CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+  getConfigMap_(true);
+  SpreadsheetApp.getUi().alert('⚡ RAM Cache flushed. Fresh configuration loaded from Config sheet.');
+}
