@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
@@ -324,10 +325,7 @@ function createBookingTestEnv(mockData, options = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js']) {
-    const code = fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8');
-    vm.runInContext(code, sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, APP_SCRIPT_DIR);
 
   return { sandbox, studentSheets, backendSheets, docTabsByDocId };
 }
@@ -525,9 +523,8 @@ function runBookingWorkflowTests() {
     assert(dummyProjIdx >= 0, 'Dummy Test must be visible in Owner project list');
 
     // Client VM simulation
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
-    const scriptMatch = apiHtml.match(/<script>([\s\S]*)<\/script>/);
-    assert(scriptMatch);
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
+    assert(clientJsCode.length > 0);
 
     const docEls = {};
     const makeClassList = (el) => ({
@@ -565,36 +562,38 @@ function runBookingWorkflowTests() {
           removeAttribute: () => {},
           appendChild: function (child) { this.children.push(child); return child; },
           add: function (opt) { this.options.push(opt); this.children.push(opt); if (this.options.length === 1) this.value = opt.value; },
-          querySelectorAll: () => [],
-          querySelector: () => makeEl(`${id}_q`)
-        };
-        el.classList = makeClassList(el);
-        docEls[id] = el;
-      }
-      return docEls[id];
-    };
-
-    const clientSandbox = {
-      window: { scrollTo: () => {}, open: () => {} },
-      alert: () => {},
-      document: {
-        getElementById: makeEl,
         querySelectorAll: () => [],
-        createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`)
-      },
-      Option: function (text, value) { return { text, value: value !== undefined ? value : text }; },
-      google: {
-        script: {
-          run: {
-            withSuccessHandler: () => ({ withFailureHandler: () => ({ apiGetAvailableStockForSlot: () => {} }) })
-          }
-        }
-      },
-      console, Date, Math, Array, Object, String, Number
-    };
+        querySelector: () => makeEl(`${id}_q`),
+        addEventListener: () => {}
+      };
+      el.classList = makeClassList(el);
+      docEls[id] = el;
+    }
+    return docEls[id];
+  };
 
-    vm.createContext(clientSandbox);
-    vm.runInContext(scriptMatch[1], clientSandbox);
+  const clientSandbox = {
+    window: { scrollTo: () => {}, open: () => {} },
+    document: {
+      getElementById: makeEl,
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    Option: function (text, value) { return { text, value: value !== undefined ? value : text }; },
+    google: {
+      script: {
+        run: {
+          withSuccessHandler: () => ({ withFailureHandler: () => ({ apiGetAvailableStockForSlot: () => {} }) })
+        }
+      }
+    },
+    console, Date, Math, Array, Object, String, Number, Set, Promise
+  };
+
+  vm.createContext(clientSandbox);
+  vm.runInContext(clientJsCode, clientSandbox);
     clientSandbox.initForm(initRes.data);
 
     // Switch Owner account into Student View

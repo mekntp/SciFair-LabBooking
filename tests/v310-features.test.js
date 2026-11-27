@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles } = require('./helpers/gas-sandbox');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
@@ -486,9 +487,7 @@ function makeRichDocEnv(options = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js', '99_ProductionReset.js']) {
-    vm.runInContext(fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8'), sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, APP_SCRIPT_DIR);
 
   return { sandbox, studentSheets, backendSheets, docsStore, sentEmails, driveApiGrants, addEditorCalls, docsBatchCalls };
 }

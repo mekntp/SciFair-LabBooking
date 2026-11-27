@@ -21,7 +21,10 @@
   </div>
 
   <div id="appInitMeta" class="hidden" data-booking-id="<?= typeof initialBookingId !== 'undefined' ? initialBookingId : '' ?>"></div>
-  <?!= include('ApiClient'); ?>
+  <?!= include('Script_State'); ?>
+  <?!= include('Script_CalendarViews'); ?>
+  <?!= include('Script_BookingForm'); ?>
+  <?!= include('Script_StaffWorkflows'); ?>
   <?!= include('Script_Tutorial'); ?>
 </body>
 </html>

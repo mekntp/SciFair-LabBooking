@@ -1,7 +1,10 @@
 /**
- * 02_DatabaseService.js
- * Spreadsheet Operations, Lock Wrapper, Header Mapping, Schedule Synchronization & Triggers
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 02_DatabaseService.js
+ * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
+ * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaders_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, countApprovedRoomBookings_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, restructureSheetsSchema_, menuRestructureSheets
+ * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
+ * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 const BACKEND_QUEUE_HEADERS_ = [
@@ -132,6 +135,114 @@ function withScriptLock_(timeoutMs, fn) {
 }
 
 /**
+ * Formats a spreadsheet cell date value into canonical YYYY-MM-DD in portal timezone.
+ * @param {*} rawVal
+ * @returns {string}
+ */
+function formatCellDateIso_(rawVal) {
+  if (rawVal instanceof Date) {
+    return Utilities.formatDate(rawVal, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  }
+  return String(rawVal || '').trim();
+}
+
+/**
+ * Reads Student!Schedule rows once and extracts date metadata + sorted unique school dates.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} schedSheet
+ * @returns {{ dateMetaMap: Object<string, Object>, sortedDates: Array<string> }}
+ */
+function extractScheduleDateMeta_(schedSheet) {
+  const schedData = (schedSheet && schedSheet.getLastRow() > 0)
+    ? schedSheet.getDataRange().getValues().slice(1)
+    : [];
+  const dateMetaMap = {};
+  schedData.forEach(r => {
+    const d = formatCellDateIso_(r[0]);
+    if (!d) return;
+    if (!dateMetaMap[d]) {
+      dateMetaMap[d] = {
+        date: d,
+        dayType: String(r[1] || '').trim(),
+        bellSchedule: String(r[2] || '').trim(),
+        periods: []
+      };
+    }
+    const p = String(r[3] || '').trim();
+    if (p && !dateMetaMap[d].periods.includes(p)) {
+      dateMetaMap[d].periods.push(p);
+    }
+  });
+  return {
+    dateMetaMap: dateMetaMap,
+    sortedDates: Object.keys(dateMetaMap).sort()
+  };
+}
+
+/**
+ * Returns sorted unique YYYY-MM-DD school dates from Student!Schedule.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} schedSheet
+ * @returns {Array<string>}
+ */
+function extractUniqueScheduleDates_(schedSheet) {
+  return extractScheduleDateMeta_(schedSheet).sortedDates;
+}
+
+/**
+ * Loads a Backend!Queue row, ensures canonical headers, parses the 21-column record,
+ * and enforces project ownership unless Staff bypass is granted.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
+ * @param {number} row
+ * @param {Array<Object>} matchedProjects
+ * @param {boolean} allowStaffBypass
+ * @param {string} [actionVerb]
+ * @returns {Object} Parsed booking record
+ */
+function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass, actionVerb) {
+  if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+  ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+  if (row > queueSheet.getLastRow()) {
+    throw new Error('VALIDATION_ERROR: Target booking does not exist');
+  }
+  const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+  const r = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
+  const rec = parseQueueRow_(r, row);
+  const isOwner = (matchedProjects || []).some(p =>
+    rec.projectName.startsWith(`${p.projectId}:`) || rec.projectName === p.name
+  );
+  if (!isOwner && !allowStaffBypass) {
+    const verb = actionVerb || 'modify';
+    throw new Error(`AUTH_DENIED: You are not authorized to ${verb} bookings for another project`);
+  }
+  return rec;
+}
+
+/**
+ * Counts APPROVED bookings sharing a (date, period, labRoom) slot for soft-cap checks.
+ * @param {Array<Array>} queueRows - Rows excluding header row (row 2+)
+ * @param {string} dateStr
+ * @param {string} period
+ * @param {string} labRoom
+ * @param {number} [excludeRowNum]
+ * @returns {number}
+ */
+function countApprovedRoomBookings_(queueRows, dateStr, period, labRoom, excludeRowNum) {
+  let count = 0;
+  (queueRows || []).forEach((r, idx) => {
+    const rowNum = idx + 2;
+    if (excludeRowNum && rowNum === excludeRowNum) return;
+    if (
+      formatCellDateIso_(r[2]) === dateStr &&
+      String(r[3] || '').trim() === period &&
+      String(r[9] || '').trim() === labRoom &&
+      String(r[11] || '').trim() === 'APPROVED'
+    ) {
+      count++;
+    }
+  });
+  return count;
+}
+
+/**
  * 1. Populates the student-facing Schedule sheet from the Temp staging sheet (4 rows/day)
  */
 function populateScheduleFromTemp_() {
@@ -155,9 +266,7 @@ function populateScheduleFromTemp_() {
   for (let i = startRow; i < tempData.length; i++) {
     const rawDate = tempData[i][0];
     if (!rawDate) continue;
-    const dateVal = rawDate instanceof Date
-      ? Utilities.formatDate(rawDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd')
-      : String(rawDate).trim();
+    const dateVal = formatCellDateIso_(rawDate);
     const dayType = String(tempData[i][1] || '').trim();
     const bellSched = String(tempData[i][2] || '').trim();
     const p8Label = (bellSched.toLowerCase() === 'wed') ? 'P8 (30min)' : 'P8';
@@ -194,11 +303,7 @@ function applyDataValidations_() {
   const supListRule = SpreadsheetApp.newDataValidation().requireValueInList(supNames, true).setAllowInvalid(true).build();
 
   const schedLastRow = Math.max(2, schedSheet ? schedSheet.getLastRow() : 2);
-  const uniqueDates = schedSheet ? [...new Set(
-    schedSheet.getRange(`A2:A${schedLastRow}`).getValues().flat()
-      .map(d => d instanceof Date ? Utilities.formatDate(d, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(d).trim())
-      .filter(Boolean)
-  )] : [];
+  const uniqueDates = (schedSheet && schedSheet.getLastRow() >= 2) ? extractUniqueScheduleDates_(schedSheet) : [];
   const dateListRule = SpreadsheetApp.newDataValidation().requireValueInList(uniqueDates, true).setAllowInvalid(true).build();
 
   const roomRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.LAB_ROOMS, true).setAllowInvalid(true).build();
@@ -235,7 +340,7 @@ function rebuildScheduleSlotRow_(dateStr, period) {
   const basePeriod = period.startsWith('P8') ? 'P8' : period;
 
   const matchingEntries = queueData.filter(r => {
-    const d = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2]).trim();
+    const d = formatCellDateIso_(r[2]);
     const p = String(r[3]).trim();
     const pBase = p.startsWith('P8') ? 'P8' : p;
     const st = String(r[11]).trim();
@@ -244,7 +349,7 @@ function rebuildScheduleSlotRow_(dateStr, period) {
 
   const schedData = schedSheet.getDataRange().getValues();
   for (let i = 1; i < schedData.length; i++) {
-    const d = schedData[i][0] instanceof Date ? Utilities.formatDate(schedData[i][0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(schedData[i][0]).trim();
+    const d = formatCellDateIso_(schedData[i][0]);
     const p = String(schedData[i][3]).trim();
     const pBase = p.startsWith('P8') ? 'P8' : p;
 
@@ -280,7 +385,7 @@ function updateSupervisorDropdownForRow_(queueSheet, targetRow, dateStr, period,
   const conflictedNorms = new Set();
 
   allQueue.forEach(r => {
-    const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2]).trim();
+    const rDate = formatCellDateIso_(r[2]);
     const rPeriod = String(r[3]).trim();
     const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
     const rRoom = String(r[9]).trim();
@@ -336,7 +441,7 @@ function summarizeItemsList_(items, isChemical) {
  */
 function parseQueueRow_(r, rowNum) {
   const bookingId = String(r[0] || '').trim();
-  const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
+  const rDate = formatCellDateIso_(r[2]);
   const period = String(r[3] || '').trim();
   const equipRaw = parseJsonSafe_(r[12], []);
   const chemRaw = parseJsonSafe_(r[13], []);
@@ -511,7 +616,7 @@ function onBackendEdit(e) {
   if (row < 2) return;
 
   const rowValues = sheet.getRange(row, 1, 1, 16).getValues()[0];
-  const dateStr = rowValues[2] instanceof Date ? Utilities.formatDate(rowValues[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rowValues[2]).trim();
+  const dateStr = formatCellDateIso_(rowValues[2]);
   const period = String(rowValues[3]).trim();
   const labRoom = String(rowValues[9]).trim();
   const status = String(rowValues[11]).trim();
@@ -532,13 +637,7 @@ function onBackendEdit(e) {
       const cfg = getConfigMap_();
       const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
       const allQueue = sheet.getDataRange().getValues().slice(1);
-      let roomCount = 0;
-      allQueue.forEach(r => {
-        const d = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2]).trim();
-        if (d === dateStr && String(r[3]).trim() === period && String(r[9]).trim() === labRoom && String(r[11]).trim() === 'APPROVED') {
-          roomCount++;
-        }
-      });
+      const roomCount = countApprovedRoomBookings_(allQueue, dateStr, period, labRoom);
       if (roomCount > maxCap) {
         try {
           const ui = SpreadsheetApp.getUi();
@@ -577,7 +676,7 @@ function hidePastWeekRows() {
   const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
 
   for (let i = 1; i < data.length; i++) {
-    const d = data[i][0] instanceof Date ? Utilities.formatDate(data[i][0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(data[i][0]).trim();
+    const d = formatCellDateIso_(data[i][0]);
     if (d && d < todayStr) {
       schedSheet.hideRows(i + 1);
     }
@@ -614,7 +713,7 @@ function restructureSheetsSchema_() {
       const r = qRows[i];
       const bookingId = String(r[0] || '').trim();
       if (!bookingId) continue;
-      const dateStr = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
+      const dateStr = formatCellDateIso_(r[2]);
       const period = String(r[3] || '').trim();
       const existingTab = String(r[16] || '').trim();
       if (!existingTab && !bookingId.startsWith('BLK-') && dateStr && period) {
@@ -631,7 +730,7 @@ function restructureSheetsSchema_() {
       const r = lRows[i];
       const bookingId = String(r[2] || '').trim();
       if (!bookingId) continue;
-      const dateStr = r[3] instanceof Date ? Utilities.formatDate(r[3], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[3] || '').trim();
+      const dateStr = formatCellDateIso_(r[3]);
       const period = String(r[4] || '').trim();
       const existingTab = String(r[11] || '').trim();
       if (!existingTab && !bookingId.startsWith('BLK-') && dateStr && period) {

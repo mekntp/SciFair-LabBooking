@@ -1,8 +1,10 @@
 /**
- * 99_ProductionReset.js
- * Manual-Only Production Reset & Isolated Dummy Test Cleanup Utilities
- * NOT exposed in the Google Sheets onOpen() menu or student Web App paths.
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 99_ProductionReset.js
+ * @purpose Manual production reset & isolated Dummy Test cleanup utilities (never exposed on Sheets menu or student routes).
+ * @exports clearSheetDataRows_, cleanupDummyTestArtifacts_, prepareDummyTestEnvironment, resetProductionDatabase
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, ensureTutorialStatusSheet_), 02_DatabaseService.js, 04_DocService.js
+ * @sheets Backend!Queue, Backend!Logs, Backend!Stats, Backend!TutorialStatus, Student!Schedule
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 /**

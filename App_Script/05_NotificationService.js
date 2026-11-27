@@ -1,7 +1,10 @@
 /**
- * 05_NotificationService.js
- * Rich-Text [SciFairBooking] Email Notifications, Verified Gmail Alias Sender & Digest
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 05_NotificationService.js
+ * @purpose Rich-text Gmail Send-As alias delivery, Google Chat card webhooks, clarification & daily digest dispatches.
+ * @exports authorizeGmailAliasOnce, testTaltChatWebhookOnce, sendTaltGoogleChatCard_, buildGChatTestCardOpts_, dispatchBookingDecisionNotification_, dispatchBookingEditDiffEmail_, dispatchBookingEditDiffChat_, dispatchStudentClarificationEmail_, dispatchStudentSubmissionChat_, dispatchLabClassBlockedChat_, sendDailyTaltDigest
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_, getPortalWebAppUrl_), 01_AuthService.js, 02_DatabaseService.js, 04_DocService.js
+ * @sheets Backend!Queue, Student!Supervisors
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 const PORTAL_SENDER_NAME_ = 'SciFair Lab Booking Portal';

@@ -1,7 +1,10 @@
 /**
- * 03_InventoryService.js
- * Real-Time Consumables & Equipment Stock Deduction & Availability Engine
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 03_InventoryService.js
+ * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, and slot availability engine.
+ * @exports parseInventoryStock_, getLabInventoryList_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 02_DatabaseService.js (mapHeaders_, parseJsonSafe_, formatCellDateIso_)
+ * @sheets Student!Lab Inventory, Backend!Queue
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 /**

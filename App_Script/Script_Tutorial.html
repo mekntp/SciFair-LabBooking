@@ -1,8 +1,10 @@
 <script>
   /**
-   * Script_Tutorial.html
-   * Role-Aware Interactive Spotlight Onboarding Engine (Pattern A + Backend!TutorialStatus Sync)
-   * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+   * @file Script_Tutorial.html
+   * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff).
+   * @exports TUTORIAL_STEPS_BY_TRACK, TUTORIAL_STATE, getTutorialTrackKey, hasCompletedTutorial, resolveTutorialSteps, maybeAutoStartTutorial, startGuidedTutorial, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
+   * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
    */
 
   const TUTORIAL_STEPS_BY_TRACK = {
@@ -79,7 +81,6 @@
         tabId: 'approveTab',
         navBtnId: 'navApproveBtn',
         targetSelector: '#approveTab',
-        requiresVisibleTarget: true,
         title: 'Approval Queue (Read-Only View)',
         description: 'See student bookings currently awaiting TALT room and supervisor assignment alongside their Google Doc tab links.',
         tip: 'TALT Staff handle room/supervisor sign-off; your view lets you inspect pending experiments safely.'
@@ -88,10 +89,17 @@
         tabId: 'logsTab',
         navBtnId: 'navLogsBtn',
         targetSelector: '#logsTab',
-        requiresVisibleTarget: true,
         title: 'Booking Logs & Clarification Status',
         description: 'Filter booking history by project, grade, period, or status and audit past decisions at a glance.',
         tip: 'Click any clickable Tab ID badge to review the full formatted booking tab in Google Docs.'
+      },
+      {
+        tabId: 'statsTab',
+        navBtnId: 'navStatsBtn',
+        targetSelector: '#statsTab',
+        title: 'Lab Utilization & Project Stats',
+        description: 'Review weekly booking load, room utilization, top requested equipment, and project participation frequencies.',
+        tip: 'Teachers and HoD can inspect all 5 monitoring views safely in Read-Only Observer Mode.'
       },
       {
         tabId: 'weekTab',
@@ -175,11 +183,12 @@
     if (typeof effectiveIsTalt === 'function' && effectiveIsTalt()) {
       return 'staff';
     }
-    const roleUpper = String(data.userRoleLabel || '').toUpperCase();
     const isSim = (typeof SIMULATE_STUDENT !== 'undefined') ? Boolean(SIMULATE_STUDENT) : false;
-    const isObserverView = !isSim && (roleUpper === 'TEACHER' || roleUpper === 'HOD') &&
-      Boolean(document.getElementById('navBookBtn') && document.getElementById('navBookBtn').classList.contains('hidden'));
-    return isObserverView ? 'teacher' : 'student';
+    const roleUpper = String(data.userRoleLabel || '').toUpperCase();
+    const observerActive = !isSim && (
+      Boolean(data.isObserver) || roleUpper === 'TEACHER' || roleUpper === 'HOD'
+    );
+    return observerActive ? 'teacher' : 'student';
   }
 
   function getTutorialLocalStorageKey(track) {
@@ -245,7 +254,7 @@
       const navBtn = step.navBtnId ? document.getElementById(step.navBtnId) : null;
       if (navBtn && navBtn.classList && navBtn.classList.contains('hidden')) return false;
       if (step.requiresVisibleTarget) {
-        const el = document.querySelector(step.targetSelector);
+        const el = typeof document.querySelector === 'function' ? document.querySelector(step.targetSelector) : null;
         if (!el || (el.classList && el.classList.contains('hidden'))) return false;
       }
       return true;
@@ -266,11 +275,16 @@
     const track = getTutorialTrackKey();
     if (hasCompletedTutorial(track)) return;
 
-    setTimeout(function() {
+    const runStart = function() {
       if (!window.TUTORIAL_STATE.isActive && !hasCompletedTutorial(track)) {
         startGuidedTutorial({ manual: false, track: track });
       }
-    }, 350);
+    };
+    if (typeof setTimeout === 'function') {
+      setTimeout(runStart, 350);
+    } else {
+      runStart();
+    }
   }
 
   function startGuidedTutorial(opts) {
@@ -319,7 +333,9 @@
     const hudCard = document.getElementById('tutorial-hud-card');
     if (!step || !spotlightRect) return;
 
-    const targetEl = step.targetSelector ? document.querySelector(step.targetSelector) : null;
+    const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+      ? document.querySelector(step.targetSelector)
+      : null;
     if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
       const rect = targetEl.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -398,16 +414,25 @@
       }
     }
 
-    setTimeout(function() {
-      const targetEl = step.targetSelector ? document.querySelector(step.targetSelector) : null;
+    const alignSpotlight = function() {
+      const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+      ? document.querySelector(step.targetSelector)
+      : null;
       if (targetEl && typeof targetEl.scrollIntoView === 'function') {
         try {
           targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } catch (e) {}
       }
       updateTutorialSpotlightPosition();
-      setTimeout(updateTutorialSpotlightPosition, 180);
-    }, 60);
+    };
+    if (typeof setTimeout === 'function') {
+      setTimeout(function() {
+        alignSpotlight();
+        setTimeout(updateTutorialSpotlightPosition, 180);
+      }, 60);
+    } else {
+      alignSpotlight();
+    }
   }
 
   function nextTutorialStep() {
@@ -483,7 +508,8 @@
             btn.disabled = false;
             btn.innerText = '🎓 Reset My Onboarding Tutorial';
           }
-          alert('❌ Error resetting tutorial: ' + (err && err.message ? err.message : 'Unknown error'));
+          const msg = 'Error resetting tutorial: ' + (err && err.message ? err.message : 'Unknown error');
+          if (typeof showAlertModal === 'function') showAlertModal('Tutorial Reset Error', msg, 'error');
         })
         .apiMarkTutorialStatus({ track: 'all', action: 'RESET' });
     } else {

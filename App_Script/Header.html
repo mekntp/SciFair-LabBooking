@@ -1,4 +1,4 @@
-<!-- Header.html: Universal Lab Oops OS Header & Navigation Bar -->
+<!-- Header.html: Universal Lab Oops OS Header, Student Simulator Banner, Navigation Bar & Interactive Project Pill (v3.3.0b) -->
 <div class="brand-header">
   <div class="brand-supertick">
     <span class="brand-tag">LAB OOPS OS</span>
@@ -33,7 +33,14 @@
   </div>
 </div>
 
-<!-- Navigation Tabs Row + Active Project Pill -->
+<div id="studentSimBanner" class="sim-banner hidden" role="status">
+  <div style="font-size:13px; color:#92400e;">
+    <strong>👁️ Viewing as Student Simulator:</strong> You are previewing Student navigation, lunch-period rules, and project selection.
+  </div>
+  <button type="button" class="btn btn-warn btn-compact" onclick="toggleViewMode()">Return to Staff Admin View</button>
+</div>
+
+<!-- Navigation Tabs Row + Interactive Project Selector Pill (Student / Simulator only) -->
 <div class="nav-bar-row">
   <div class="tabs" style="margin-bottom:0;">
     <button class="tab-btn active" id="navWeekBtn" onclick="switchTab('weekTab', this)">Weekly View</button>
@@ -52,7 +59,10 @@
     <button class="tab-btn hidden" id="navStatsBtn" onclick="switchTab('statsTab', this)">Stats</button>
   </div>
 
-  <div id="activeProjectBanner" class="active-project-pill hidden"></div>
+  <div id="activeProjectPillWrap" class="project-pill-wrap hidden">
+    <button type="button" id="activeProjectBanner" class="active-project-pill hidden" onclick="toggleProjectPillDropdown(event)" aria-haspopup="listbox" aria-expanded="false" title="Click to select Science Fair project group"></button>
+    <div id="activeProjectDropdown" class="project-pill-dropdown hidden" role="listbox" aria-label="Select Science Fair Project"></div>
+  </div>
 </div>
 
 <div id="noProjectAlert" class="hidden" style="background:#fee2e2; color:#991b1b; padding:12px 16px; border-radius:8px; margin-bottom:16px; font-size:13.5px; border-left:4px solid #dc2626;">

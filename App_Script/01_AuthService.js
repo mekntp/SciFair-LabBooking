@@ -1,7 +1,10 @@
 /**
- * 01_AuthService.js
- * Multi-Domain Authentication, Fail-Closed Web App Identity & Lab Oops RBAC
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 01_AuthService.js
+ * @purpose Multi-domain authentication, fail-closed Web App identity, Teacher/HoD read-only Observer & Staff/Student RBAC.
+ * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireBookableAccess_, getMatchedProjects_
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_), 02_DatabaseService.js (mapHeaders_)
+ * @sheets Student!Supervisors, Student!Projects
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 /**
@@ -187,9 +190,15 @@ function resolveUserRoleAndSupervisors_(userEmail) {
     }
   }
 
+  const roleUpper = String(userRoleLabel || '').toUpperCase().trim();
+  const isObserver = !isStaff && (roleUpper === 'TEACHER' || roleUpper === 'HOD');
+  const isStudent = !isStaff && !isObserver;
+
   return {
     isStaff: isStaff,
-    isTalt: isStaff, // Client view compatibility flag
+    isTalt: isStaff, // Client view compatibility flag (strictly false for Teacher/HoD/Student)
+    isObserver: isObserver,
+    isStudent: isStudent,
     role: userRoleLabel,
     supervisorName: matchedSupervisorName,
     supervisors: supervisors
@@ -206,6 +215,20 @@ function requireStaffAccess_() {
   const roleInfo = resolveUserRoleAndSupervisors_(email);
   if (!roleInfo.isStaff) {
     throw new Error('AUTH_DENIED: Staff role (TA, LabTech, Admin) required');
+  }
+  return { email, roleInfo };
+}
+
+/**
+ * Policy gatekeeper: ensures caller may create, clarify, edit, or cancel bookings.
+ * Read-only Teacher/HoD observers are logged in for viewing only and blocked here with AUTH_DENIED.
+ * @returns {{ email: string, roleInfo: Object }}
+ */
+function requireBookableAccess_() {
+  const email = getActiveUserEmailOrThrow_();
+  const roleInfo = resolveUserRoleAndSupervisors_(email);
+  if (roleInfo.isObserver) {
+    throw new Error(`AUTH_DENIED: Read-only Observer (${roleInfo.role}) cannot create, modify, clarify, or cancel bookings`);
   }
   return { email, roleInfo };
 }

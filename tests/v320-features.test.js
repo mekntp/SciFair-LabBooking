@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const appDir = path.resolve(__dirname, '../App_Script');
 const rootDir = path.resolve(__dirname, '..');
@@ -510,19 +511,7 @@ function loadGasEnv(overrides = {}) {
   };
 
   vm.createContext(sandbox);
-  const files = [
-    '00_Config.js',
-    '01_AuthService.js',
-    '02_DatabaseService.js',
-    '03_InventoryService.js',
-    '04_DocService.js',
-    '05_NotificationService.js',
-    '06_Router.js'
-  ];
-  for (const f of files) {
-    const code = fs.readFileSync(path.join(appDir, f), 'utf8');
-    vm.runInContext(code, sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, appDir);
   const lexicalExports = vm.runInContext(
     '({ ECOSYSTEM_CONFIG: typeof ECOSYSTEM_CONFIG !== "undefined" ? ECOSYSTEM_CONFIG : undefined, BACKEND_QUEUE_HEADERS_: typeof BACKEND_QUEUE_HEADERS_ !== "undefined" ? BACKEND_QUEUE_HEADERS_ : undefined })',
     sandbox
@@ -547,12 +536,7 @@ function loadGasEnv(overrides = {}) {
 }
 
 function makeClientVm() {
-  const apiClientHtml = fs.readFileSync(path.join(appDir, 'ApiClient.html'), 'utf8');
-  const tutPath = path.join(appDir, 'Script_Tutorial.html');
-  const tutHtml = fs.existsSync(tutPath) ? fs.readFileSync(tutPath, 'utf8') : '';
-  const combinedHtml = apiClientHtml + '\n' + tutHtml;
-  const scriptMatches = [...combinedHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
-  const jsCode = scriptMatches.map(m => m[1]).join('\n');
+  const { jsCode } = readCombinedClientScripts(appDir);
   const storageMap = {};
 
   const elements = {};
@@ -629,6 +613,8 @@ function makeClientVm() {
     Number,
     Boolean,
     RegExp,
+    Set,
+    Promise,
     Option: function (text, value) { return { text, value }; },
     parseInt,
     parseFloat,
@@ -675,7 +661,7 @@ function makeClientVm() {
   clientCtx.window.document = docObj;
 
   vm.createContext(clientCtx);
-  vm.runInContext(jsCode, clientCtx, { filename: 'ApiClient.html' });
+  vm.runInContext(jsCode, clientCtx, { filename: 'ClientBundle.html' });
 
   return {
     clientCtx,
@@ -716,7 +702,7 @@ function makeClientVm() {
     assert.throws(() => envAuthErr.sandbox.authorizeGmailAliasOnce(), /Authorization required/, 'authorizeGmailAliasOnce must remain uncaught');
 
     const env1 = loadGasEnv();
-    assert.strictEqual(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, 'v3.3.0a');
+    assert.match(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, /^v3\.3\./);
     const authRes = env1.sandbox.authorizeGmailAliasOnce();
     assert(authRes.ok && authRes.aliases.includes('talt.muids@mahidol.ac.th'));
 
@@ -938,7 +924,7 @@ function makeClientVm() {
     assert(stylesCss.includes('@media (hover: none), (pointer: coarse)') && stylesCss.includes('.autoclave-touch-info'));
 
     const footerHtml = fs.readFileSync(path.join(appDir, 'Footer.html'), 'utf8');
-    assert(footerHtml.includes('v3.3.0a'));
+    assert(footerHtml.includes('v3.3.0b') && footerHtml.includes('appVersion'));
   });
 
   test('TC-V323A-01', 'v3.2.3b Routing & Multi-Link Cards: TALT email receives Daily Digest only; Chat Cards wrap multiple distinct links across fields', () => {
@@ -1147,9 +1133,11 @@ function makeClientVm() {
       if (sel.includes('.rev-item-approval')) return [pendingSel];
       return origQsa(sel);
     };
-    vm.runInContext(`REVIEW_CURRENT_ITEM = { rowNum: 2, equipment: [], chemicals: [] }; APPROVAL_IN_FLIGHT = false;`, cvm.clientCtx);
+    vm.runInContext(`APP_DATA.isStaff = true; APP_DATA.isTalt = true; SIMULATE_STUDENT = false; REVIEW_CURRENT_ITEM = { rowNum: 2, equipment: [], chemicals: [] }; APPROVAL_IN_FLIGHT = false;`, cvm.clientCtx);
     cvm.clientCtx.submitReviewDecision('APPROVED', false);
-    assert(alerts.some(a => a.includes('Pending')), 'Approving with Pending items must alert staff');
+    assert.strictEqual(cvm.elements['appDialogModal'].classList.contains('hidden'), false, 'In-app dialog modal must open when Pending items remain');
+    assert(cvm.elements['appDialogBody'].innerText.includes('Pending'), 'Approving with Pending items must show Pending warning dialog');
+    cvm.clientCtx.resolveAppDialog(true);
     assert.strictEqual(pendingSel.classList._s.has('input-invalid'), true, 'Pending select must be marked input-invalid');
     assert.strictEqual(pendingSel.focused, true, 'First Pending select must receive focus');
 

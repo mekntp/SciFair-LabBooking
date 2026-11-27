@@ -1,8 +1,10 @@
 /**
- * 04_DocService.js
- * Google Docs Document Tabs API Automation, Dynamic Plain-Text Table Parsing,
- * 2-Column Clarification Log Sync, NamedRange Two-Way Review Sync & Silent Drive Sharing
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 04_DocService.js
+ * @purpose Google Docs Tabs API automation, table parsing, 2-column clarification sync, NamedRange sync & silent Drive sharing.
+ * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, updateBookingTabReviewFields_, updateBookingTabItems_, updateBookingTabClarificationTable_
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 01_AuthService.js, 02_DatabaseService.js
+ * @sheets Student!Projects (Google Doc targets)
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 const BOOKING_DOC_RANGES_ = {

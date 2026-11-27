@@ -1,0 +1,853 @@
+<script>
+  /**
+   * @file Script_State.html
+   * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
+   * @exports APP_DATA, LIVE_STOCK, BLOCK_SLOTS, SIMULATE_STUDENT, isObserverView, effectiveIsTalt, getAllowedBookableDates, callServer, withButtonLock, showToast, showAlertModal, showConfirmModal, resolveAppDialog, toggleViewMode, toggleProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
+   * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   */
+
+  let APP_DATA = {};
+  let LIVE_STOCK = {};
+  let BLOCK_SLOTS = [];
+  let SIMULATE_STUDENT = false;
+  let APPROVAL_IN_FLIGHT = false;
+  let PENDING_WED_P8_PAYLOAD = null;
+  let WEEK_START_DATE = null;
+  let EQUIP_ROW_UID = 0;
+  let REVIEW_CURRENT_ITEM = null;
+  let BLOCK_WEEK_OFFSET = 0;
+  let APP_DIALOG_RESOLVER = null;
+  const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  function getSlotCardClass(status) {
+    if (status === 'APPROVED') return 'slot-approved';
+    if (status === 'PENDING' || status === 'NEEDS CLARIFICATION') return 'slot-pending';
+    return 'slot-booked';
+  }
+
+  function escapeHtml(val) {
+    return String(val == null ? '' : val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeDocUrl(url) {
+    const clean = String(url || '').trim();
+    return /^https:\/\/docs\.google\.com\//i.test(clean) ? escapeHtml(clean) : '#';
+  }
+
+  function getSupervisorDisplayName(rawSup) {
+    const clean = String(rawSup || '').trim();
+    if (!clean) return '';
+    const match = (APP_DATA.supervisors || []).find(s =>
+      (s.displayName && s.displayName.toLowerCase() === clean.toLowerCase()) ||
+      (s.name && s.name.toLowerCase() === clean.toLowerCase())
+    );
+    return match ? (match.displayName || match.name) : clean;
+  }
+
+  function isIosDevice() {
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function toGoogleDocsAppUrl(webUrl) {
+    const clean = String(webUrl || '').trim();
+    return /^https:\/\/docs\.google\.com\//i.test(clean)
+      ? clean.replace(/^https:\/\//i, 'googledocs://')
+      : '';
+  }
+
+  function openDocSmart(ev, elOrUrl) {
+    const rawUrl = typeof elOrUrl === 'string'
+      ? elOrUrl
+      : (elOrUrl && typeof elOrUrl.getAttribute === 'function' ? elOrUrl.getAttribute('href') : '');
+    const cleanWeb = /^https:\/\/docs\.google\.com\//i.test(String(rawUrl || '').trim()) ? String(rawUrl).trim() : '';
+    if (!cleanWeb) return true;
+    if (!isIosDevice()) {
+      if (typeof elOrUrl === 'string') window.open(cleanWeb, '_blank', 'noopener,noreferrer');
+      return true;
+    }
+    const appUrl = toGoogleDocsAppUrl(cleanWeb);
+    if (!appUrl) return true;
+    if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+
+    let appOpened = false;
+    const markOpened = function() {
+      if (document.hidden) appOpened = true;
+    };
+    document.addEventListener('visibilitychange', markOpened);
+    window.addEventListener('pagehide', markOpened, { once: true });
+    window.location.href = appUrl;
+    setTimeout(function() {
+      document.removeEventListener('visibilitychange', markOpened);
+      if (!appOpened && !document.hidden) {
+        window.open(cleanWeb, '_blank', 'noopener,noreferrer');
+      }
+    }, 1100);
+    return false;
+  }
+
+  function renderBookingIdBadge(bookingId, docUrl) {
+    const idText = String(bookingId || '').trim() || '-';
+    const safeUrl = safeDocUrl(docUrl);
+    if (safeUrl !== '#' && !idText.startsWith('BLK-')) {
+      return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" class="booking-id-badge" title="Open Booking Tab in Google Docs">${escapeHtml(idText)} &#x2197;</a>`;
+    }
+    return `<span class="booking-id-badge booking-id-muted">${escapeHtml(idText)}</span>`;
+  }
+
+  function showGlobalSpinner(title, sub) {
+    const overlay = document.getElementById('globalLoadingOverlay');
+    if (!overlay || !overlay.classList) return;
+    const titleEl = document.getElementById('globalLoadingTitle');
+    const subEl = document.getElementById('globalLoadingSub');
+    if (title && titleEl) titleEl.innerText = title;
+    if (sub && subEl) subEl.innerText = sub;
+    overlay.classList.remove('hidden');
+  }
+
+  function hideGlobalSpinner() {
+    const overlay = document.getElementById('globalLoadingOverlay');
+    if (overlay && overlay.classList) overlay.classList.add('hidden');
+  }
+
+  function setGlobalLoading(isLoading, title, sub) {
+    if (isLoading) showGlobalSpinner(title, sub);
+    else hideGlobalSpinner();
+  }
+
+  /**
+   * Promise RPC bridge wrapping google.script.run with client watchdog timeout.
+   * @param {string} methodName
+   * @param {...*} args
+   * @returns {Promise<Object>}
+   */
+  function callServer(methodName, ...args) {
+    return new Promise((resolve, reject) => {
+      if (typeof google === 'undefined' || !google.script || !google.script.run || typeof google.script.run[methodName] !== 'function') {
+        reject(new Error(`RPC_UNAVAILABLE: ${methodName}`));
+        return;
+      }
+      let settled = false;
+      const timer = (typeof setTimeout === 'function') ? setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('REQUEST_TIMEOUT: The server took longer than 35s to respond. Please check your connection and try again.'));
+        }
+      }, 35000) : null;
+
+      google.script.run
+        .withSuccessHandler(res => {
+          if (settled) return;
+          settled = true;
+          if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+          resolve(res);
+        })
+        .withFailureHandler(err => {
+          if (settled) return;
+          settled = true;
+          if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+          reject(err instanceof Error ? err : new Error((err && err.message) || String(err || 'Server error')));
+        })[methodName](...args);
+    });
+  }
+
+  /**
+   * Locks a button during async work, preserves original label/HTML in dataset.origHtml,
+   * and restores cleanly on completion or 35s failsafe timeout.
+   * @param {HTMLElement|null} btn
+   * @param {string} busyText
+   * @param {Function} asyncFn
+   * @returns {Promise<*>}
+   */
+  function withButtonLock(btn, busyText, asyncFn) {
+    let watchdog = null;
+    if (btn) {
+      if (!btn.dataset) btn.dataset = {};
+      if (!btn.dataset.origHtml) {
+        btn.dataset.origHtml = btn.innerHTML || btn.innerText || '';
+      }
+      btn.disabled = true;
+      if (busyText) btn.innerText = busyText;
+      if (typeof setTimeout === 'function') {
+        watchdog = setTimeout(() => {
+          if (btn.disabled) {
+            btn.disabled = false;
+            if (btn.dataset && btn.dataset.origHtml !== undefined) {
+              btn.innerHTML = btn.dataset.origHtml;
+            }
+          }
+        }, 35000);
+      }
+    }
+    const restore = () => {
+      if (watchdog && typeof clearTimeout === 'function') clearTimeout(watchdog);
+      if (btn) {
+        btn.disabled = false;
+        if (btn.dataset && btn.dataset.origHtml !== undefined) {
+          btn.innerHTML = btn.dataset.origHtml;
+        }
+      }
+    };
+    let execPromise;
+    try {
+      execPromise = Promise.resolve(asyncFn());
+    } catch (syncErr) {
+      restore();
+      return Promise.reject(syncErr);
+    }
+    return execPromise.then(
+      val => { restore(); return val; },
+      err => { restore(); throw err; }
+    );
+  }
+
+  /**
+   * Long-dwell non-blocking glassmorphic toast (minimum 7500ms, default 9000ms)
+   * with hover pause, click-to-hold, word-wrap, progress bar, and explicit close button.
+   * @param {string} message
+   * @param {'success'|'error'|'warn'|'info'} [type='info']
+   * @param {number} [durationMs=9000]
+   */
+  function showToast(message, type, durationMs) {
+    const container = document.getElementById('toastContainer');
+    const safeType = ['success', 'error', 'warn', 'info'].includes(type) ? type : 'info';
+    const dwell = Math.max(7500, Number(durationMs) || 9000);
+    if (!container || typeof document.createElement !== 'function') {
+      return null;
+    }
+
+    const toast = document.createElement('div');
+    toast.className = `app-toast toast-${safeType}`;
+    if (toast.setAttribute) toast.setAttribute('role', 'status');
+
+    toast.innerHTML = `
+      <div class="toast-body-row">
+        <div class="toast-message">${escapeHtml(message)}</div>
+        <button type="button" class="toast-close-btn" aria-label="Dismiss notification">&times;</button>
+      </div>
+      <div class="toast-progress-track"><div class="toast-progress-fill"></div></div>
+    `;
+
+    let remaining = dwell;
+    let startedAt = Date.now();
+    let timerId = null;
+
+    const removeToast = () => {
+      if (timerId && typeof clearTimeout === 'function') clearTimeout(timerId);
+      if (toast.parentNode && typeof toast.parentNode.removeChild === 'function') {
+        toast.parentNode.removeChild(toast);
+      } else if (toast.remove) {
+        toast.remove();
+      }
+    };
+
+    const armTimer = (ms) => {
+      if (timerId && typeof clearTimeout === 'function') clearTimeout(timerId);
+      startedAt = Date.now();
+      remaining = ms;
+      if (typeof setTimeout === 'function') {
+        timerId = setTimeout(removeToast, ms);
+      }
+      const fill = toast.querySelector ? toast.querySelector('.toast-progress-fill') : null;
+      if (fill && fill.style) {
+        fill.style.transition = `transform ${ms}ms linear`;
+        fill.style.transform = 'scaleX(0)';
+      }
+    };
+
+    const pauseTimer = () => {
+      if (timerId && typeof clearTimeout === 'function') clearTimeout(timerId);
+      remaining = Math.max(2500, remaining - (Date.now() - startedAt));
+      const fill = toast.querySelector ? toast.querySelector('.toast-progress-fill') : null;
+      if (fill && fill.style) {
+        fill.style.transition = 'none';
+        fill.style.transform = `scaleX(${Math.max(0.05, remaining / dwell)})`;
+      }
+    };
+
+    const closeBtn = toast.querySelector ? toast.querySelector('.toast-close-btn') : null;
+    if (closeBtn) closeBtn.onclick = removeToast;
+    toast.onmouseenter = pauseTimer;
+    toast.onmouseleave = () => armTimer(remaining);
+    toast.onclick = (ev) => {
+      if (ev && ev.target === closeBtn) return;
+      armTimer(Math.max(remaining, 15000));
+    };
+
+    if (typeof container.appendChild === 'function') container.appendChild(toast);
+    armTimer(dwell);
+    return toast;
+  }
+
+  /**
+   * Styled in-app Alert / Confirm dialog modal replacing native browser alert() / confirm().
+   * @param {string} title
+   * @param {string} message
+   * @param {Object} [opts]
+   * @returns {Promise<boolean>}
+   */
+  function showConfirmModal(title, message, opts) {
+    const options = opts || {};
+    const modal = document.getElementById('appDialogModal');
+    const titleEl = document.getElementById('appDialogTitle');
+    const bodyEl = document.getElementById('appDialogBody');
+    const boxEl = document.getElementById('appDialogBox');
+    const okBtn = document.getElementById('appDialogOkBtn');
+    const cancelBtn = document.getElementById('appDialogCancelBtn');
+
+    if (!modal) {
+      return Promise.resolve(false);
+    }
+
+    if (APP_DIALOG_RESOLVER) {
+      const prevResolve = APP_DIALOG_RESOLVER;
+      APP_DIALOG_RESOLVER = null;
+      prevResolve(false);
+    }
+
+    const tone = options.tone || (options.isConfirm ? 'warn' : 'info');
+    const borderColor = tone === 'error' ? '#dc2626' : (tone === 'warn' ? '#d97706' : (tone === 'success' ? '#16a34a' : '#0f3d68'));
+    if (boxEl && boxEl.style) boxEl.style.borderTop = `4px solid ${borderColor}`;
+    if (titleEl) {
+      titleEl.innerText = title || 'Notice';
+      if (titleEl.style) titleEl.style.color = borderColor;
+    }
+    if (bodyEl) bodyEl.innerText = String(message || '');
+    if (cancelBtn && cancelBtn.classList) {
+      cancelBtn.innerText = options.cancelText || 'Cancel';
+      cancelBtn.classList.toggle('hidden', options.isConfirm === false);
+    }
+    if (okBtn) {
+      okBtn.innerText = options.okText || (options.isConfirm === false ? 'OK' : 'Confirm');
+      okBtn.className = tone === 'error' ? 'btn btn-danger' : (tone === 'warn' ? 'btn btn-warn' : 'btn btn-primary');
+    }
+
+    modal.classList.remove('hidden');
+    if (okBtn && typeof okBtn.focus === 'function') okBtn.focus();
+
+    return new Promise(resolve => {
+      APP_DIALOG_RESOLVER = resolve;
+    });
+  }
+
+  function showAlertModal(title, message, tone) {
+    return showConfirmModal(title || 'Notice', message, {
+      isConfirm: false,
+      okText: 'OK',
+      tone: tone || 'error'
+    });
+  }
+
+  function resolveAppDialog(result) {
+    const modal = document.getElementById('appDialogModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+    if (APP_DIALOG_RESOLVER) {
+      const fn = APP_DIALOG_RESOLVER;
+      APP_DIALOG_RESOLVER = null;
+      fn(Boolean(result));
+    }
+  }
+
+  function isObserverView(dataOverride) {
+    const d = dataOverride || APP_DATA || {};
+    if (d.isStaff || d.isTalt) return false;
+    const roleUpper = String(d.userRoleLabel || '').toUpperCase().trim();
+    return Boolean(d.isObserver) || roleUpper === 'TEACHER' || roleUpper === 'HOD';
+  }
+
+  function effectiveIsTalt() {
+    return Boolean((APP_DATA.isStaff || APP_DATA.isTalt) && !SIMULATE_STUDENT);
+  }
+
+  function getAllowedBookableDates() {
+    if (isObserverView()) return [];
+    return effectiveIsTalt()
+      ? (APP_DATA.taltBookableDates || APP_DATA.sortedDates || [])
+      : (APP_DATA.bookableDates || []);
+  }
+
+  function formatFrontendDate(dateStr) {
+    if (!dateStr) return '';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return dateStr;
+    const mIdx = Number(parts[1]) - 1;
+    return `${DAY_SHORT[d.getDay()]}, ${MONTH_SHORT[mIdx]}-${parts[2]}`;
+  }
+
+  function getMondayOfDate(dateStr) {
+    const parts = String(dateStr || '').split('-');
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const day = d.getDay();
+    return new Date(d.getFullYear(), d.getMonth(), day === 0 ? d.getDate() + 1 : d.getDate() - (day - 1));
+  }
+
+  function formatDateYMD(d) {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function closeProjectPillDropdown() {
+    const dd = document.getElementById('activeProjectDropdown');
+    const btn = document.getElementById('activeProjectBanner');
+    if (dd && dd.classList) dd.classList.add('hidden');
+    if (btn && typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleProjectPillDropdown(ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    if (effectiveIsTalt() || isObserverView()) {
+      closeProjectPillDropdown();
+      return;
+    }
+    const projects = APP_DATA.projects || [];
+    if (projects.length === 0) return;
+
+    const dd = document.getElementById('activeProjectDropdown');
+    const btn = document.getElementById('activeProjectBanner');
+    const projSel = document.getElementById('projectSelect');
+    if (!dd) return;
+
+    const willOpen = dd.classList ? dd.classList.contains('hidden') : true;
+    if (!willOpen) {
+      closeProjectPillDropdown();
+      return;
+    }
+
+    const curIdx = projSel ? String(projSel.value) : '0';
+    dd.innerHTML = projects.map((p, idx) => `
+      <button type="button" class="project-pill-opt ${String(idx) === curIdx ? 'active' : ''}" role="option" aria-selected="${String(idx) === curIdx ? 'true' : 'false'}" onclick="selectProjectFromPill(${idx})">
+        <span style="font-weight:700; color:#0f3d68;">${escapeHtml(p.projectId)}: ${escapeHtml(p.name)}</span>
+        <span style="font-size:11px; color:#64748b;">${escapeHtml(p.grade)} &bull; Lunch ${escapeHtml(p.allowedLunch)} &bull; ${escapeHtml(p.teacher || 'Advisor')}</span>
+      </button>
+    `).join('');
+
+    if (dd.classList) dd.classList.remove('hidden');
+    if (btn && typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', 'true');
+  }
+
+  function selectProjectFromPill(idx) {
+    const projSel = document.getElementById('projectSelect');
+    if (projSel && APP_DATA.projects && APP_DATA.projects[idx]) {
+      projSel.value = String(idx);
+      if (typeof onProjectChange === 'function') onProjectChange();
+    }
+    closeProjectPillDropdown();
+  }
+
+  /**
+   * Controls visibility & label of the Active Project Pill:
+   * - Strictly HIDDEN in Staff Admin view and Teacher/HoD Observer view.
+   * - VISIBLE in Student View (or Staff Viewing as Student Simulator) with interactive group picker.
+   */
+  function updateProjectBanner() {
+    const wrap = document.getElementById('activeProjectPillWrap');
+    const banner = document.getElementById('activeProjectBanner');
+    const projSel = document.getElementById('projectSelect');
+    const showPill = !effectiveIsTalt() &&
+      !isObserverView() &&
+      Boolean(APP_DATA.projects && APP_DATA.projects.length > 0 && projSel && projSel.value !== '');
+
+    if (!banner) return;
+
+    if (showPill) {
+      const proj = APP_DATA.projects[projSel.value];
+      banner.innerText = `${proj.projectId}: ${proj.name} ▾`;
+      banner.title = `${proj.projectId}: ${proj.name} — Click to switch active project`;
+      if (banner.classList) {
+        banner.classList.remove('hidden');
+        banner.classList.add('clickable');
+      }
+      if (wrap && wrap.classList) wrap.classList.remove('hidden');
+    } else {
+      if (banner.classList) {
+        banner.classList.add('hidden');
+        banner.classList.remove('clickable');
+      }
+      if (wrap && wrap.classList) wrap.classList.add('hidden');
+      closeProjectPillDropdown();
+    }
+  }
+
+  function toggleViewMode() {
+    if (!APP_DATA.isStaff && !APP_DATA.isTalt) return;
+    SIMULATE_STUDENT = !SIMULATE_STUDENT;
+    applyRoleUIState();
+    if (typeof renderWeekCalendar === 'function') renderWeekCalendar();
+    if (typeof renderCalendarGrid === 'function') renderCalendarGrid();
+    if (typeof renderMyBookings === 'function') renderMyBookings();
+    showToast(
+      SIMULATE_STUDENT
+        ? 'Switched to Student View Simulator (lunch-period rules & Student tutorial active).'
+        : 'Returned to Staff Admin Mode.',
+      'info',
+      8000
+    );
+  }
+
+  function applyRoleUIState() {
+    const badge = document.getElementById('userBadge');
+    const showAdmin = effectiveIsTalt();
+    const isStaff = Boolean(APP_DATA.isStaff || APP_DATA.isTalt);
+    const isObserver = isObserverView();
+
+    if (badge) {
+      if (isStaff) {
+        if (badge.classList) badge.classList.add('badge-clickable');
+        badge.title = 'Click to switch between Staff Admin View and Student View';
+        badge.innerText = SIMULATE_STUDENT
+          ? `${APP_DATA.userEmail} (Viewing as Student ⇄)`
+          : `${APP_DATA.userEmail} (${APP_DATA.userRoleLabel || 'Staff'} ⇄)`;
+      } else if (isObserver) {
+        if (badge.classList) badge.classList.remove('badge-clickable');
+        badge.title = 'Read-Only Observer Role';
+        badge.innerText = `${APP_DATA.userEmail} (${APP_DATA.userRoleLabel || 'Teacher'} • Read-Only)`;
+      } else {
+        if (badge.classList) badge.classList.remove('badge-clickable');
+        badge.innerText = `${APP_DATA.userEmail} (${APP_DATA.userRoleLabel || 'Student'})`;
+      }
+    }
+
+    const simBanner = document.getElementById('studentSimBanner');
+    if (simBanner && simBanner.classList) {
+      simBanner.classList.toggle('hidden', !(isStaff && SIMULATE_STUDENT));
+    }
+
+    const noProjAlert = document.getElementById('noProjectAlert');
+    const hasProjects = Boolean(APP_DATA.projects && APP_DATA.projects.length > 0);
+    if (noProjAlert && noProjAlert.classList) {
+      noProjAlert.classList.toggle('hidden', showAdmin || isObserver || hasProjects);
+    }
+
+    const minDays = Number(APP_DATA.minAdvanceDays) || 0;
+    const leadLabel = (minDays > 0 && APP_DATA.isLeadTimeLockEnabled)
+      ? `Booking Date (Min. ${minDays} School Days in Advance) *`
+      : 'Booking Date (Open Booking Active) *';
+
+    const headerSub = document.getElementById('headerSubtext');
+    if (headerSub) {
+      headerSub.innerText = showAdmin
+        ? 'Staff Admin Mode: Unrestricted lead time, approve requests, and manage curriculum room blocks'
+        : isObserver
+          ? 'Teacher / HoD Observer Mode (Read-Only): View weekly/daily lab schedules, queue, logs, and utilization stats'
+          : (minDays > 0 ? `Click any open slot to reserve a lab session (minimum ${minDays} school days in advance)` : 'Click any open slot to reserve a lab session');
+    }
+
+    const bookingDateLbl = document.getElementById('bookingDateLabel');
+    if (bookingDateLbl) {
+      bookingDateLbl.innerText = showAdmin
+        ? 'Booking Date (Staff Unrestricted Access) *'
+        : leadLabel;
+    }
+
+    const navWeekBtn = document.getElementById('navWeekBtn');
+    const navCalBtn = document.getElementById('navCalBtn');
+    const navBookBtn = document.getElementById('navBookBtn');
+    const navMyBookingsBtn = document.getElementById('navMyBookingsBtn');
+    const navApproveBtn = document.getElementById('navApproveBtn');
+    const navBlockBtn = document.getElementById('navBlockBtn');
+    const navLogsBtn = document.getElementById('navLogsBtn');
+    const navStatsBtn = document.getElementById('navStatsBtn');
+
+    if (navWeekBtn && navWeekBtn.classList) navWeekBtn.classList.remove('hidden');
+    if (navCalBtn) {
+      navCalBtn.innerText = showAdmin ? 'Daily Room View' : 'Daily View';
+      if (navCalBtn.classList) navCalBtn.classList.remove('hidden');
+    }
+    if (navBookBtn && navBookBtn.classList) navBookBtn.classList.toggle('hidden', isObserver);
+    if (navMyBookingsBtn && navMyBookingsBtn.classList) navMyBookingsBtn.classList.toggle('hidden', isObserver);
+    if (navApproveBtn && navApproveBtn.classList) navApproveBtn.classList.toggle('hidden', !(showAdmin || isObserver));
+    if (navBlockBtn && navBlockBtn.classList) navBlockBtn.classList.toggle('hidden', !showAdmin);
+    if (navLogsBtn && navLogsBtn.classList) navLogsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
+    if (navStatsBtn && navStatsBtn.classList) navStatsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
+
+    const projSel = document.getElementById('projectSelect');
+    if (projSel && APP_DATA.projects && APP_DATA.projects.length > 0) {
+      projSel.disabled = (APP_DATA.projects.length === 1 && !showAdmin && !isStaff);
+    }
+
+    const calDateSel = document.getElementById('calDateFilter');
+    if (calDateSel) {
+      const prevCalVal = calDateSel.value;
+      const allowedDates = getAllowedBookableDates();
+      const allListedDates = (APP_DATA.allSchoolDates && APP_DATA.allSchoolDates.length > 0)
+        ? APP_DATA.allSchoolDates
+        : (APP_DATA.sortedDates || []);
+      calDateSel.innerHTML = '';
+      let lastCalWeekMonday = null;
+
+      allListedDates.forEach(d => {
+        const meta = APP_DATA.dateMetaMap && APP_DATA.dateMetaMap[d];
+        if (meta) {
+          const curWeekMonday = formatDateYMD(getMondayOfDate(d));
+          if (lastCalWeekMonday && curWeekMonday !== lastCalWeekMonday) {
+            const sep = document.createElement('option');
+            sep.disabled = true;
+            sep.innerText = '──────────────────────────────';
+            if (sep.style) sep.style.color = '#94a3b8';
+            calDateSel.appendChild(sep);
+          }
+          lastCalWeekMonday = curWeekMonday;
+
+          const isPast = APP_DATA.todayStr && d < APP_DATA.todayStr;
+          const isBookable = allowedDates.includes(d);
+          const tag = isPast
+            ? ' [Past]'
+            : (isObserver ? '' : (isBookable ? '' : (minDays > 0 ? ` [View Only <${minDays}d]` : '')));
+          calDateSel.add(new Option(`${formatFrontendDate(d)} — Day ${meta.dayType} (${meta.bellSchedule})${tag}`, d));
+        }
+      });
+      if (prevCalVal && allListedDates.includes(prevCalVal)) {
+        calDateSel.value = prevCalVal;
+      } else if (APP_DATA.todayStr) {
+        const defaultDate = allListedDates.find(d => d >= APP_DATA.todayStr) || allListedDates[allListedDates.length - 1];
+        if (defaultDate) calDateSel.value = defaultDate;
+      }
+    }
+
+    if (typeof populateBookingDateDropdown === 'function') populateBookingDateDropdown();
+    updateProjectBanner();
+
+    const activeHiddenTab = (!showAdmin && (
+      (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden')) ||
+      (!isObserver && (
+        (document.getElementById('approveTab') && !document.getElementById('approveTab').classList.contains('hidden')) ||
+        (document.getElementById('logsTab') && !document.getElementById('logsTab').classList.contains('hidden')) ||
+        (document.getElementById('statsTab') && !document.getElementById('statsTab').classList.contains('hidden'))
+      ))
+    )) || (isObserver && (
+      (document.getElementById('studentTab') && !document.getElementById('studentTab').classList.contains('hidden')) ||
+      (document.getElementById('myBookingsTab') && !document.getElementById('myBookingsTab').classList.contains('hidden')) ||
+      (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden'))
+    ));
+
+    if (activeHiddenTab) {
+      switchTab('weekTab', document.getElementById('navWeekBtn'));
+    }
+  }
+
+  function loadInitialData() {
+    callServer('apiGetInitialAppData')
+      .then(res => {
+        hideGlobalSpinner();
+        if (res && res.ok && res.data) {
+          initForm(res.data);
+        } else if (res && res.userEmail) {
+          initForm(res);
+        } else {
+          showAlertModal('Failed to Load Application', (res ? res.message : 'Unknown error'), 'error');
+        }
+      })
+      .catch(err => {
+        hideGlobalSpinner();
+        showAlertModal('Server Communication Error', err.message || String(err), 'error');
+      });
+  }
+
+  function initForm(data) {
+    APP_DATA = data;
+    window.APP_DATA = data;
+
+    const ver = data.appVersion || 'v3.3.0b';
+    document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
+      if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
+    });
+
+    const contactSpan = document.getElementById('noProjectContactSpan');
+    if (contactSpan && data.supportEmail) {
+      const safeSup = escapeHtml(data.supportEmail);
+      contactSpan.innerHTML = `Please contact <a href="mailto:${safeSup}" style="color:#991b1b; font-weight:bold;">${safeSup}</a> if this is an error.`;
+    }
+
+    if (data.todayStr) {
+      WEEK_START_DATE = getMondayOfDate(data.todayStr);
+    }
+
+    const hasQueueVisibility = Boolean(data.isStaff || data.isTalt || isObserverView(data));
+    if (hasQueueVisibility) {
+      const pendingBadge = document.getElementById('pendingCountBadge');
+      if (pendingBadge) pendingBadge.innerText = String((data.pendingQueue || []).length);
+
+      const clarifyCount = Number.isFinite(Number(data.clarificationCount))
+        ? Number(data.clarificationCount)
+        : (data.allQueueRecords || []).filter(r => r.status === 'NEEDS CLARIFICATION').length;
+      const clarifyPill = document.getElementById('clarifyBadgePill');
+      if (clarifyPill) {
+        clarifyPill.innerText = `${clarifyCount} Clarify`;
+        if (clarifyPill.classList) clarifyPill.classList.toggle('hidden', clarifyCount <= 0);
+      }
+      const clarifyBanner = document.getElementById('clarifyAlertBanner');
+      const clarifyBannerCount = document.getElementById('clarifyBannerCount');
+      if (clarifyBannerCount) clarifyBannerCount.innerText = String(clarifyCount);
+      if (clarifyBanner && clarifyBanner.classList) clarifyBanner.classList.toggle('hidden', clarifyCount <= 0);
+
+      const logProjSel = document.getElementById('logFilterProject');
+      if (logProjSel) {
+        const prevLogProj = logProjSel.value;
+        logProjSel.innerHTML = '<option value="">All Projects</option>';
+        (data.projects || []).forEach(p => {
+          logProjSel.add(new Option(`${p.projectId}: ${p.name}`, p.projectId));
+        });
+        if (prevLogProj) logProjSel.value = prevLogProj;
+      }
+
+      if (data.isStaff || data.isTalt) {
+        const blockRoomRadios = document.getElementById('blockRoomRadios');
+        if (blockRoomRadios) {
+          blockRoomRadios.innerHTML = (data.rooms || []).map((r, idx) => `
+            <label class="radio-pill">
+              <input type="radio" name="blockRoomRadio" value="${escapeHtml(r)}" ${idx === 0 ? 'checked' : ''}>
+              <span>${escapeHtml(r)}</span>
+            </label>
+          `).join('');
+        }
+        if (typeof populateEditDropdowns === 'function') populateEditDropdowns();
+        if (typeof renderBlockWeekGrid === 'function') renderBlockWeekGrid();
+      }
+
+      if (typeof renderApprovalQueue === 'function') renderApprovalQueue();
+      if (typeof renderAllBookingsLogTable === 'function') renderAllBookingsLogTable();
+      if (typeof renderStatsAndLogs === 'function') renderStatsAndLogs();
+    }
+
+    if (typeof renderMyBookings === 'function') renderMyBookings();
+
+    const projSel = document.getElementById('projectSelect');
+    const bookingFormEl = document.getElementById('bookingForm');
+    if (projSel) {
+      const prevProjIdx = projSel.value;
+      projSel.innerHTML = '';
+      if (!data.projects || data.projects.length === 0) {
+        if (bookingFormEl && bookingFormEl.classList) bookingFormEl.classList.add('hidden');
+      } else {
+        if (bookingFormEl && bookingFormEl.classList) bookingFormEl.classList.remove('hidden');
+        data.projects.forEach((p, idx) => projSel.add(new Option(`${p.projectId}: ${p.name}`, idx)));
+        if (prevProjIdx !== '' && data.projects[prevProjIdx]) {
+          projSel.value = prevProjIdx;
+        }
+      }
+    }
+
+    const eqList = document.getElementById('equipDatalist');
+    const chList = document.getElementById('chemDatalist');
+    if (eqList && chList) {
+      eqList.innerHTML = '';
+      chList.innerHTML = '';
+      (data.inventory || []).forEach(item => {
+        if (item.category === 'Equipment') eqList.appendChild(new Option(item.name));
+        if (item.category === 'Chemical') chList.appendChild(new Option(item.name));
+      });
+    }
+
+    const equipBody = document.getElementById('equipBody');
+    const chemBody = document.getElementById('chemBody');
+    if (equipBody && equipBody.children.length === 0 && typeof addEquipRow === 'function') addEquipRow();
+    if (chemBody && chemBody.children.length === 0 && typeof addChemRow === 'function') addChemRow();
+
+    if (typeof initBookingDraftListeners === 'function') initBookingDraftListeners();
+    applyRoleUIState();
+    if (data.projects && data.projects.length > 0 && !isObserverView(data)) {
+      if (typeof onProjectChange === 'function') onProjectChange();
+    } else {
+      if (typeof renderWeekCalendar === 'function') renderWeekCalendar();
+      if (typeof renderCalendarGrid === 'function') renderCalendarGrid();
+    }
+
+    const initMeta = document.getElementById('appInitMeta');
+    const rawInitId = (initMeta && typeof initMeta.getAttribute === 'function')
+      ? initMeta.getAttribute('data-booking-id')
+      : (initMeta && initMeta.dataset ? initMeta.dataset.bookingId : '');
+    if (rawInitId) {
+      const targetId = String(rawInitId).trim();
+      if (initMeta && typeof initMeta.setAttribute === 'function') initMeta.setAttribute('data-booking-id', '');
+      if (targetId) {
+        const match = (data.allQueueRecords || []).find(r => r.bookingId === targetId) ||
+          (data.myBookings || []).find(r => r.bookingId === targetId) ||
+          (data.activeBookings || []).find(r => r.bookingId === targetId);
+        if (match) {
+          if (APP_DATA.isStaff && !isObserverView(data) && match.status === 'PENDING' && Number.isInteger(Number(match.rowNum)) && typeof openReviewBookingModal === 'function') {
+            openReviewBookingModal(match.rowNum);
+          } else if (typeof openSlotDetailModal === 'function') {
+            openSlotDetailModal(match);
+          }
+        }
+      }
+    }
+
+    if (typeof maybeAutoStartTutorial === 'function') {
+      maybeAutoStartTutorial(Boolean(rawInitId));
+    }
+  }
+
+  function switchTab(tabId, btn, opts) {
+    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'taltTab', 'logsTab', 'statsTab'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && el.classList) el.classList.add('hidden');
+    });
+    const target = document.getElementById(tabId);
+    if (target && target.classList) target.classList.remove('hidden');
+
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      if (b && b.classList) b.classList.remove('active');
+    });
+    if (btn && btn.classList) btn.classList.add('active');
+
+    closeProjectPillDropdown();
+    if ((!opts || !opts.skipScroll) && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('click', function(ev) {
+      const wrap = document.getElementById('activeProjectPillWrap');
+      if (wrap && typeof wrap.contains === 'function' && !wrap.contains(ev.target)) {
+        closeProjectPillDropdown();
+      }
+    });
+
+    document.addEventListener('keydown', function(ev) {
+      if (ev.key !== 'Escape') return;
+      closeProjectPillDropdown();
+      if (window.TUTORIAL_STATE && window.TUTORIAL_STATE.isActive) return;
+
+      const appDialog = document.getElementById('appDialogModal');
+      if (appDialog && appDialog.classList && !appDialog.classList.contains('hidden')) {
+        ev.preventDefault();
+        resolveAppDialog(false);
+        return;
+      }
+      const closeMap = [
+        ['reviewBookingModal', typeof closeReviewBookingModal === 'function' ? closeReviewBookingModal : null],
+        ['editBookingModal', typeof closeEditBookingModal === 'function' ? closeEditBookingModal : null],
+        ['slotDetailModal', typeof closeSlotModal === 'function' ? closeSlotModal : null],
+        ['wedP8ConfirmModal', typeof closeWedP8ConfirmModal === 'function' ? closeWedP8ConfirmModal : null],
+        ['bookingResultModal', typeof closeBookingResultModal === 'function' ? closeBookingResultModal : null],
+        ['stealthAdminModal', typeof closeStealthModal === 'function' ? closeStealthModal : null]
+      ];
+      for (const pair of closeMap) {
+        const el = document.getElementById(pair[0]);
+        if (el && el.classList && !el.classList.contains('hidden') && pair[1]) {
+          ev.preventDefault();
+          pair[1]();
+          return;
+        }
+      }
+    });
+  }
+
+  window.onload = function() {
+    showGlobalSpinner('Loading System State...', 'Retrieving schedule & project directory');
+    loadInitialData();
+  };
+</script>

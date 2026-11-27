@@ -89,24 +89,50 @@ if (test) {
     await expect(app.locator('#logFilterPeriod')).toBeVisible();
     await expect(app.locator('#logFilterStatus')).toBeVisible();
     await expect(app.locator('#logSortDate')).toBeVisible();
+    await expect(app.locator('#logStatusCountPills .filter-pill')).toHaveCount(6);
     await app.locator('#navStatsBtn').click();
     await expect(app.locator('#statsKpiGrid .kpi-card')).toHaveCount(4);
+    await expect(app.locator('#roomUtilChartBox')).toBeVisible();
+    await expect(app.locator('#topGearChartBox')).toBeVisible();
 
-    // TC-ONLINE-06: Student View Switcher & Restore
+    // TC-ONLINE-06 & TC-ONLINE-09: Project Pill Hidden in Admin Mode -> Visible + Switchable in Viewing as Student Simulator
+    await expect(app.locator('#activeProjectBanner')).toBeHidden();
+    await expect(app.locator('#studentSimBanner')).toBeHidden();
     await app.locator('#userBadge').click();
+    await expect(app.locator('#studentSimBanner')).toBeVisible();
     await expect(app.locator('#navApproveBtn')).toBeHidden();
     await expect(app.locator('#navLogsBtn')).toBeHidden();
+    await expect(app.locator('#activeProjectBanner')).toBeVisible();
+    await app.locator('#activeProjectBanner').click();
+    await expect(app.locator('#activeProjectDropdown')).toBeVisible();
+    const projOptCount = await app.locator('#activeProjectDropdown .project-pill-opt').count();
+    if (projOptCount > 1) {
+      await app.locator('#activeProjectDropdown .project-pill-opt').nth(1).click();
+    } else {
+      await app.locator('#activeProjectBanner').click();
+    }
+    await expect(app.locator('#activeProjectDropdown')).toBeHidden();
+
+    // Check My Bookings Count Pills + Book Again button if bookings exist
+    await app.locator('#navMyBookingsBtn').click();
+    await expect(app.locator('#myBookingsCountPills .filter-pill')).toHaveCount(5);
+
+    // Return to Staff Admin Mode
     await app.locator('#userBadge').click();
     await expect(app.locator('#navApproveBtn')).toBeVisible();
     await expect(app.locator('#navLogsBtn')).toBeVisible();
+    await expect(app.locator('#activeProjectBanner')).toBeHidden();
 
-    // TC-ONLINE-07: Stealth Admin Gateway via Enter Key
+    // TC-ONLINE-07 & TC-ONLINE-10: Stealth Admin Gateway via Enter Key + Internal Sheet Health Audit
     if (adminPin) {
       await app.locator('#devSignature').click();
       await app.locator('#stealthPinInput').fill(adminPin);
       await app.locator('#stealthPinInput').press('Enter');
       await expect(app.locator('#stealthAppVersion')).toHaveText(expectedAppVersion);
       await expect(app.locator('#stealthEcosystemLinks a').first()).toBeVisible();
+      await app.locator('#runAuditBtn').click();
+      await expect(app.locator('#stealthAuditResultBox')).toBeVisible({ timeout: 25000 });
+      await app.locator('#stealthAdminModal button:has-text("✕")').click();
     }
   });
 

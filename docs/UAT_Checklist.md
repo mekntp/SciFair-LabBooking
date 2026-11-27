@@ -1,0 +1,88 @@
+# User Acceptance Testing (UAT) Checklist (`v3.3.0c`)
+
+Deduplicated UAT matrix (`UAT-01..UAT-42`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
+Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
+
+---
+
+## 1. Authentication, RBAC & View Switching (`UAT-01..UAT-06`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-01** | Staff Admin Login & Hidden Pill | Open Web App as `Admin` / `TA` / `LabTech`. | Top-right badge displays email + `(Admin ⇄)` / role; all 8 tabs visible; Project Pill (`#activeProjectBanner`) stays **hidden** in Staff Admin mode. | `unit` / `staging` | [ ] Pass |
+| **UAT-02** | Staff Simulator Toggle & Banner | Click `#userBadge` as Staff to enter `Viewing as Student ⇄`. | Amber exitable `#studentSimBanner` appears; staff tabs hide; Project Pill appears as clickable project dropdown; `?` switches to Student tour. | `unit` / `staging` | [ ] Pass |
+| **UAT-03** | External Whitelist Staging | Open staging deploy (Google Account access) as `Config!WHITELIST_EMAILS` user in `Projects!H:H`. | Granted Student view privileges scoped to matched project (`"access": "DOMAIN"` remains on production). | `staging` | [ ] Pass |
+| **UAT-04** | Teacher / HoD Read-Only Observer RBAC | Open Web App with a `Teacher` or `HoD` email listed in `Supervisors`. | Sees exactly **5 tabs** (`Weekly View`, `Daily View`, `Approval Queue`, `Booking Logs`, `Stats`). Form/My Bookings/Block/Project Pill hidden; **View Details** opens read-only modal; zero write/review/edit controls; Stealth signature ignored. | `unit` / `staging` | [ ] Pass |
+| **UAT-05** | Student Login & Interactive Project Pill | Log in with G10/G11/G12 Mahidol email listed in `Projects!H:H`. | Project Pill shows active team; clicking pill opens `#activeProjectDropdown` to switch matched teams and updates `#projectSelect` + `Your Team` highlights. | `unit` / `staging` | [ ] Pass |
+| **UAT-06** | Unregistered / Disallowed User Block | Open with unauthorized email or unregistered student email. | Unauthorized shows single-`v` Access Denied (`v3.3.0c`) + `<LAB_CONTACT_EMAIL>`; unregistered student sees warning without form access. | `unit` / `staging` | [ ] Pass |
+
+---
+
+## 2. Weekly & Daily Calendar Views (`UAT-07..UAT-12`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-07** | Weekly Default, `Today` & `Your Team` | Inspect Weekly View landing screen and navigate `< Prev` / `This Week` / `Next >`. | CSS `subgrid` weekday columns (`Thu, Nov-27`); today's header highlights; own project cards show `Your Team` indicator. | `unit` / `staging` | [ ] Pass |
+| **UAT-08** | Daily View Navigators & Dropdown | Open Daily View / Daily Room View and click `<`, `Today`, `>` and date picker. | Lists all school dates with week dividers (`Thu, Nov-26 — Day B (Regular)`); `<`/`>` step across all school dates; `Today` jumps cleanly. | `unit` / `staging` | [ ] Pass |
+| **UAT-09** | Role-Adaptive Daily Matrix | Compare Daily View as Student/Observer vs Staff Admin. | Student/Observer see single-column availability; Staff see 3-room matrix with titled supervisors (`Mr.Mek`). | `staging` | [ ] Pass |
+| **UAT-10** | Slot Detail Modal & iPad Smart Doc Link | Click any slot card or clickable `tabId` badge (Desktop & iPadOS). | Displays `<a class="booking-id-badge">` (`tabId`); iPad attempts `googledocs://` with browser fallback; Desktop opens Docs tab cleanly. | `unit` / `staging` | [ ] Pass |
+| **UAT-11** | Auto-Scroll & Staff Weekly Period Pick | Click `+ Book / Manage` on `P4` as Staff while G10 team selected. | Smooth scrolls to form; Staff sees all 4 periods with `P4` pre-selected; Student sees `[allowedLunch, P8]`. | `unit` / `staging` | [ ] Pass |
+| **UAT-12** | Student Simulator Exit & Responsive Mobile | Narrow viewport to `390x844` on Student Simulator and click Exit in `#studentSimBanner`. | 2-row mobile header aligns `?` and `#userBadge` without clipping; Exit restores Staff view immediately. | `staging` | [ ] Pass |
+
+---
+
+## 3. Booking Form, Rules & Inventory (`UAT-13..UAT-19`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-13** | Config Advance Booking Days | Toggle `Config!MIN_ADVANCE_BOOKING_DAYS` (`0` vs `2`) + Flush Cache. | Days within buffer display `Closed (Lead time)` in Weekly/Daily View for students. | `staging` | [ ] Pass |
+| **UAT-14** | Staff Lead-Time Bypass | Submit booking for today/next school day in Staff Admin mode. | Succeeds without advance lead-time error. | `staging` | [ ] Pass |
+| **UAT-15** | Wed `P8 (30min)` Checkbox Modal | Select Wednesday `P8 (30min)` (any role) and submit. | Opens compact `#wedP8ConfirmModal`; submit button gated until `#wedP8AckCheck` checked. | `unit` / `staging` | [ ] Pass |
+| **UAT-16** | Live Inventory & Unlimited Stock | Select numeric-capped item over capacity, then `Unlimited`/`N/A`/`-` item. | Shows remaining slot count; blocks exceeding numeric stock; skips deduction/max-attr on Unlimited items (`qty <= 0` still blocked; numeric `0` blocked). | `unit` / `staging` | [ ] Pass |
+| **UAT-17** | Chemical State & Unit Lock | Toggle Chemical row `Solid` vs `Liquid`. | `Solid` locks `g` & hides concentration; `Liquid` locks `mL` & requires concentration. | `staging` | [ ] Pass |
+| **UAT-18** | `P8` Autoclave Rule & Touch `ⓘ` Tooltip | Select `Autoclave` on `P8` vs `P6`; inspect desktop hover & touch `ⓘ` button. | Blocked on `P8` (`VALIDATION_ERROR`); `P6` requires `[Prep]` or `[Clean up]`, shares one stock count, and shows tooltip reliably. | `unit` / `staging` | [ ] Pass |
+| **UAT-19** | Formula Injection Sanitization | Submit `=1+1`, `+cmd`, `-1`, `@SUM`, `\t=`, `\r=` inside notes/feedback. | Prefixed cleanly with `'` (`sanitizeFormulaCell_`) before writing to `Queue`/`Logs`/`Stats`. | `unit` | [ ] Pass |
+
+---
+
+## 4. Docs, Approval Queue, Logs & Alerts (`UAT-20..UAT-28`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-20** | Multi-Row Doc Cloning & Plain-Text Tables | Submit 2+ Equip & 0 Chem booking into sandbox Doc and inspect `?tab=`. | Tab named `DDD P$, MMM-dd` with `tabId` ID; all rows clone cleanly; empty table removed -> green `"None requested"`; `Yes` sorted before `No (Bring own)`. | `unit` / `staging` | [ ] Pass |
+| **UAT-21** | 5-Col Approval Queue & `#reviewBookingModal` | Inspect Queue table (`Date | Tab ID | Project | Members | Review & Action`), click `Teacher` radio pill, test Clarify & Approve. | `Teacher` opens alphabetical bracketless `-- Select Teacher --`; Clarify moves row to Logs (`N Clarify`) + Doc 2-col table; Approve preserves green `#188038` `{{Supervisor}}`. | `unit` / `staging` | [ ] Pass |
+| **UAT-22** | Weekly Block Grid & `menuRestructureSheets` | Run `Restructure Sheets & Migrate Headers`; block Mon–Fri curriculum slots. | `Queue` has 21 cols A–U; `Schedule` G:H unvalidated; weekly room blocker generates unique `BLK-` keys. | `unit` / `staging` | [ ] Pass |
+| **UAT-23** | Supervisor Conflict & Room Soft Cap Dialog | Conflicted supervisor across rooms in P4; approve 4th booking in same room/period. | Conflicted supervisor hidden; 4th approval prompts styled `#appDialogModal` confirmation (zero native `confirm()`). | `unit` / `staging` | [ ] Pass |
+| **UAT-24** | Gmail Alias & 7 AM Digest Split | Run `authorizeGmailAliasOnce()`; run `sendDailyTaltDigest()`. | Sends from `talt.muids@mahidol.ac.th` (`Hi us,`); subject `[SciFairBooking]`; `talt.muids@mahidol.ac.th` gets Digest only. | `unit` / `staging` | [ ] Pass |
+| **UAT-25** | TALT Google Chat Space Cards | Save & test GChat webhook in Stealth Gateway; submit student booking. | Posts rich multi-link `cardsV2` alert card safely escaping HTML. | `unit` / `staging` | [ ] Pass |
+| **UAT-26** | Booking Logs Count Pills & Inline Diff Edit | Click Status count pills (`All`, `Pending`, `Clarify`, etc.) and edit item/room in **Edit Modal**. | Instant filter counts match rows; optional `"Changed from -> Changed to"` diff email omits unchanged fields; 12-col log appended. | `unit` / `staging` | [ ] Pass |
+| **UAT-27** | Closed-Loop Clarification, Student Edit & Cancel | Answer clarification in `#slotDetailModal`; edit pending booking; cancel a pending dummy booking via `#appDialogModal`. | Clarification updates right Doc column & returns row to `PENDING`; Edit pre-fills form; Cancel marks `REJECTED` via `#appDialogModal` without native confirm. | `unit` / `staging` | [ ] Pass |
+| **UAT-28** | Stats KPIs, Room Utilization & Top 5 Gear | Open **Stats** tab as Staff or Teacher/HoD Observer. | Renders KPIs plus **Room Utilization** (`Chem Lab 2`, `Bio Lab 1`, `Bio Lab 2`) & **Top 5 Requested Items** breakdown cleanly. | `unit` / `staging` | [ ] Pass |
+
+---
+
+## 5. Security, Concurrency & Data Integrity (`UAT-29..UAT-35`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-29** | Staff & Observer Write RPC Enforcement | Call write/admin RPCs (`apiSubmitStudentBooking`, `apiProcessTaltDecision`, `apiAdminFlushCache`, `apiRunInternalSheetAudit`) as Student or Teacher/HoD. | All unauthorized calls fail closed with `AUTH_DENIED` (`{ ok: false }`) and zero sheet mutations. | `unit` | [ ] Pass |
+| **UAT-30** | Fail-Closed Empty Active User Identity | Execute `doGet` / `apiGetInitialAppData` with empty active user email even when effective user is Admin. | Fails closed cleanly (`AUTH_DENIED` / Access Denied page). | `unit` | [ ] Pass |
+| **UAT-31** | Cross-Project & Doc Spoofing Defense | Submit/edit/cancel booking targeting another team's project or spoofed `docUrl`/`grade`. | Throws `AUTH_DENIED`; own-project submit ignores spoofed fields in favor of `Student!Projects`. | `unit` | [ ] Pass |
+| **UAT-32** | Server-Side Grade-Period Enforcement | Submit G10 booking requesting `P4` directly via RPC. | Server rejects with `VALIDATION_ERROR` (`P6` or `P8` required). | `unit` | [ ] Pass |
+| **UAT-33** | `ScriptLock` Contention Handling | Trigger mutating RPCs while `tryLock()` fails. | Aborts with `LOCK_TIMEOUT` and zero `SpreadsheetApp.flush()` calls. | `unit` | [ ] Pass |
+| **UAT-34** | `NEEDS CLARIFICATION` Inventory Retention | Hold booking in `NEEDS CLARIFICATION` and query slot stock + supervisor availability. | Stock stays deducted & supervisor unavailable until `REJECTED`. | `unit` | [ ] Pass |
+| **UAT-35** | Stored XSS Escape & `Stats` Telemetry | Render `<script>"alert(1)"</script>` payloads in logs/cards; inspect `Backend!Stats`. | `escapeHtml()` renders harmless literals; `Stats` records sanitized telemetry events. | `unit` | [ ] Pass |
+
+---
+
+## 6. `v3.3` Onboarding, Dialogs, Productivity & Health Check (`UAT-36..UAT-42`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-36** | Onboarding Auto-Launch & Role Tracks | Open portal first time per role (`student`, `teacher`, `staff`). | Auto-launches matching spotlight track; `teacher` tour includes Read-Only Queue/Logs/Stats; unregistered students skip form step cleanly. | `unit` / `staging` | [ ] Pass |
+| **UAT-37** | `Backend!TutorialStatus` & Stealth Reset | Complete/skip tutorial, reload browser, then use Stealth **Reset My Tutorial**. | Reload suppresses auto-launch (`Completed = true` in `Backend!TutorialStatus`); Stealth reset clears status and `?` replays immediately. | `unit` / `staging` | [ ] Pass |
+| **UAT-38** | Simulator `?` Track Switch & `Esc` Close | Toggle `Viewing as Student`, click header `?`; press `Esc` on open modal/tour. | `?` opens Student guide in Simulator mode; `Esc` closes active modal or tutorial overlay cleanly. | `unit` / `staging` | [ ] Pass |
+| **UAT-39** | Zero Native `alert()`/`confirm()` Verification | Trigger validation errors, PIN errors, Soft Cap override, and Cancel Booking. | Every alert/confirm renders inside styled `#appDialogModal`; zero native OS browser popups appear. | `unit` / `staging` | [ ] Pass |
+| **UAT-40** | Long-Dwell Non-Blocking `showToast()` | Save booking / flush cache / clear draft; hover over toast & inspect wrapping. | Toast stays >= `7500ms` (`9000ms` default), pauses timer on hover/tap, wraps long text cleanly without truncation, closes on `✕`. | `unit` / `staging` | [ ] Pass |
+| **UAT-41** | Book Again + Auto-Save `localStorage` Draft | Click **Book Again** on past booking; type Procedure, reload, submit/clear draft. | Book Again copies Equipment/Chemicals/Procedure/Waste/Notes with cleared Date/Period; Draft auto-restores after reload (skipped in Edit mode) and clears after submit. | `unit` / `staging` | [ ] Pass |
+| **UAT-42** | Stealth Internal Sheet Health Audit | Open Stealth Gateway (`Ctrl+Shift+Q`) and click **Run Internal Sheet Audit**. | Runs `apiRunInternalSheetAudit()` strictly on Student + Backend workbooks and displays schema/orphan/stock findings (red badge if negative stock or missing tab). | `unit` / `staging` | [ ] Pass |

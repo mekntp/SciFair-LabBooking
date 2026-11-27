@@ -1,0 +1,85 @@
+# Operational Runbook — Setup, Deployment, Audits & Rollback
+
+Applies to **Science Fair Lab Booking Portal** (Project 13, Lab Oops OS).  
+Never commit `App_Script/.clasp.json`, real Google IDs, Stealth PINs, or webhook URLs into Git or `docs/`.
+
+---
+
+## 1. Local Dev Setup & Testing
+
+```powershell
+# 1. Configure clasp locally (copy template and insert <APPS_SCRIPT_PROJECT_ID>)
+Copy-Item App_Script/.clasp.json.example App_Script/.clasp.json
+
+# 2. Run all offline unit + integration + security tests
+node tests/gas-unit.test.js
+
+# 3. Check Playwright browser test syntax (before live /dev run)
+node -c tests/e2e-ui.spec.js
+```
+
+### Live Playwright E2E Staging Run (`/dev`)
+When executing live browser tests against `@HEAD` (`/dev`):
+```powershell
+$env:PORTAL_DEV_URL = "<WEBAPP_DEV_URL>"
+$env:ALLOW_BOOKING_E2E = "1"   # Opt-in only; uses Dummy: Test + TEST_DOC_ID
+npx playwright test tests/e2e-ui.spec.js
+```
+
+---
+
+## 2. One-Time Apps Script Properties & OAuth Authorization
+
+Execute `setupScriptProperties_({...})` once from the bound Backend Apps Script Editor to populate `ScriptProperties`:
+- `STUDENT_SHEET_ID` (`<STUDENT_WORKBOOK_ID>`)
+- `BACKEND_SHEET_ID` (`<BACKEND_WORKBOOK_ID>`)
+- `TEMPLATE_DOC_ID` (`<MASTER_TEMPLATE_DOC_ID>`)
+- `TEST_DOC_ID` (`<TEST_SANDBOX_DOC_ID>`)
+- `PROPOSAL_GENERATOR_SHEET_ID` (`<PROPOSAL_GENERATOR_ID>`)
+- `WEBAPP_DEV_URL`, `SUPERADMIN_EMAIL`, `ADMIN_GATEWAY_PIN`, `SUPPORT_CONTACT_EMAIL`
+- Optional webhook secret: `GCHAT_TALT_WEBHOOK_URL` (also editable inside Stealth Admin Gateway for Staff)
+
+Then hard-refresh the Apps Script Editor and run:
+1. `authorizeGmailAliasOnce()` — grants `https://mail.google.com/` + `gmail.send` for `talt.muids@mahidol.ac.th`.
+2. `testTaltChatWebhookOnce()` — verifies outgoing TALT Google Chat card delivery.
+
+---
+
+## 3. Spreadsheet Menu Operations (`⚙️ Lab Oops OS`)
+
+In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
+
+| Menu Item | Backing Function | When to Run |
+| :--- | :--- | :--- |
+| **Initialize / Refresh Config & Stats Sheets** | `menuInitializeConfigSheet()` | After version bumps (`APP_VERSION`), ensuring `Config`, `Stats`, and `TutorialStatus` exist and stay synced. |
+| **Restructure Sheets & Migrate Headers** | `menuRestructureSheets()` | Schema upgrades (ensures 21-col `Queue A–U`, 12-col `Logs`, clears `Student!Schedule` G:H validations). |
+| **Re-Populate Schedule from Temp** | `menuPopulateSchedule()` | After editing `Student!Temp` dates (creates manual Drive backup of both workbooks first). Re-registers `onBackendEdit`, `hidePastWeekRows` (Sat 8 AM), and `sendDailyTaltDigest` (Day A–E 7 AM). |
+| **Flush RAM Cache** | `menuFlushAndSync()` | Immediately after manual `Config`, `TutorialStatus`, or `Projects` adjustments. |
+
+---
+
+## 4. Pushing Code to `@HEAD` (`/dev`) vs Promoting `/exec`
+
+- **Staging push (safe — does NOT affect live `/exec` users):**
+  ```powershell
+  Set-Location App_Script
+  clasp push --force
+  Set-Location ..
+  ```
+- **Pre-Promotion UAT & Audit:**
+  1. Open `/dev` across Staff Admin, Viewing-as-Student Simulator, Teacher/HoD Read-Only Observer, and Student accounts.
+  2. Open Stealth Admin Gateway (`Ctrl + Shift + Q`) -> run **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
+  3. Complete [UAT_Checklist.md](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/docs/UAT_Checklist.md) (`UAT-01..UAT-42`).
+  4. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2` and `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true` for live cutover.
+- **Production Promotion:**
+  1. Merge `feat/v3.3` -> `main` (`git merge --no-ff feat/v3.3`) and stamp release tag.
+  2. Apps Script Editor -> **Deploy -> Manage deployments -> Edit `@5` -> New version** (`Execute as: Me`; `Access: Anyone within Mahidol University` matching `appsscript.json`).
+
+---
+
+## 5. Rollback Procedure
+
+1. **Cloud Web App Instant Rollback:** Apps Script Editor -> **Deploy -> Manage deployments -> Edit** -> revert active deployment back to Version **`@5` (`v3.2.5 Stable`)**:
+   - Production `/exec`: `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`
+2. **Local Code Rollback:** `git checkout v3.2.5` or copy frozen snapshot from `Archive/v3.2.5/` before running `clasp push --force`.
+3. **Spreadsheet Data Recovery:** Restore pre-cutover Google Drive copies of Student View & Backend workbooks.

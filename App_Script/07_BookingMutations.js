@@ -1,0 +1,773 @@
+/**
+ * @file 07_BookingMutations.js
+ * @purpose Fail-closed write RPC handlers: Student booking/clarification/cancel/edit, Staff lab class block, approval review, log edit, and sandbox cleanup.
+ * @exports apiSubmitStudentBooking, apiBlockLabClassSlots, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData
+ * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 06_Router.js, 99_ProductionReset.js
+ * @sheets Backend!Queue, Backend!Logs, Backend!Stats, Student!Schedule, Student!Projects
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ */
+
+/**
+ * Normalizes equipment/chemical approval fields consistently on booking mutations.
+ * @param {Array<Object>} arr
+ * @param {boolean} [resetToInitial]
+ * @returns {Array<Object>}
+ */
+function normalizeBookingItemsPayload_(arr, resetToInitial) {
+  return (Array.isArray(arr) ? arr : []).map(it => Object.assign({}, it, {
+    approval: resetToInitial
+      ? (it.fromLab === 'Yes' ? 'Pending' : 'Bring own')
+      : String(it.approval || (it.fromLab === 'Yes' ? 'Pending' : 'Bring own')).trim(),
+    remark: resetToInitial ? '' : String(it.remark || '').trim()
+  }));
+}
+
+/**
+ * Universal RPC: Student & Staff booking submission (Read-only Teacher/HoD Observers blocked).
+ * Verifies user ownership of project server-side and runs under ScriptLock + flush().
+ */
+function apiSubmitStudentBooking(payload) {
+  return executeRpc_(() => {
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid booking payload');
+    }
+    const { email: userEmail, roleInfo } = requireBookableAccess_();
+    const cfg = getConfigMap_();
+
+    const targetProjectId = String(payload.projectId || '').trim();
+    const matchedProjects = getMatchedProjects_(userEmail, roleInfo.isStaff);
+    const matchedProj = matchedProjects.find(p => p.projectId === targetProjectId);
+    if (!matchedProj) {
+      throw new Error('AUTH_DENIED: You are not authorized to submit a booking for this project');
+    }
+
+    const reqDate = String(payload.date || '').trim();
+    const reqPeriod = String(payload.period || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reqDate) || !reqPeriod) {
+      throw new Error('VALIDATION_ERROR: Invalid booking date or period format');
+    }
+
+    const basePeriod = reqPeriod.startsWith('P8') ? 'P8' : reqPeriod;
+    const validBasePeriods = ['P4', 'P5', 'P6', 'P8'];
+    if (!validBasePeriods.includes(basePeriod)) {
+      throw new Error('VALIDATION_ERROR: Unsupported period');
+    }
+    if (!roleInfo.isStaff && basePeriod !== matchedProj.allowedLunch && basePeriod !== 'P8') {
+      throw new Error(`VALIDATION_ERROR: Grade ${matchedProj.grade} may only book ${matchedProj.allowedLunch} or P8`);
+    }
+
+    const authorPayload = {
+      projectId: matchedProj.projectId,
+      projectName: matchedProj.name,
+      grade: matchedProj.grade,
+      members: matchedProj.members,
+      memberEmails: matchedProj.emails,
+      teacher: matchedProj.teacher,
+      docUrl: matchedProj.docUrl,
+      date: reqDate,
+      period: reqPeriod,
+      equipment: normalizeBookingItemsPayload_(payload.equipment, true),
+      chemicals: normalizeBookingItemsPayload_(payload.chemicals, true),
+      procedure: String(payload.procedure || ''),
+      wasteDisposal: String(payload.wasteDisposal || ''),
+      notes: String(payload.notes || '')
+    };
+
+    validateBookingEquipmentRules_(authorPayload.period, authorPayload.equipment);
+
+    const resultData = withScriptLock_(15000, () => {
+      const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+      const schedSheet = studentSS.getSheetByName('Schedule');
+      const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+      const uniqueDates = extractUniqueScheduleDates_(schedSheet);
+
+      if (!uniqueDates.includes(authorPayload.date) || authorPayload.date < todayStr) {
+        throw new Error('VALIDATION_ERROR: Selected date is not a valid active or future school date');
+      }
+
+      if (!roleInfo.isStaff && cfg.ENABLE_ADVANCE_LEAD_TIME_LOCK !== false) {
+        const minDays = Number(cfg.MIN_ADVANCE_BOOKING_DAYS) || 0;
+        if (minDays > 0) {
+          const allowedStudentDates = uniqueDates.filter(d => d > todayStr).slice(minDays);
+          if (!allowedStudentDates.includes(authorPayload.date)) {
+            throw new Error(`ต้องจองล่วงหน้าอย่างน้อย ${minDays} วันทำการของโรงเรียน`);
+          }
+        }
+      }
+
+      assertStockAvailable_(authorPayload.date, authorPayload.period, authorPayload.equipment, authorPayload.chemicals);
+
+      const tempRef = 'TAB-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+      const docResult = appendBookingTabToProjectDoc_(tempRef, authorPayload);
+      const deepLinkedDocUrl = typeof docResult === 'string' ? docResult : docResult.docUrl;
+      const tabId = (typeof docResult === 'object' && docResult.tabId) ? String(docResult.tabId).trim() : '';
+      const bookingId = (typeof docResult === 'object' && docResult.bookingId) ? String(docResult.bookingId).trim() : (tabId || tempRef);
+      const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(authorPayload.date, authorPayload.period) : docResult.tabTitle;
+
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+
+      queueSheet.appendRow([
+        bookingId,
+        new Date(),
+        authorPayload.date,
+        authorPayload.period,
+        sanitizeFormulaCell_(`${authorPayload.projectId}: ${authorPayload.projectName}`),
+        authorPayload.grade,
+        sanitizeFormulaCell_(authorPayload.members || ''),
+        sanitizeFormulaCell_(authorPayload.memberEmails || ''),
+        sanitizeFormulaCell_(authorPayload.teacher || ''),
+        '',
+        '',
+        'PENDING',
+        JSON.stringify(authorPayload.equipment),
+        JSON.stringify(authorPayload.chemicals),
+        deepLinkedDocUrl,
+        '',
+        tabTitle,
+        sanitizeFormulaCell_(authorPayload.procedure),
+        sanitizeFormulaCell_(authorPayload.wasteDisposal),
+        sanitizeFormulaCell_(authorPayload.notes),
+        '[]'
+      ]);
+
+      applyDataValidations_();
+      rebuildScheduleSlotRow_(authorPayload.date, authorPayload.period);
+      recordUsageStat_('SUBMIT_BOOKING', 'BookingForm', `${bookingId} (${authorPayload.projectId})`, roleInfo.role, userEmail);
+
+      try {
+        dispatchStudentSubmissionChat_({
+          bookingId: bookingId,
+          docUrl: deepLinkedDocUrl,
+          dateStr: authorPayload.date,
+          period: authorPayload.period,
+          tabTitle: tabTitle,
+          projectName: `${authorPayload.projectId}: ${authorPayload.projectName}`,
+          grade: authorPayload.grade,
+          members: authorPayload.members,
+          teacher: authorPayload.teacher,
+          actorEmail: userEmail,
+          equipment: authorPayload.equipment,
+          chemicals: authorPayload.chemicals
+        });
+      } catch (chatErr) {
+        Logger.log('[Router] Submission Chat warning: ' + chatErr.message);
+      }
+
+      return { bookingId: bookingId, docUrl: deepLinkedDocUrl, tabTitle: tabTitle, tabId: tabId };
+    });
+
+    return {
+      data: resultData,
+      bookingId: resultData.bookingId,
+      docUrl: resultData.docUrl,
+      message: 'สร้างการจองและเพิ่มแท็บใน Google Doc เรียบร้อยแล้ว'
+    };
+  });
+}
+
+/**
+ * Universal RPC: Block Out Lab Class (Staff RBAC enforced & locked)
+ */
+function apiBlockLabClassSlots(blockPayload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!blockPayload || !Array.isArray(blockPayload.slots) || blockPayload.slots.length === 0) {
+      throw new Error('VALIDATION_ERROR: At least one date/period slot is required');
+    }
+    const labRoom = String(blockPayload.labRoom || '').trim();
+    if (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom)) {
+      throw new Error('VALIDATION_ERROR: Invalid lab room');
+    }
+    const classTitle = String(blockPayload.classTitle || '').trim();
+    if (!classTitle) {
+      throw new Error('VALIDATION_ERROR: Class title is required');
+    }
+
+    const resultCount = withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+
+      const tsPart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
+      blockPayload.slots.forEach((slot, idx) => {
+        const blockId = `BLK-${tsPart}-${String(idx + 1).padStart(2, '0')}${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
+        const slotDate = String(slot.date || '').trim();
+        const slotPeriod = String(slot.period || '').trim();
+        queueSheet.appendRow([
+          blockId,
+          new Date(),
+          slotDate,
+          slotPeriod,
+          sanitizeFormulaCell_(classTitle),
+          'CLASS',
+          'Lab Class',
+          '',
+          'Staff',
+          labRoom,
+          'Staff',
+          'UNAVAILABLE (Lab Class)',
+          JSON.stringify(blockPayload.equipment || []),
+          '[]',
+          '',
+          sanitizeFormulaCell_(String(blockPayload.remark || '')),
+          ''
+        ]);
+        rebuildScheduleSlotRow_(slotDate, slotPeriod);
+      });
+
+      applyDataValidations_();
+      recordUsageStat_('BLOCK_SLOTS', 'RoomBlocker', `${blockPayload.slots.length} slots in ${labRoom}`, roleInfo.role, email);
+
+      try {
+        dispatchLabClassBlockedChat_({
+          classTitle: classTitle,
+          labRoom: labRoom,
+          slots: blockPayload.slots,
+          remark: String(blockPayload.remark || '').trim(),
+          actorEmail: email
+        });
+      } catch (chatErr) {
+        Logger.log('[Router] Lab class block Chat warning: ' + chatErr.message);
+      }
+
+      return blockPayload.slots.length;
+    });
+
+    return { count: resultCount, data: { count: resultCount }, message: 'บล็อกช่วงเวลาเรียบร้อยแล้ว' };
+  });
+}
+
+/**
+ * Universal RPC: Staff Decision Handler (Staff RBAC enforced & locked via withScriptLock_)
+ */
+function apiProcessTaltDecision(decisionPayload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!decisionPayload || typeof decisionPayload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid decision payload');
+    }
+    const row = Number(decisionPayload.rowNum);
+    const status = String(decisionPayload.status || '').trim();
+    const labRoom = String(decisionPayload.labRoom || '').trim();
+    const rawSupervisor = String(decisionPayload.supervisor || '').trim();
+    const matchedSup = rawSupervisor ? findSupervisorDirectoryEntry_(rawSupervisor, readSupervisorsDirectory_()) : null;
+    const supervisor = matchedSup ? matchedSup.displayName : rawSupervisor;
+    let feedback = String(decisionPayload.feedback || '').trim();
+    const clarItems = Array.isArray(decisionPayload.clarificationItems)
+      ? decisionPayload.clarificationItems.map(it => ({
+        key: String(it.key || '').trim(),
+        label: String(it.label || '').trim(),
+        question: String(it.question || '').trim()
+      })).filter(it => it.label && it.question)
+      : [];
+
+    if (!Number.isInteger(row) || row < 2) {
+      throw new Error('VALIDATION_ERROR: Invalid target queue row');
+    }
+    if (!['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'REJECTED'].includes(status)) {
+      throw new Error('VALIDATION_ERROR: Invalid decision status');
+    }
+    if (status === 'REJECTED' && !feedback) {
+      throw new Error('VALIDATION_ERROR: Feedback is required when rejecting a booking');
+    }
+    if (status === 'NEEDS CLARIFICATION' && clarItems.length === 0 && !feedback) {
+      throw new Error('VALIDATION_ERROR: Please select at least one item to clarify or provide general feedback');
+    }
+    if (status === 'APPROVED' && (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom) || !supervisor)) {
+      throw new Error('VALIDATION_ERROR: Approved bookings require valid lab room and supervisor');
+    }
+
+    return withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+      if (row > queueSheet.getLastRow()) {
+        throw new Error('VALIDATION_ERROR: Target queue row does not exist');
+      }
+
+      const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+      const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
+      const existingRec = parseQueueRow_(rowValues, row);
+      const dateStr = existingRec.date;
+      const period = existingRec.period;
+      const prevSnapshot = {
+        labRoom: existingRec.labRoom,
+        supervisor: existingRec.supervisor,
+        status: existingRec.status,
+        feedback: existingRec.feedback
+      };
+
+      const nextEquip = Array.isArray(decisionPayload.equipment)
+        ? normalizeBookingItemsPayload_(decisionPayload.equipment, false)
+        : existingRec.equipment;
+      const nextChem = Array.isArray(decisionPayload.chemicals)
+        ? normalizeBookingItemsPayload_(decisionPayload.chemicals, false)
+        : existingRec.chemicals;
+
+      if (Array.isArray(decisionPayload.equipment)) {
+        validateBookingEquipmentRules_(period, nextEquip);
+      }
+
+      if (status === 'APPROVED' && !decisionPayload.forceOverride) {
+        const cfg = getConfigMap_();
+        const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+        const allQueue = queueSheet.getDataRange().getValues().slice(1);
+        const roomCount = countApprovedRoomBookings_(allQueue, dateStr, period, labRoom, row);
+        if (roomCount >= maxCap) {
+          return {
+            ok: true,
+            success: false,
+            needsConfirm: true,
+            message: `${labRoom} มีโครงงานที่อนุมัติแล้ว ${roomCount} โครงงานในรอบ ${dateStr} (${period}) (Soft Cap: ${maxCap}) ยืนยันอนุมัติเพิ่มหรือไม่?`
+          };
+        }
+      }
+
+      const nextClarLog = existingRec.clarificationLog.slice();
+      if (status === 'NEEDS CLARIFICATION') {
+        const generalQ = feedback;
+        const clarSummaryLines = clarItems.map(it => `[${it.label}]: ${it.question}`);
+        if (generalQ) clarSummaryLines.push(generalQ);
+        feedback = clarSummaryLines.join(' | ');
+        nextClarLog.push({
+          round: nextClarLog.length + 1,
+          askedAt: Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm'),
+          askedBy: email,
+          items: clarItems,
+          generalQuestion: generalQ,
+          answeredAt: '',
+          answeredBy: '',
+          answers: [],
+          generalAnswer: ''
+        });
+      }
+
+      queueSheet.getRange(row, 10, 1, 5).setValues([[
+        labRoom,
+        supervisor,
+        status,
+        JSON.stringify(nextEquip),
+        JSON.stringify(nextChem)
+      ]]);
+      queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(feedback));
+      queueSheet.getRange(row, 21).setValue(JSON.stringify(nextClarLog));
+
+      finalizeBookingStatusChange_(backendSS, queueSheet, row, status, email, prevSnapshot, {
+        syncItems: true,
+        syncClarifications: status === 'NEEDS CLARIFICATION' || nextClarLog.length > 0,
+        clarificationItems: clarItems
+      });
+      recordUsageStat_('DECISION', 'ApprovalQueue', `Row ${row} -> ${status}`, roleInfo.role, email);
+
+      return { data: {}, message: `อัปเดตสถานะเป็น ${status} เรียบร้อยแล้ว` };
+    });
+  });
+}
+
+/**
+ * Universal RPC: Edit Booking from Booking Logs (Staff RBAC enforced & locked via withScriptLock_).
+ * Updates Status, Room, Supervisor, Equipment, Chemicals, Feedback, syncs Doc tab, logs audit row,
+ * and optionally dispatches diff-only emails.
+ */
+function apiUpdateBookingFromLog(editPayload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!editPayload || typeof editPayload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid booking edit payload');
+    }
+
+    const row = Number(editPayload.rowNum);
+    const status = String(editPayload.status || '').trim();
+    const labRoom = String(editPayload.labRoom || '').trim();
+    const rawSupervisor = String(editPayload.supervisor || '').trim();
+    const matchedSup = rawSupervisor ? findSupervisorDirectoryEntry_(rawSupervisor, readSupervisorsDirectory_()) : null;
+    const supervisor = matchedSup ? matchedSup.displayName : rawSupervisor;
+    const feedback = String(editPayload.feedback || '');
+    const equipment = Array.isArray(editPayload.equipment) ? editPayload.equipment : [];
+    const chemicals = Array.isArray(editPayload.chemicals) ? editPayload.chemicals : [];
+    const sendEmail = Boolean(editPayload.sendEmail);
+
+    if (!Number.isInteger(row) || row < 2) {
+      throw new Error('VALIDATION_ERROR: Invalid target queue row');
+    }
+    if (!ECOSYSTEM_CONFIG.QUEUE_STATUSES.includes(status)) {
+      throw new Error('VALIDATION_ERROR: Invalid booking status');
+    }
+    if ((status === 'REJECTED' || status === 'NEEDS CLARIFICATION') && !feedback.trim()) {
+      throw new Error('VALIDATION_ERROR: Feedback is required when rejecting or requesting clarification');
+    }
+    if (status === 'APPROVED' && (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom) || !supervisor)) {
+      throw new Error('VALIDATION_ERROR: Approved bookings require valid lab room and supervisor');
+    }
+
+    const out = withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+      if (row > queueSheet.getLastRow()) {
+        throw new Error('VALIDATION_ERROR: Target queue row does not exist');
+      }
+
+      const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+      const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
+      const existingRec = parseQueueRow_(rowValues, row);
+      const bookingId = existingRec.bookingId;
+      const period = existingRec.period;
+      const projectName = existingRec.projectName;
+      const prevRoom = existingRec.labRoom;
+      const prevSup = existingRec.supervisor;
+      const prevStatus = existingRec.status;
+      const prevEquip = existingRec.equipment || [];
+      const prevChem = existingRec.chemicals || [];
+      const docUrl = existingRec.docUrl;
+      const prevFeedback = existingRec.feedback;
+
+      validateBookingEquipmentRules_(period, equipment);
+
+      queueSheet.getRange(row, 10).setValue(labRoom);
+      queueSheet.getRange(row, 11).setValue(supervisor);
+      queueSheet.getRange(row, 12).setValue(status);
+      queueSheet.getRange(row, 13).setValue(JSON.stringify(equipment));
+      queueSheet.getRange(row, 14).setValue(JSON.stringify(chemicals));
+      queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(feedback));
+      rebuildScheduleSlotRow_(existingRec.date, period);
+      SpreadsheetApp.flush();
+
+      if (docUrl) {
+        try {
+          updateBookingTabItems_(docUrl, equipment, chemicals);
+          updateBookingTabReviewFields_(docUrl, {
+            status: status, labRoom: labRoom, supervisor: supervisor, feedback: feedback,
+            prevStatus: prevStatus, prevRoom: prevRoom,
+            prevSupervisor: prevSup, prevFeedback: prevFeedback
+          });
+        } catch (docErr) {
+          Logger.log('[Router] Staff edit Doc sync warning: ' + docErr.message);
+        }
+      }
+
+      const changes = [];
+      if (prevStatus !== status) changes.push({ label: 'Approval Status', fromVal: prevStatus || '-', toVal: status });
+      if (prevRoom !== labRoom) changes.push({ label: 'Assigned Lab Room', fromVal: prevRoom || '-', toVal: labRoom });
+      if (prevSup !== supervisor) changes.push({ label: 'Assigned Supervisor', fromVal: prevSup || '-', toVal: supervisor });
+      if ((prevFeedback || '') !== feedback) changes.push({ label: 'Feedback / Comments', fromVal: prevFeedback || '-', toVal: feedback });
+      const oldEqStr = summarizeItemsList_(prevEquip, false);
+      const newEqStr = summarizeItemsList_(equipment, false);
+      if (oldEqStr !== newEqStr) changes.push({ label: 'Equipment', fromVal: oldEqStr, toVal: newEqStr });
+      const oldChStr = summarizeItemsList_(prevChem, true);
+      const newChStr = summarizeItemsList_(chemicals, true);
+      if (oldChStr !== newChStr) changes.push({ label: 'Chemicals', fromVal: oldChStr, toVal: newChStr });
+
+      if (changes.length > 0) {
+        try {
+          const updatedRec = Object.assign({}, existingRec, {
+            dateStr: existingRec.date,
+            labRoom: labRoom, supervisor: supervisor, status: status, feedback: feedback,
+            equipment: equipment, chemicals: chemicals, changes: changes,
+            editedBy: 'staff', actorEmail: email
+          });
+          if (sendEmail) {
+            dispatchBookingEditDiffEmail_(updatedRec);
+          } else {
+            dispatchBookingEditDiffChat_(updatedRec);
+          }
+        } catch (mailErr) {
+          Logger.log('[Router] Staff edit notification warning: ' + mailErr.message);
+        }
+      }
+
+      try {
+        appendAuditLogRow_(backendSS, email, {
+          bookingId: bookingId,
+          dateStr: existingRec.date,
+          period: period,
+          projectName: projectName,
+          actionLabel: `STAFF_EDIT (${status})`,
+          labRoom: labRoom,
+          supervisor: supervisor,
+          feedback: feedback || (changes.map(c => c.label).join(', ')),
+          docUrl: docUrl,
+          tabTitle: existingRec.tabTitle
+        });
+      } catch (logErr) {
+        Logger.log('[Router] Staff edit log warning: ' + logErr.message);
+      }
+
+      recordUsageStat_('STAFF_EDIT', projectName, `${bookingId} updated`, roleInfo.role, email);
+      return { bookingId: bookingId };
+    });
+    return { data: out, message: 'Booking updated successfully.' };
+  }, false);
+}
+
+/**
+ * Universal RPC: Student Clarification Response (Authenticated Project Member/Staff; Observers blocked).
+ * Transitions a NEEDS CLARIFICATION booking back to PENDING review and notifies TALT.
+ */
+function apiSubmitStudentClarification(clarPayload) {
+  return executeRpc_(() => {
+    if (!clarPayload || typeof clarPayload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid clarification payload');
+    }
+    const { email: userEmail, roleInfo } = requireBookableAccess_();
+    const matchedProjects = getMatchedProjects_(userEmail, roleInfo.isStaff);
+
+    const row = Number(clarPayload.rowNum);
+    const note = String(clarPayload.clarificationNote || clarPayload.generalAnswer || '').trim();
+    const itemAnswers = Array.isArray(clarPayload.itemAnswers)
+      ? clarPayload.itemAnswers.map(a => ({
+        key: String(a.key || '').trim(),
+        label: String(a.label || '').trim(),
+        answer: String(a.answer || '').trim()
+      })).filter(a => a.label && a.answer)
+      : [];
+
+    if (!Number.isInteger(row) || row < 2) {
+      throw new Error('VALIDATION_ERROR: Invalid booking reference');
+    }
+    if (itemAnswers.length === 0 && !note) {
+      throw new Error('VALIDATION_ERROR: Please enter your clarification response(s) before submitting');
+    }
+
+    const out = withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      const rec = loadOwnedBookingRow_(queueSheet, row, matchedProjects, roleInfo.isStaff, 'clarify');
+      if (rec.status !== 'NEEDS CLARIFICATION') {
+        throw new Error('VALIDATION_ERROR: Only bookings marked NEEDS CLARIFICATION can be clarified');
+      }
+
+      const clarLog = rec.clarificationLog.slice();
+      const nowStamp = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+      let openRound = null;
+      for (let i = clarLog.length - 1; i >= 0; i--) {
+        if (!clarLog[i].answeredAt) {
+          openRound = clarLog[i];
+          break;
+        }
+      }
+      if (!openRound) {
+        openRound = {
+          round: clarLog.length + 1,
+          askedAt: '',
+          askedBy: 'Lab Staff',
+          items: [],
+          generalQuestion: rec.feedback,
+          answeredAt: '',
+          answeredBy: '',
+          answers: [],
+          generalAnswer: ''
+        };
+        clarLog.push(openRound);
+      }
+      openRound.answeredAt = nowStamp;
+      openRound.answeredBy = userEmail;
+      openRound.answers = itemAnswers;
+      openRound.generalAnswer = note;
+
+      const answerSummaryParts = itemAnswers.map(a => `[${a.label}]: ${a.answer}`);
+      if (note) answerSummaryParts.push(note);
+      const joinedAnswers = answerSummaryParts.join(' | ');
+
+      const updatedFeedback = rec.feedback
+        ? `${rec.feedback} | [Student Clarification]: ${joinedAnswers}`
+        : `[Student Clarification]: ${joinedAnswers}`;
+
+      queueSheet.getRange(row, 12).setValue('PENDING');
+      queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(updatedFeedback));
+      queueSheet.getRange(row, 21).setValue(JSON.stringify(clarLog));
+
+      rebuildScheduleSlotRow_(rec.date, rec.period);
+
+      if (rec.docUrl) {
+        try {
+          updateBookingTabReviewFields_(rec.docUrl, {
+            status: 'PENDING',
+            labRoom: rec.labRoom,
+            supervisor: rec.supervisor,
+            feedback: updatedFeedback,
+            prevStatus: rec.status,
+            prevRoom: rec.labRoom,
+            prevSupervisor: rec.supervisor,
+            prevFeedback: rec.feedback
+          });
+          updateBookingTabClarificationTable_(rec.docUrl, clarLog);
+        } catch (docErr) {
+          Logger.log('[Router] Clarification Doc sync warning: ' + docErr.message);
+        }
+      }
+
+      appendAuditLogRow_(backendSS, userEmail, {
+        bookingId: rec.bookingId,
+        dateStr: rec.date,
+        period: rec.period,
+        projectName: rec.projectName,
+        actionLabel: 'CLARIFICATION SUBMITTED',
+        labRoom: rec.labRoom,
+        supervisor: rec.supervisor,
+        feedback: joinedAnswers,
+        docUrl: rec.docUrl,
+        tabTitle: rec.tabTitle
+      });
+      SpreadsheetApp.flush();
+
+      dispatchStudentClarificationEmail_({
+        bookingId: rec.bookingId,
+        projectName: rec.projectName,
+        dateStr: rec.date,
+        period: rec.period,
+        tabTitle: rec.tabTitle,
+        supervisor: rec.supervisor,
+        actorEmail: userEmail,
+        clarificationNote: note,
+        itemAnswers: itemAnswers,
+        docUrl: rec.docUrl
+      });
+
+      recordUsageStat_('SUBMIT_CLARIFICATION', 'SlotDetailModal', `${rec.bookingId} returned to PENDING`, roleInfo.role, userEmail);
+      return { bookingId: rec.bookingId, status: 'PENDING' };
+    });
+
+    return {
+      data: out,
+      message: 'Clarification submitted! Booking returned to Pending Review queue.'
+    };
+  });
+}
+
+/**
+ * Student POV: Cancels an owned PENDING, NEEDS CLARIFICATION, or APPROVED booking (Observers blocked).
+ * Marks status REJECTED with student cancellation note, releases Schedule/stock, and notifies staff.
+ * @param {{ rowNum: number, reason?: string }} cancelPayload
+ */
+function apiStudentCancelBooking(cancelPayload) {
+  return executeRpc_(() => {
+    const { email: userEmail, roleInfo } = requireBookableAccess_();
+    const matchedProjects = getMatchedProjects_(userEmail, roleInfo.isStaff);
+    const row = Number(cancelPayload && cancelPayload.rowNum);
+    if (!Number.isInteger(row) || row < 2) throw new Error('VALIDATION_ERROR: Invalid booking reference');
+    const reason = String((cancelPayload && cancelPayload.reason) || 'Cancelled by student').trim();
+
+    const out = withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      const rec = loadOwnedBookingRow_(queueSheet, row, matchedProjects, roleInfo.isStaff, 'cancel');
+
+      if (String(rec.bookingId || '').startsWith('BLK-')) throw new Error('VALIDATION_ERROR: Cannot cancel curriculum Lab Class blocks');
+      if (rec.status === 'REJECTED') throw new Error('VALIDATION_ERROR: Booking is already cancelled/rejected');
+
+      const note = `Cancelled by student (${userEmail}): ${reason}`;
+      queueSheet.getRange(row, 12).setValue('REJECTED');
+      queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(note));
+      finalizeBookingStatusChange_(backendSS, queueSheet, row, 'REJECTED', userEmail, {
+        status: rec.status,
+        labRoom: rec.labRoom,
+        supervisor: rec.supervisor,
+        feedback: rec.feedback
+      }, {
+        cancelledByStudent: true
+      });
+      recordUsageStat_('STUDENT_CANCEL', rec.projectName, `${rec.bookingId} cancelled`, roleInfo.role, userEmail);
+      return { bookingId: rec.bookingId, date: rec.date, period: rec.period, projectName: rec.projectName };
+    });
+    return { data: out, message: 'Booking cancelled and slot released.' };
+  }, false);
+}
+
+/**
+ * Student POV: Edits equipment, chemicals, procedure, waste disposal, and notes on an owned PENDING/NEEDS CLARIFICATION booking (Observers blocked).
+ * @param {{ rowNum: number, equipment: Array, chemicals: Array, procedure: string, wasteDisposal: string, notes: string }} editPayload
+ */
+function apiStudentUpdateBooking(editPayload) {
+  return executeRpc_(() => {
+    const { email: userEmail, roleInfo } = requireBookableAccess_();
+    const matchedProjects = getMatchedProjects_(userEmail, roleInfo.isStaff);
+    const row = Number(editPayload && editPayload.rowNum);
+    if (!Number.isInteger(row) || row < 2) throw new Error('VALIDATION_ERROR: Invalid booking reference');
+
+    const equip = Array.isArray(editPayload.equipment) ? editPayload.equipment : [];
+    const chems = Array.isArray(editPayload.chemicals) ? editPayload.chemicals : [];
+    const proc = String(editPayload.procedure || '').trim();
+    const waste = String(editPayload.wasteDisposal || '').trim();
+    const notes = String(editPayload.notes || '').trim();
+    if (!proc || !waste) throw new Error('VALIDATION_ERROR: Procedure and Waste Disposal Plan are required');
+
+    const out = withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      const rec = loadOwnedBookingRow_(queueSheet, row, matchedProjects, roleInfo.isStaff, 'edit');
+
+      if (rec.status !== 'PENDING' && rec.status !== 'NEEDS CLARIFICATION') {
+        throw new Error('VALIDATION_ERROR: Only PENDING or NEEDS CLARIFICATION bookings can be edited');
+      }
+
+      validateBookingEquipmentRules_(rec.period, equip);
+      queueSheet.getRange(row, 13).setValue(JSON.stringify(equip));
+      queueSheet.getRange(row, 14).setValue(JSON.stringify(chems));
+      queueSheet.getRange(row, 18).setValue(sanitizeFormulaCell_(proc));
+      queueSheet.getRange(row, 19).setValue(sanitizeFormulaCell_(waste));
+      queueSheet.getRange(row, 20).setValue(sanitizeFormulaCell_(notes));
+      SpreadsheetApp.flush();
+
+      if (rec.docUrl) {
+        try {
+          updateBookingTabItems_(rec.docUrl, equip, chems);
+        } catch (docErr) {
+          Logger.log('[Router] Student edit Doc sync warning: ' + docErr.message);
+        }
+      }
+
+      const changes = [];
+      const oldEq = summarizeItemsList_(rec.equipment || [], false);
+      const newEq = summarizeItemsList_(equip, false);
+      if (oldEq !== newEq) changes.push({ label: 'Equipment', fromVal: oldEq, toVal: newEq });
+      const oldCh = summarizeItemsList_(rec.chemicals || [], true);
+      const newCh = summarizeItemsList_(chems, true);
+      if (oldCh !== newCh) changes.push({ label: 'Chemicals', fromVal: oldCh, toVal: newCh });
+      if (String(rec.procedure || '').trim() !== proc) changes.push({ label: 'Procedure', fromVal: rec.procedure || '-', toVal: proc });
+      if (String(rec.wasteDisposal || '').trim() !== waste) changes.push({ label: 'Waste Disposal', fromVal: rec.wasteDisposal || '-', toVal: waste });
+      if (String(rec.notes || '').trim() !== notes) changes.push({ label: 'Student Notes', fromVal: rec.notes || '-', toVal: notes });
+
+      if (changes.length > 0) {
+        try {
+          const updatedRec = Object.assign({}, rec, {
+            dateStr: rec.date,
+            equipment: equip,
+            chemicals: chems,
+            procedure: proc,
+            wasteDisposal: waste,
+            notes: notes,
+            changes: changes,
+            editedBy: 'student',
+            actorEmail: userEmail
+          });
+          dispatchBookingEditDiffEmail_(updatedRec);
+        } catch (mailErr) {
+          Logger.log('[Router] Student edit diff email warning: ' + mailErr.message);
+        }
+      }
+      recordUsageStat_('STUDENT_EDIT', rec.projectName, `${rec.bookingId} updated`, roleInfo.role, userEmail);
+      return { bookingId: rec.bookingId };
+    });
+    return { data: out, message: 'Booking updated successfully.' };
+  }, false);
+}
+
+/**
+ * Universal RPC: Sandbox Pre-Test Cleanup (Staff RBAC enforced; restricted strictly to Dummy Test & TEST_DOC_ID).
+ * Deletes prior Dummy Test Queue rows, matching audit logs, rebuilds Schedule rows, and deletes stored Booking Tabs
+ * while preserving Tab 1 (Proposal Info).
+ */
+function apiCleanupDummyTestData() {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    const summary = cleanupDummyTestArtifacts_();
+    recordUsageStat_('CLEANUP_DUMMY_TEST', 'TestHarness', `Removed ${summary.removedQueueRows} booking(s) & ${summary.deletedTabsCount} Doc tab(s)`, roleInfo.role, email);
+    return { data: summary, message: 'Dummy Test environment cleaned up successfully' };
+  });
+}

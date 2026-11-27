@@ -1,0 +1,28 @@
+# Error Codes & Client UI Handling Reference
+
+All browser-callable `api*` functions return a universal `Result<T>` envelope:
+- Success: `{ ok: true, success: true, data: ..., message: "..." }`
+- Failure: `{ ok: false, success: false, code: "...", message: "..." }`
+
+---
+
+## Error Taxonomy
+
+| Code / Prefix | Origin | Cause | UI Presentation & Recovery |
+| :--- | :--- | :--- | :--- |
+| **`AUTH_DENIED`** | `01_AuthService`, `06_Router`, `07_BookingMutations` | Empty active email, unauthorized domain, Teacher/HoD Observer calling write RPC, non-staff calling Staff RPC, wrong PIN, or cross-project mutation. | Blocking `#appDialogModal` (`showAlertModal`); `doGet()` renders Access Denied screen. Zero writes executed. |
+| **`LOCK_TIMEOUT`** | `02_DatabaseService` (`withScriptLock_`) | Concurrent mutation held `ScriptLock` > `15,000 ms`. | `#appDialogModal` prompts user to retry cleanly without partial writes or `flush()`. |
+| **`VALIDATION_ERROR`** | `06_Router`, `07_BookingMutations`, `03_InventoryService` | Invalid payload, non-school/past date, grade-period mismatch, missing required Reject/Clarify feedback, or invalid row/room. | `#appDialogModal` (`warn`/`error`); highlights missing field on UI when applicable. |
+| **`SCHEMA_HEADER_MISMATCH:<key>`** | `02_DatabaseService` (`mapHeaders_`) | Expected header renamed/missing in `Projects`, `Supervisors`, or `Lab Inventory`. | `#appDialogModal`; administrator restores column header in Workbook A and reloads. |
+| **`CONFIG_MISSING_PROP:<key>`** | `00_Config` (`getScriptProp_`) | Required `ScriptProperties` entry unset in Apps Script Project Settings. | Fails closed cleanly; administrator populates property via `setupScriptProperties_()`. |
+| **Thai Business Messages** (`ต้องจองล่วงหน้า...`, `สต็อกไม่เพียงพอ...`, `ไม่พบแท็บ...`, `โครงงานนี้ยังไม่มี...`) | `07_BookingMutations`, `03_InventoryService`, `04_DocService` | Lead-time lock breach, insufficient live slot stock, missing `Queue` sheet, or missing project Doc link. | Passed verbatim through `sanitizeClientError_()` into `#appDialogModal`. |
+| **`REQUEST_TIMEOUT`** | Client `Script_State.html` (`callServer`) | Client waited > `35,000 ms` without response from `google.script.run`. | `#appDialogModal` error + `withButtonLock()` watchdog unlocks trigger button. |
+| **`RPC_UNAVAILABLE`** | Client `Script_State.html` (`callServer`) | Called outside Apps Script container (`google.script.run` missing target method). | Fails safely in console / modal without throwing uncaught unhandled exceptions. |
+
+---
+
+## Client UX Presentation Matrix (`v3.3.0b+`)
+
+- **Native OS `alert()` / `confirm()`:** **Zero allowed** anywhere in `App_Script/*.html`.
+- **In-App Modal (`#appDialogModal` via `showAlertModal` / `showConfirmModal`):** Validation errors, server errors, Cancel Booking confirmation, Room Soft-Cap override (`needsConfirm`), and Stealth PIN errors.
+- **Long-Dwell Toast (`#toastContainer` via `showToast(msg, type, durationMs)`):** Booking saved/edited/cancelled, clarification submitted, status approved/updated, draft cleared, cache flushed, internal health audit completed (`>= 7500ms`, default `9000ms`, pause-on-hover, tap-hold, close button `✕`).

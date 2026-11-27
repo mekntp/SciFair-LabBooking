@@ -1,0 +1,1166 @@
+<script>
+  /**
+   * @file Script_StaffWorkflows.html
+   * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard (including Lab Room Utilization & Top 5 Gear).
+   * @exports renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
+   * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   */
+
+  // --- 4. Staff Approval Queue & Review Booking Form Modal ---
+  function renderApprovalQueue() {
+    const tbody = document.getElementById('approvalQueueBody');
+    if (!tbody) return;
+    if (!APP_DATA.pendingQueue || APP_DATA.pendingQueue.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">No pending booking requests awaiting review.</td></tr>';
+      return;
+    }
+
+    const isObserver = isObserverView();
+    tbody.innerHTML = '';
+    APP_DATA.pendingQueue.forEach(item => {
+      const rowNum = Number(item.rowNum);
+      const tr = document.createElement('tr');
+      const actionBtnHtml = isObserver
+        ? `<button type="button" class="btn btn-secondary" onclick="openObserverQueueDetail(${rowNum})">View Details</button>`
+        : `<button type="button" class="btn btn-primary" onclick="openReviewBookingModal(${rowNum})">Review the booking form</button>`;
+      tr.innerHTML = `
+        <td style="white-space:nowrap;"><b>${escapeHtml(formatFrontendDate(item.date))}</b><br>${escapeHtml(item.period)}</td>
+        <td>${renderBookingIdBadge(item.bookingId, item.docUrl)}</td>
+        <td><b>${escapeHtml(item.projectName)}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(item.grade || '-')} &bull; ${escapeHtml(item.teacher || '-')}</span></td>
+        <td style="font-size:12px; color:#334155;">${escapeHtml(item.members || '-')}</td>
+        <td>${actionBtnHtml}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function computeSlotOccupancyCounts(dateStr, period, excludeRowNum) {
+    const baseP = String(period || '').startsWith('P8') ? 'P8' : String(period || '').trim();
+    const roomCounts = {};
+    const supCounts = {};
+    (APP_DATA.activeBookings || []).forEach(b => {
+      if (Number(b.rowNum) === Number(excludeRowNum)) return;
+      const bP = String(b.period || '').startsWith('P8') ? 'P8' : String(b.period || '').trim();
+      if (b.date !== dateStr || bP !== baseP) return;
+      if (b.labRoom) {
+        roomCounts[b.labRoom] = (roomCounts[b.labRoom] || 0) + 1;
+      }
+      if (b.supervisor) {
+        const supDisp = getSupervisorDisplayName(b.supervisor) || b.supervisor;
+        const supEntry = (APP_DATA.supervisors || []).find(s =>
+          (s.displayName && s.displayName.toLowerCase() === supDisp.toLowerCase()) ||
+          (s.name && s.name.toLowerCase() === supDisp.toLowerCase())
+        );
+        supCounts[supDisp.toLowerCase()] = (supCounts[supDisp.toLowerCase()] || 0) + 1;
+        if (supEntry && supEntry.name) {
+          supCounts[supEntry.name.toLowerCase()] = (supCounts[supEntry.name.toLowerCase()] || 0) + 1;
+        }
+      }
+    });
+    return { roomCounts, supCounts };
+  }
+
+  function getApprovalColorClass(val) {
+    if (val === 'Approved') return 'appr-approved';
+    if (val === 'Declined') return 'appr-declined';
+    if (val === 'Bring own') return 'appr-bring-own';
+    return 'appr-pending';
+  }
+
+  function syncApprovalSelectColor(sel) {
+    if (!sel || !sel.classList) return;
+    sel.classList.remove('appr-pending', 'appr-bring-own', 'appr-approved', 'appr-declined', 'input-invalid');
+    sel.classList.add(getApprovalColorClass(sel.value));
+  }
+
+  function buildItemApprovalSelectHtml(curVal) {
+    const opts = ['Pending', 'Approved', 'Declined', 'Bring own'];
+    const cls = getApprovalColorClass(curVal);
+    return `<select class="rev-item-approval ${cls}" onchange="syncApprovalSelectColor(this)">` + opts.map(o =>
+      `<option value="${escapeHtml(o)}" ${o === curVal ? 'selected' : ''}>${escapeHtml(o)}</option>`
+    ).join('') + `</select>`;
+  }
+
+  function toggleReviewClarifyInput(key) {
+    const chk = document.getElementById(`revClarCheck_${key}`);
+    const qInp = document.getElementById(`revClarQ_${key}`);
+    if (!chk || !qInp) return;
+    if (qInp.classList) qInp.classList.toggle('hidden', !chk.checked);
+    if (chk.checked && typeof qInp.focus === 'function') qInp.focus();
+  }
+
+  function enterReviewClarifyMode() {
+    document.querySelectorAll('#reviewBookingModal .rev-clarify-col, #reviewBookingModal .rev-clarify-panel').forEach(el => {
+      if (el.classList) el.classList.remove('hidden');
+    });
+    const defF = document.getElementById('revFooterDefault');
+    const clarF = document.getElementById('revFooterClarify');
+    if (defF && defF.classList) defF.classList.add('hidden');
+    if (clarF && clarF.classList) clarF.classList.remove('hidden');
+  }
+
+  function buildClarifyHistoryRowsHtml(logs) {
+    if (!Array.isArray(logs) || logs.length === 0) return '';
+    const rows = [];
+    logs.forEach((r, idx) => {
+      const roundNo = r.round || (idx + 1);
+      const askedTag = `Round ${roundNo}${r.askedAt ? ' — ' + r.askedAt : ''}`;
+      const ansTag = r.answeredAt ? `Answered${r.answeredAt ? ' — ' + r.answeredAt : ''}` : '';
+      const items = Array.isArray(r.items) ? r.items : [];
+      const answers = Array.isArray(r.answers) ? r.answers : [];
+
+      const renderRow = (label, question, answerText) => {
+        const leftHtml = `<div style="font-size:11px; color:#9a3412; font-weight:700;">${escapeHtml(askedTag)}</div>` +
+          `<div style="font-weight:700; color:#0f3d68; margin-top:2px;">${escapeHtml(label)}</div>` +
+          `<div style="margin-top:2px; white-space:pre-wrap;">${escapeHtml(question || '-')}</div>`;
+        const rightHtml = r.answeredAt
+          ? `<div style="font-size:11px; color:#166534; font-weight:700;">${escapeHtml(ansTag)}</div>` +
+            `<div style="margin-top:2px; white-space:pre-wrap;">${escapeHtml(answerText || '-')}</div>`
+          : '<span style="color:#b45309; font-style:italic;">Awaiting student response...</span>';
+        rows.push(`<tr><td>${leftHtml}</td><td>${rightHtml}</td></tr>`);
+      };
+
+      items.forEach(it => {
+        const matchedAns = answers.find(a => (it.key && a.key === it.key) || a.label === it.label);
+        renderRow(it.label || 'Item', it.question || '-', matchedAns ? matchedAns.answer : '-');
+      });
+
+      if (r.generalQuestion || r.generalAnswer || items.length === 0) {
+        renderRow(
+          r.generalQuestion ? 'General Question' : 'Additional Note',
+          r.generalQuestion || '(Optional student clarification note)',
+          r.generalAnswer || '-'
+        );
+      }
+    });
+    return rows.join('');
+  }
+
+  function exitReviewClarifyMode() {
+    document.querySelectorAll('#reviewBookingModal .rev-clarify-col, #reviewBookingModal .rev-clarify-panel').forEach(el => {
+      if (el.classList) el.classList.add('hidden');
+    });
+    const clarF = document.getElementById('revFooterClarify');
+    const defF = document.getElementById('revFooterDefault');
+    if (clarF && clarF.classList) clarF.classList.add('hidden');
+    if (defF && defF.classList) defF.classList.remove('hidden');
+  }
+
+  function onReviewSupRadioChange(val) {
+    const wrap = document.getElementById('revSupTeacherWrap');
+    if (!wrap) return;
+    const isTeacher = val === '__TEACHER__';
+    if (wrap.classList) wrap.classList.toggle('hidden', !isTeacher);
+    if (isTeacher) {
+      const sel = document.getElementById('revSupTeacher');
+      if (sel) {
+        if (typeof sel.focus === 'function') sel.focus();
+        if (typeof sel.showPicker === 'function') {
+          try { sel.showPicker(); } catch (err) { /* ignore gesture block */ }
+        }
+      }
+    }
+  }
+
+  function openReviewBookingModal(rowNum) {
+    if (isObserverView()) {
+      openObserverQueueDetail(rowNum);
+      return;
+    }
+    const item = (APP_DATA.pendingQueue || []).find(r => Number(r.rowNum) === Number(rowNum)) ||
+      (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum));
+    if (!item) {
+      showAlertModal('Booking Not Found', 'Booking request not found in local view. Refreshing data...', 'warn');
+      loadInitialData();
+      return;
+    }
+
+    REVIEW_CURRENT_ITEM = item;
+    document.getElementById('revRowNum').value = String(rowNum);
+    document.getElementById('revModalTitle').innerText = `📋 Review Booking Form (${item.bookingId})`;
+    document.getElementById('revModalSub').innerText = `${item.projectName} — ${formatFrontendDate(item.date)} (${item.period})`;
+
+    const docBtn = document.getElementById('revBookingDocLink');
+    const safeUrl = safeDocUrl(item.docUrl);
+    if (docBtn) {
+      if (item.docUrl && safeUrl !== '#') {
+        docBtn.href = safeUrl;
+        if (docBtn.classList) docBtn.classList.remove('hidden');
+      } else if (docBtn.classList) {
+        docBtn.classList.add('hidden');
+      }
+    }
+
+    document.getElementById('revMetaGrid').innerHTML = `
+      <div><strong>Project:</strong> ${escapeHtml(item.projectName)}</div>
+      <div><strong>Grade:</strong> ${escapeHtml(item.grade || '-')}</div>
+      <div><strong>Teacher:</strong> ${escapeHtml(item.teacher || '-')}</div>
+      <div><strong>Members:</strong> ${escapeHtml(item.members || '-')}</div>
+      <div><strong>Date &amp; Period:</strong> ${escapeHtml(formatFrontendDate(item.date))} (${escapeHtml(item.period)})</div>
+      <div><strong>Tab ID:</strong> ${renderBookingIdBadge(item.bookingId, item.docUrl)}</div>
+    `;
+
+    const occ = computeSlotOccupancyCounts(item.date, item.period, rowNum);
+
+    document.getElementById('revRoomRadios').innerHTML = (APP_DATA.rooms || []).map(r => {
+      const cnt = occ.roomCounts[r] || 0;
+      const checked = item.labRoom === r ? 'checked' : '';
+      return `
+        <label class="radio-pill">
+          <input type="radio" name="revRoom" value="${escapeHtml(r)}" ${checked}>
+          <span>${escapeHtml(r)} (${cnt})</span>
+        </label>
+      `;
+    }).join('');
+
+    const taltList = APP_DATA.taltRadioOrder || ['Fern', 'Kris', 'Mek', 'Win', 'Mai'];
+    const teacherSupervisors = (APP_DATA.supervisors || []).filter(s => {
+      const r = String(s.role || '').toUpperCase().trim();
+      return r === 'TEACHER' || r === 'HOD';
+    }).sort((a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
+    );
+
+    const existingSup = String(item.supervisor || '').trim();
+    const existingSupEntry = (APP_DATA.supervisors || []).find(s =>
+      (s.displayName && s.displayName.toLowerCase() === existingSup.toLowerCase()) ||
+      (s.name && s.name.toLowerCase() === existingSup.toLowerCase())
+    );
+    const existingShortLower = existingSupEntry ? existingSupEntry.name.toLowerCase() : existingSup.toLowerCase();
+    const isExistingTalt = taltList.some(t => t.toLowerCase() === existingShortLower);
+    const isExistingTeacher = Boolean(existingSup) && !isExistingTalt;
+
+    document.getElementById('revSupRadios').innerHTML = taltList.map(tName => {
+      const supVal = getSupervisorDisplayName(tName) || tName;
+      const cnt = occ.supCounts[supVal.toLowerCase()] || occ.supCounts[tName.toLowerCase()] || 0;
+      const checked = existingShortLower === tName.toLowerCase() ? 'checked' : '';
+      return `
+        <label class="radio-pill">
+          <input type="radio" name="revSupRadio" value="${escapeHtml(supVal)}" onchange="onReviewSupRadioChange(this.value)" ${checked}>
+          <span>${escapeHtml(tName)} (${cnt})</span>
+        </label>
+      `;
+    }).join('') + `
+      <label class="radio-pill">
+        <input type="radio" name="revSupRadio" value="__TEACHER__" onchange="onReviewSupRadioChange(this.value)" ${isExistingTeacher ? 'checked' : ''}>
+        <span>Teacher</span>
+      </label>
+    `;
+
+    const teacherSel = document.getElementById('revSupTeacher');
+    teacherSel.innerHTML = ['<option value="">-- Select Teacher --</option>']
+      .concat(teacherSupervisors.map(s => {
+        const supDisplay = s.displayName || s.name;
+        const cnt = occ.supCounts[supDisplay.toLowerCase()] || occ.supCounts[String(s.name || '').toLowerCase()] || 0;
+        const isSelected = existingSup && (existingSup.toLowerCase() === supDisplay.toLowerCase() || existingSup.toLowerCase() === String(s.name || '').toLowerCase());
+        return `<option value="${escapeHtml(supDisplay)}" ${isSelected ? 'selected' : ''}>${escapeHtml(supDisplay)} (${cnt})</option>`;
+      }))
+      .join('');
+    document.getElementById('revSupTeacherWrap').classList.toggle('hidden', !isExistingTeacher);
+
+    const eqBody = document.getElementById('revEquipBody');
+    const eqList = Array.isArray(item.equipment) ? item.equipment : [];
+    if (eqList.length === 0) {
+      eqBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b;">No equipment requested</td></tr>';
+    } else {
+      eqBody.innerHTML = eqList.map((eq, idx) => {
+        const defApp = eq.approval || (eq.fromLab === 'Yes' ? 'Pending' : 'Bring own');
+        const cKey = `eq_${idx}`;
+        const label = `Equipment: ${eq.name} (x${eq.qty})`;
+        return `
+          <tr data-idx="${idx}">
+            <td>${eq.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)'}</td>
+            <td><b>${escapeHtml(eq.name)}</b></td>
+            <td>${escapeHtml(eq.qty)}</td>
+            <td>${buildItemApprovalSelectHtml(defApp)}</td>
+            <td><input type="text" class="rev-item-remark" value="${escapeHtml(eq.remark || '')}" placeholder="Item comment..."></td>
+            <td class="rev-clarify-col hidden">
+              <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_${cKey}" class="rev-clar-check" data-key="${cKey}" data-label="${escapeHtml(label)}" onchange="toggleReviewClarifyInput('${cKey}')"> Clarify</label>
+              <input type="text" id="revClarQ_${cKey}" class="rev-clar-q hidden" placeholder="Question...">
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    const chBody = document.getElementById('revChemBody');
+    const chList = Array.isArray(item.chemicals) ? item.chemicals : [];
+    if (chList.length === 0) {
+      chBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No chemicals requested</td></tr>';
+    } else {
+      chBody.innerHTML = chList.map((ch, idx) => {
+        const defApp = ch.approval || (ch.fromLab === 'Yes' ? 'Pending' : 'Bring own');
+        const stDisp = (ch.state === 'Liquid' && ch.concentration) ? `${ch.state} (${ch.concentration})` : (ch.state || '-');
+        const qtyDisp = `${ch.qty} ${ch.unit || ''}`.trim();
+        const cKey = `ch_${idx}`;
+        const label = `Chemical: ${ch.name} (${qtyDisp})`;
+        return `
+          <tr data-idx="${idx}">
+            <td>${ch.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)'}</td>
+            <td><b>${escapeHtml(ch.name)}</b></td>
+            <td>${escapeHtml(stDisp)}</td>
+            <td>${escapeHtml(qtyDisp)}</td>
+            <td>${buildItemApprovalSelectHtml(defApp)}</td>
+            <td><input type="text" class="rev-item-remark" value="${escapeHtml(ch.remark || '')}" placeholder="Chem comment..."></td>
+            <td class="rev-clarify-col hidden">
+              <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_${cKey}" class="rev-clar-check" data-key="${cKey}" data-label="${escapeHtml(label)}" onchange="toggleReviewClarifyInput('${cKey}')"> Clarify</label>
+              <input type="text" id="revClarQ_${cKey}" class="rev-clar-q hidden" placeholder="Question...">
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('revProcedureText').innerText = item.procedure || '(Not recorded / Check Google Doc)';
+    document.getElementById('revWasteText').innerText = item.wasteDisposal || '(Not recorded / Check Google Doc)';
+    document.getElementById('revNotesText').innerText = item.notes || '-';
+
+    ['proc', 'waste', 'notes'].forEach(k => {
+      const chk = document.getElementById(`revClarCheck_${k}`);
+      const q = document.getElementById(`revClarQ_${k}`);
+      if (chk) chk.checked = false;
+      if (q) {
+        q.value = '';
+        if (q.classList) q.classList.add('hidden');
+      }
+    });
+
+    const histBox = document.getElementById('revClarifyHistoryBox');
+    const histBody = document.getElementById('revClarifyHistoryBody');
+    const logs = Array.isArray(item.clarificationLog) ? item.clarificationLog : [];
+    const histHtml = buildClarifyHistoryRowsHtml(logs);
+    if (histHtml) {
+      if (histBox && histBox.classList) histBox.classList.remove('hidden');
+      if (histBody) histBody.innerHTML = histHtml;
+    } else {
+      if (histBox && histBox.classList) histBox.classList.add('hidden');
+      if (histBody) histBody.innerHTML = '';
+    }
+
+    const fbEl = document.getElementById('revGeneralFeedback');
+    fbEl.value = item.feedback || '';
+    if (fbEl.classList) fbEl.classList.remove('input-invalid');
+
+    exitReviewClarifyMode();
+    const modal = document.getElementById('reviewBookingModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeReviewBookingModal() {
+    exitReviewClarifyMode();
+    const modal = document.getElementById('reviewBookingModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+    REVIEW_CURRENT_ITEM = null;
+  }
+
+  function setReviewModalBusy(busy) {
+    APPROVAL_IN_FLIGHT = busy;
+    document.querySelectorAll('#revActionBtns button, #revSendClarifyBtn').forEach(b => {
+      b.disabled = busy;
+    });
+  }
+
+  function submitReviewDecision(status, forceOverride) {
+    if (isObserverView() || !effectiveIsTalt() || APPROVAL_IN_FLIGHT || !REVIEW_CURRENT_ITEM) return;
+    const rowNum = Number(REVIEW_CURRENT_ITEM.rowNum);
+
+    const roomRadio = document.querySelector('#revRoomRadios input[name="revRoom"]:checked');
+    const labRoom = roomRadio ? roomRadio.value : '';
+
+    const supRadio = document.querySelector('#revSupRadios input[name="revSupRadio"]:checked');
+    let supervisor = supRadio ? supRadio.value : '';
+    if (supervisor === '__TEACHER__') {
+      const teacherSel = document.getElementById('revSupTeacher');
+      supervisor = teacherSel ? teacherSel.value : '';
+    }
+
+    const fbInput = document.getElementById('revGeneralFeedback');
+    const feedback = fbInput ? fbInput.value.trim() : '';
+
+    if (status === 'APPROVED' && (!labRoom || !supervisor)) {
+      showAlertModal('Room & Supervisor Required', 'Please select both a Lab Room and a Supervisor before approving.', 'warn');
+      return;
+    }
+    if (status === 'APPROVED') {
+      const pendingSelects = Array.from(document.querySelectorAll('#revEquipBody .rev-item-approval, #revChemBody .rev-item-approval'))
+        .filter(sel => sel.value === 'Pending');
+      if (pendingSelects.length > 0) {
+        pendingSelects.forEach(sel => { if (sel.classList) sel.classList.add('input-invalid'); });
+        if (typeof pendingSelects[0].focus === 'function') pendingSelects[0].focus();
+        showAlertModal('Pending Item Decisions', 'Please set all Pending equipment/chemical items to Approved or Declined before approving.', 'warn');
+        return;
+      }
+    }
+    if (status === 'REJECTED' && !feedback) {
+      if (fbInput) {
+        if (fbInput.classList) fbInput.classList.add('input-invalid');
+        if (typeof fbInput.focus === 'function') fbInput.focus();
+      }
+      showAlertModal('Rejection Feedback Required', 'Please provide feedback explaining why this booking is rejected.', 'warn');
+      return;
+    }
+
+    const updatedEquip = (REVIEW_CURRENT_ITEM.equipment || []).map((eq, idx) => {
+      const tr = document.querySelector(`#revEquipBody tr[data-idx="${idx}"]`);
+      const appSel = tr ? tr.querySelector('.rev-item-approval') : null;
+      const remInp = tr ? tr.querySelector('.rev-item-remark') : null;
+      return Object.assign({}, eq, {
+        approval: appSel ? appSel.value : (eq.approval || (eq.fromLab === 'Yes' ? 'Pending' : 'Bring own')),
+        remark: remInp ? remInp.value.trim() : (eq.remark || '')
+      });
+    });
+
+    const updatedChem = (REVIEW_CURRENT_ITEM.chemicals || []).map((ch, idx) => {
+      const tr = document.querySelector(`#revChemBody tr[data-idx="${idx}"]`);
+      const appSel = tr ? tr.querySelector('.rev-item-approval') : null;
+      const remInp = tr ? tr.querySelector('.rev-item-remark') : null;
+      return Object.assign({}, ch, {
+        approval: appSel ? appSel.value : (ch.approval || (ch.fromLab === 'Yes' ? 'Pending' : 'Bring own')),
+        remark: remInp ? remInp.value.trim() : (ch.remark || '')
+      });
+    });
+
+    const clarificationItems = [];
+    if (status === 'NEEDS CLARIFICATION') {
+      let emptyCheckedQ = false;
+      document.querySelectorAll('#revEquipBody .rev-clar-check:checked, #revChemBody .rev-clar-check:checked').forEach(chk => {
+        const k = chk.getAttribute('data-key');
+        const qInp = document.getElementById(`revClarQ_${k}`);
+        const qTxt = qInp ? qInp.value.trim() : '';
+        if (!qTxt) {
+          emptyCheckedQ = true;
+          if (qInp && qInp.classList) qInp.classList.add('input-invalid');
+        } else {
+          clarificationItems.push({ key: k, label: chk.getAttribute('data-label') || k, question: qTxt });
+        }
+      });
+      const secMeta = [
+        { k: 'proc', label: 'Full Procedure' },
+        { k: 'waste', label: 'Waste Disposal Plan' },
+        { k: 'notes', label: 'Student Notes' }
+      ];
+      secMeta.forEach(s => {
+        const chk = document.getElementById(`revClarCheck_${s.k}`);
+        if (chk && chk.checked) {
+          const qInp = document.getElementById(`revClarQ_${s.k}`);
+          const qTxt = qInp ? qInp.value.trim() : '';
+          if (!qTxt) {
+            emptyCheckedQ = true;
+            if (qInp && qInp.classList) qInp.classList.add('input-invalid');
+          } else {
+            clarificationItems.push({ key: s.k, label: s.label, question: qTxt });
+          }
+        }
+      });
+
+      if (emptyCheckedQ) {
+        showAlertModal('Clarification Questions Incomplete', 'Please enter your question for every checked clarification item.', 'warn');
+        return;
+      }
+      if (clarificationItems.length === 0 && !feedback) {
+        if (fbInput) {
+          if (fbInput.classList) fbInput.classList.add('input-invalid');
+          if (typeof fbInput.focus === 'function') fbInput.focus();
+        }
+        showAlertModal('Clarification Question Needed', 'Check at least one item/section to clarify OR enter a general question.', 'warn');
+        return;
+      }
+    }
+
+    setReviewModalBusy(true);
+    showGlobalSpinner('Processing Review...', 'Updating Queue, Schedule, Google Doc Tab & Sending Email...');
+
+    callServer('apiProcessTaltDecision', {
+      rowNum: rowNum,
+      status: status,
+      labRoom: labRoom,
+      supervisor: supervisor,
+      feedback: feedback,
+      equipment: updatedEquip,
+      chemicals: updatedChem,
+      clarificationItems: clarificationItems,
+      forceOverride: Boolean(forceOverride)
+    }).then(async res => {
+      hideGlobalSpinner();
+      setReviewModalBusy(false);
+      if (res && res.needsConfirm) {
+        const overrideOk = await showConfirmModal(
+          'Room Capacity Soft Cap Warning',
+          res.message,
+          { isConfirm: true, okText: 'Override & Approve', tone: 'warn' }
+        );
+        if (overrideOk) submitReviewDecision(status, true);
+        return;
+      }
+      if (res && res.ok) {
+        closeReviewBookingModal();
+        showToast(`Booking updated to ${status}.`, 'success', 9000);
+        loadInitialData();
+      } else {
+        showAlertModal('Decision Update Failed', (res ? res.message : 'Unknown error'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      setReviewModalBusy(false);
+      showAlertModal('Server Error', err && err.message ? err.message : 'Decision update failed', 'error');
+    });
+  }
+
+  // --- 5. Curriculum Room Blocker ---
+  function addBlockSlot() {
+    const date = document.getElementById('blockDate').value;
+    const meta = APP_DATA.dateMetaMap ? APP_DATA.dateMetaMap[date] : null;
+    let period = document.getElementById('blockPeriod').value;
+    if (period === 'P8' && meta && meta.bellSchedule && meta.bellSchedule.toLowerCase() === 'wed') {
+      period = 'P8 (30min)';
+    }
+    if (!BLOCK_SLOTS.some(s => s.date === date && s.period === period)) {
+      BLOCK_SLOTS.push({ date, period });
+      renderBlockSlots();
+    }
+  }
+
+  function renderBlockSlots() {
+    const box = document.getElementById('selectedSlotsBox');
+    if (!box) return;
+    box.innerHTML = BLOCK_SLOTS.map((s, idx) =>
+      `<span class="slot-chip">${escapeHtml(formatFrontendDate(s.date))} (${escapeHtml(s.period)}) <b style="cursor:pointer;" onclick="BLOCK_SLOTS.splice(${idx},1);renderBlockSlots();renderBlockWeekGrid();">×</b></span>`
+    ).join('');
+  }
+
+  function addBlockEquipRow() {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" list="equipDatalist" class="beq-name" placeholder="Select lab equipment"></td>
+      <td><input type="number" class="beq-qty" min="1" step="1"></td>
+      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove()">X</button></td>
+    `;
+    const body = document.getElementById('blockEquipBody');
+    if (body) body.appendChild(tr);
+  }
+
+  function submitRoomBlock(btn) {
+    if (!effectiveIsTalt() || isObserverView()) {
+      showAlertModal('Staff Access Required', 'Only active TALT / Admin staff can block curriculum lab slots.', 'error');
+      return;
+    }
+    const title = document.getElementById('blockTitle').value.trim();
+    const roomRadio = document.querySelector('#blockRoomRadios input[name="blockRoomRadio"]:checked');
+    const labRoom = roomRadio ? roomRadio.value : '';
+    if (!title || !labRoom || BLOCK_SLOTS.length === 0) {
+      showAlertModal('Missing Block Details', 'Enter a Lab Class title, select a Lab Room, and pick at least one Date/Period slot from the grid.', 'warn');
+      return;
+    }
+    const equipment = Array.from(document.querySelectorAll('#blockEquipBody tr')).map(tr => ({
+      fromLab: 'Yes',
+      name: tr.querySelector('.beq-name').value.trim(),
+      qty: tr.querySelector('.beq-qty').value
+    })).filter(e => e.name && e.qty);
+
+    const submitEl = btn || document.getElementById('submitBlockBtn');
+    showGlobalSpinner('Blocking Lab Class Slots...', 'Updating Schedule & Live Inventory');
+
+    withButtonLock(submitEl, '⏳ Blocking Slots...', () =>
+      callServer('apiBlockLabClassSlots', {
+        classTitle: title,
+        labRoom: labRoom,
+        slots: BLOCK_SLOTS,
+        equipment: equipment,
+        remark: document.getElementById('blockRemark').value
+      })
+    ).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        const cnt = (res.data && res.data.count) || res.count;
+        showToast(`Blocked ${cnt} curriculum slot(s) on the Schedule.`, 'success', 9000);
+        BLOCK_SLOTS = [];
+        renderBlockSlots();
+        renderBlockWeekGrid();
+        loadInitialData();
+      } else {
+        showAlertModal('Block Error', (res ? res.message : 'Unknown error'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', (err && err.message) || err || 'Unknown error', 'error');
+    });
+  }
+
+  function shiftBlockWeek(delta) {
+    BLOCK_WEEK_OFFSET += delta;
+    renderBlockWeekGrid();
+  }
+
+  function toggleBlockGridSlot(el, dateStr, period) {
+    const idx = BLOCK_SLOTS.findIndex(s => s.date === dateStr && s.period === period);
+    if (idx >= 0) {
+      BLOCK_SLOTS.splice(idx, 1);
+      if (el && el.classList) el.classList.remove('selected');
+    } else {
+      BLOCK_SLOTS.push({ date: dateStr, period: period });
+      if (el && el.classList) el.classList.add('selected');
+    }
+    renderBlockSlots();
+  }
+
+  function renderBlockWeekGrid() {
+    const grid = document.getElementById('blockWeekGrid');
+    if (!grid || !APP_DATA || !APP_DATA.sortedDates) return;
+    const dates = APP_DATA.sortedDates;
+    if (dates.length === 0) {
+      grid.innerHTML = '<div style="color:#64748b; font-size:12px;">No school dates available.</div>';
+      return;
+    }
+    const baseMonday = getMondayOfDate(dates[0]);
+    const targetMonday = new Date(baseMonday.getTime() + BLOCK_WEEK_OFFSET * 7 * 86400000);
+    const validSet = new Set(dates);
+    const periods = ['P4', 'P5', 'P6', 'P8'];
+    const cols = [];
+    for (let i = 0; i < 5; i++) {
+      const dObj = new Date(targetMonday.getTime() + i * 86400000);
+      const dStr = formatDateYMD(dObj);
+      const isValid = validSet.has(dStr);
+      const cells = periods.map(p => {
+        if (!isValid) {
+          return `<div class="block-grid-cell" style="opacity:0.4; cursor:not-allowed; background:#f1f5f9;">${escapeHtml(p)}</div>`;
+        }
+        const isSel = BLOCK_SLOTS.some(s => s.date === dStr && s.period === p);
+        return `<div class="block-grid-cell ${isSel ? 'selected' : ''}" onclick="toggleBlockGridSlot(this,'${escapeHtml(dStr)}','${escapeHtml(p)}')">${escapeHtml(p)}</div>`;
+      }).join('');
+      cols.push(`<div class="week-day-col"><div class="week-day-head"><strong>${escapeHtml(formatFrontendDate(dStr))}</strong></div><div style="display:flex; flex-direction:column; gap:5px; padding:6px;">${cells}</div></div>`);
+    }
+    grid.innerHTML = cols.join('');
+  }
+
+  // --- 6. Stats & Audit Logs (Including Room Utilization & Top 5 Gear) ---
+  function renderStatsAndLogs() {
+    const allRecs = APP_DATA.allQueueRecords || [];
+    const records = allRecs.filter(r => r.status !== 'UNAVAILABLE (Lab Class)');
+    const totalBookings = records.length;
+    const approvedCount = records.filter(r => r.status === 'APPROVED').length;
+    const pendingCount = records.filter(r => r.status === 'PENDING' || r.status === 'NEEDS CLARIFICATION').length;
+    const rejectedCount = records.filter(r => r.status === 'REJECTED').length;
+
+    const dayCounts = {};
+    const weekCounts = {};
+    const projectCounts = {};
+    const periodCounts = { P4: 0, P5: 0, P6: 0, P8: 0 };
+    const roomStats = {};
+    (APP_DATA.rooms || ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2']).forEach(rm => {
+      roomStats[rm] = { approved: 0, blocked: 0, total: 0 };
+    });
+    const gearCounts = {};
+
+    records.forEach(r => {
+      if (r.date) {
+        dayCounts[r.date] = (dayCounts[r.date] || 0) + 1;
+        const wkMonday = formatDateYMD(getMondayOfDate(r.date));
+        weekCounts[wkMonday] = (weekCounts[wkMonday] || 0) + 1;
+      }
+      if (r.projectName) {
+        projectCounts[r.projectName] = (projectCounts[r.projectName] || 0) + 1;
+      }
+      const pBase = r.period.startsWith('P8') ? 'P8' : r.period;
+      if (Object.prototype.hasOwnProperty.call(periodCounts, pBase)) {
+        periodCounts[pBase]++;
+      }
+      if (r.status !== 'REJECTED') {
+        if (r.labRoom) {
+          if (!roomStats[r.labRoom]) roomStats[r.labRoom] = { approved: 0, blocked: 0, total: 0 };
+          roomStats[r.labRoom].approved++;
+          roomStats[r.labRoom].total++;
+        }
+        (r.equipment || []).forEach(eq => {
+          if (eq && eq.fromLab === 'Yes' && eq.name) {
+            gearCounts[eq.name] = (gearCounts[eq.name] || 0) + 1;
+          }
+        });
+        (r.chemicals || []).forEach(ch => {
+          if (ch && ch.fromLab === 'Yes' && ch.name) {
+            gearCounts[ch.name] = (gearCounts[ch.name] || 0) + 1;
+          }
+        });
+      }
+    });
+
+    allRecs.filter(r => r.status === 'UNAVAILABLE (Lab Class)' && r.labRoom).forEach(blk => {
+      if (!roomStats[blk.labRoom]) roomStats[blk.labRoom] = { approved: 0, blocked: 0, total: 0 };
+      roomStats[blk.labRoom].blocked++;
+      roomStats[blk.labRoom].total++;
+    });
+
+    const activeDays = Object.keys(dayCounts).length;
+    const activeWeeks = Object.keys(weekCounts).length;
+    const avgPerDay = activeDays > 0 ? (totalBookings / activeDays).toFixed(1) : '0.0';
+    const avgPerWeek = activeWeeks > 0 ? (totalBookings / activeWeeks).toFixed(1) : '0.0';
+
+    const kpiGrid = document.getElementById('statsKpiGrid');
+    if (kpiGrid) {
+      kpiGrid.innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">Total Student Bookings</div>
+          <div class="kpi-val">${totalBookings}</div>
+          <div class="kpi-sub">${approvedCount} Approved • ${pendingCount} Pending • ${rejectedCount} Rejected</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Avg Bookings / Active Day</div>
+          <div class="kpi-val">${avgPerDay}</div>
+          <div class="kpi-sub">Across ${activeDays} booked school day(s)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Avg Bookings / Active Week</div>
+          <div class="kpi-val">${avgPerWeek}</div>
+          <div class="kpi-sub">Across ${activeWeeks} active school week(s)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Active Projects Booking</div>
+          <div class="kpi-val">${Object.keys(projectCounts).length}</div>
+          <div class="kpi-sub">Out of ${(APP_DATA.projects || []).length} total projects</div>
+        </div>
+      `;
+    }
+
+    const weekBox = document.getElementById('weeklyChartBox');
+    if (weekBox) {
+      const weekEntries = Object.entries(weekCounts).sort((a, b) => a[0].localeCompare(b[0]));
+      const maxWeek = Math.max(1, ...weekEntries.map(e => e[1]));
+      weekBox.innerHTML = weekEntries.length === 0
+        ? '<div style="color:#64748b; font-size:13px;">No booking data yet.</div>'
+        : weekEntries.map(([wk, cnt]) => `
+          <div class="bar-row">
+            <div class="bar-label">Wk of ${escapeHtml(formatFrontendDate(wk))}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${(cnt / maxWeek) * 100}%"></div></div>
+            <div class="bar-val">${cnt}</div>
+          </div>
+        `).join('');
+    }
+
+    const dayBox = document.getElementById('dailyChartBox');
+    if (dayBox) {
+      const dayEntries = Object.entries(dayCounts).sort((a, b) => a[0].localeCompare(b[0]));
+      const maxDay = Math.max(1, ...dayEntries.map(e => e[1]));
+      const periodSummaryHtml = `
+        <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+          ${Object.entries(periodCounts).map(([p, c]) => `<span class="day-meta-tag">${escapeHtml(p)}: ${c}</span>`).join('')}
+        </div>
+      `;
+      dayBox.innerHTML = periodSummaryHtml + (dayEntries.length === 0
+        ? '<div style="color:#64748b; font-size:13px;">No daily booking data yet.</div>'
+        : dayEntries.map(([d, cnt]) => `
+          <div class="bar-row">
+            <div class="bar-label">${escapeHtml(formatFrontendDate(d))}</div>
+            <div class="bar-track"><div class="bar-fill bar-fill-teal" style="width:${(cnt / maxDay) * 100}%"></div></div>
+            <div class="bar-val">${cnt}</div>
+          </div>
+        `).join(''));
+    }
+
+    const roomBox = document.getElementById('roomUtilChartBox');
+    if (roomBox) {
+      const roomEntries = Object.entries(roomStats);
+      const maxRoom = Math.max(1, ...roomEntries.map(([, s]) => s.total));
+      roomBox.innerHTML = roomEntries.every(([, s]) => s.total === 0)
+        ? '<div style="color:#64748b; font-size:13px;">No room assignments or blocks recorded yet.</div>'
+        : roomEntries.map(([rm, st]) => `
+          <div class="bar-row">
+            <div class="bar-label" title="${escapeHtml(rm)} (${st.approved} student / ${st.blocked} class blocks)">${escapeHtml(rm)}</div>
+            <div class="bar-track"><div class="bar-fill bar-fill-teal" style="width:${(st.total / maxRoom) * 100}%"></div></div>
+            <div class="bar-val" style="width:92px;">${st.approved}B / ${st.blocked}Blk</div>
+          </div>
+        `).join('');
+    }
+
+    const gearBox = document.getElementById('topGearChartBox');
+    if (gearBox) {
+      const topGear = Object.entries(gearCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const maxGear = Math.max(1, ...topGear.map(e => e[1]));
+      gearBox.innerHTML = topGear.length === 0
+        ? '<div style="color:#64748b; font-size:13px;">No lab inventory requests recorded yet.</div>'
+        : topGear.map(([name, cnt]) => `
+          <div class="bar-row">
+            <div class="bar-label" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+            <div class="bar-track"><div class="bar-fill bar-fill-indigo" style="width:${(cnt / maxGear) * 100}%"></div></div>
+            <div class="bar-val">${cnt}&times;</div>
+          </div>
+        `).join('');
+    }
+
+    const projBox = document.getElementById('projectFreqChartBox');
+    if (projBox) {
+      const projEntries = Object.entries(projectCounts).sort((a, b) => b[1] - a[1]);
+      const maxProj = Math.max(1, ...projEntries.map(e => e[1]));
+      projBox.innerHTML = projEntries.length === 0
+        ? '<div style="color:#64748b; font-size:13px;">No project bookings recorded yet.</div>'
+        : projEntries.map(([projName, cnt]) => `
+          <div class="bar-row">
+            <div class="bar-label" style="width:260px;" title="${escapeHtml(projName)}">${escapeHtml(projName)}</div>
+            <div class="bar-track"><div class="bar-fill bar-fill-indigo" style="width:${(cnt / maxProj) * 100}%"></div></div>
+            <div class="bar-val">${cnt} session${cnt > 1 ? 's' : ''}</div>
+          </div>
+        `).join('');
+    }
+
+    renderAllBookingsLogTable();
+    renderAuditLogsTable();
+  }
+
+  // --- 6b. Booking Logs Filter, Status Count Pills & Inline Editor ---
+  function getStatusTagClass(status) {
+    const st = String(status || '').toUpperCase();
+    if (st.includes('APPROVED')) return 'st-APPROVED';
+    if (st.includes('REJECTED') || st.includes('UNAVAILABLE')) return 'st-REJECTED';
+    if (st.includes('CLARIF')) return 'st-CLARIFY';
+    return 'st-PENDING';
+  }
+
+  function formatLogItemsCell(items, fallbackText, isChem) {
+    if (Array.isArray(items) && items.length > 0) {
+      return items.map(it => {
+        const prefix = it.fromLab === 'Yes' ? '[Lab]' : '[Own]';
+        const conc = (isChem && it.state === 'Liquid' && it.concentration) ? ` (${it.concentration})` : '';
+        const unit = isChem ? ` ${it.unit || (it.state === 'Liquid' ? 'mL' : 'g')}` : '';
+        return `<div><span style="font-weight:700; color:#0f3d68;">${escapeHtml(prefix)}</span> ${escapeHtml(it.name)}${escapeHtml(conc)} &times; ${escapeHtml(it.qty)}${escapeHtml(unit)}</div>`;
+      }).join('');
+    }
+    const clean = String(fallbackText || '').trim();
+    return clean ? `<span style="color:#475569;">${escapeHtml(clean)}</span>` : '<span style="color:#94a3b8;">None</span>';
+  }
+
+  function setLogStatusFilter(statusVal) {
+    const stSel = document.getElementById('logFilterStatus');
+    if (stSel) stSel.value = statusVal;
+    renderAllBookingsLogTable();
+  }
+
+  function renderAllBookingsLogTable() {
+    const allRecs = APP_DATA.allQueueRecords || [];
+    const statusEl = document.getElementById('logFilterStatus');
+    const statusF = (statusEl ? statusEl.value : '').trim();
+
+    const pillsBox = document.getElementById('logStatusCountPills');
+    if (pillsBox) {
+      const counts = {
+        '': allRecs.length,
+        'PENDING': 0,
+        'NEEDS CLARIFICATION': 0,
+        'APPROVED': 0,
+        'REJECTED': 0,
+        'UNAVAILABLE (Lab Class)': 0
+      };
+      allRecs.forEach(r => { if (counts[r.status] !== undefined) counts[r.status]++; });
+      const specs = [
+        { val: '', label: 'All' },
+        { val: 'PENDING', label: 'Pending' },
+        { val: 'NEEDS CLARIFICATION', label: 'Needs Clarify' },
+        { val: 'APPROVED', label: 'Approved' },
+        { val: 'REJECTED', label: 'Rejected' },
+        { val: 'UNAVAILABLE (Lab Class)', label: 'Lab Class' }
+      ];
+      pillsBox.innerHTML = specs.map(sp => `
+        <button type="button" class="filter-pill ${statusF === sp.val ? 'active' : ''}" onclick="setLogStatusFilter('${escapeHtml(sp.val)}')">
+          <span>${escapeHtml(sp.label)}</span>
+          <span class="filter-pill-count">${counts[sp.val] || 0}</span>
+        </button>
+      `).join('');
+    }
+
+    const tbody = document.getElementById('allBookingsLogBody');
+    if (!tbody) return;
+
+    const projF = (document.getElementById('logFilterProject') ? document.getElementById('logFilterProject').value : '').trim();
+    const gradeF = (document.getElementById('logFilterGrade') ? document.getElementById('logFilterGrade').value : '').trim();
+    const periodF = (document.getElementById('logFilterPeriod') ? document.getElementById('logFilterPeriod').value : '').trim();
+    const sortDir = document.getElementById('logSortDate') ? document.getElementById('logSortDate').value : 'desc';
+    const q = (document.getElementById('logBookingSearchInput') ? document.getElementById('logBookingSearchInput').value : '').toLowerCase().trim();
+
+    let rows = allRecs.slice().filter(r => {
+      if (projF) {
+        const rProjId = String(r.projectId || '').trim();
+        const rProjName = String(r.projectName || '').trim();
+        const matchesId = rProjId && rProjId.toLowerCase() === projF.toLowerCase();
+        const matchesPrefix = rProjName.toLowerCase().startsWith(projF.toLowerCase() + ':') || rProjName.toLowerCase() === projF.toLowerCase();
+        if (!matchesId && !matchesPrefix) return false;
+      }
+      if (gradeF && String(r.grade || '').toUpperCase() !== gradeF.toUpperCase()) return false;
+      if (periodF) {
+        const pBase = String(r.period || '').startsWith('P8') ? 'P8' : String(r.period || '').trim();
+        if (pBase !== periodF && String(r.period || '').trim() !== periodF) return false;
+      }
+      if (statusF && String(r.status || '').trim() !== statusF) return false;
+      if (q) {
+        const hay = `${r.bookingId || ''} ${r.projectId || ''} ${r.projectName || ''} ${r.labRoom || ''} ${r.supervisor || ''} ${r.feedback || ''} ${r.equipmentSummary || ''} ${r.chemicalsSummary || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    rows.sort((a, b) => {
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return sortDir === 'asc' ? da.localeCompare(db) : db.localeCompare(da);
+      return Number(b.rowNum || 0) - Number(a.rowNum || 0);
+    });
+
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b; padding:20px;">No matching bookings found for the selected filters.</td></tr>';
+      return;
+    }
+
+    const isObserver = isObserverView();
+    tbody.innerHTML = rows.map(r => {
+      const supDisplay = getSupervisorDisplayName(r.supervisor);
+      const eqHtml = formatLogItemsCell(r.equipment, r.equipmentSummary, false);
+      const chHtml = formatLogItemsCell(r.chemicals, r.chemicalsSummary, true);
+      const stCls = getStatusTagClass(r.status);
+      const actionBtn = isObserver
+        ? `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openObserverQueueDetail(${Number(r.rowNum)})">View Details</button>`
+        : `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openReviewBookingModal(${Number(r.rowNum)})">Edit</button>`;
+      return `
+        <tr>
+          <td style="white-space:nowrap;">
+            <b>${escapeHtml(formatFrontendDate(r.date))}</b> (${escapeHtml(r.period)})<br>
+            ${renderBookingIdBadge(r.bookingId, r.docUrl)}
+          </td>
+          <td>
+            <b>${escapeHtml(r.projectName)}</b><br>
+            <span style="font-size:11.5px; color:#475569;">${escapeHtml(r.projectId || '-')} &bull; ${escapeHtml(r.grade || '-')}</span>
+          </td>
+          <td>
+            <b>${escapeHtml(r.labRoom || 'Unassigned')}</b><br>
+            <span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisplay || 'Unassigned')}</span>
+          </td>
+          <td style="font-size:12px;">
+            <div><strong>Eq:</strong> ${eqHtml}</div>
+            <div style="margin-top:4px;"><strong>Chem:</strong> ${chHtml}</div>
+          </td>
+          <td><span class="status-tag ${stCls}">${escapeHtml(r.status)}</span></td>
+          <td style="font-size:12px;">${escapeHtml(r.feedback || '-')}</td>
+          <td>${actionBtn}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function filterLogsNeedClarification() {
+    setLogStatusFilter('NEEDS CLARIFICATION');
+  }
+
+  function resetBookingLogFilters() {
+    ['logFilterProject', 'logFilterGrade', 'logFilterPeriod', 'logFilterStatus', 'logBookingSearchInput'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const sortSel = document.getElementById('logSortDate');
+    if (sortSel) sortSel.value = 'desc';
+    renderAllBookingsLogTable();
+  }
+
+  function populateEditDropdowns() {
+    const roomSel = document.getElementById('editBookingRoom');
+    if (roomSel) {
+      roomSel.innerHTML = '<option value="">(Unassigned)</option>';
+      (APP_DATA.rooms || []).forEach(r => roomSel.add(new Option(r, r)));
+    }
+    const supSel = document.getElementById('editBookingSup');
+    if (supSel) {
+      supSel.innerHTML = '<option value="">(Unassigned)</option>';
+      const taltOrder = (APP_DATA.taltRadioOrder || ['Fern', 'Kris', 'Mek', 'Win', 'Mai']).map(n => n.toLowerCase());
+      const allSups = (APP_DATA.supervisors || []).slice();
+      const taltSups = [];
+      const otherSups = [];
+      allSups.forEach(s => {
+        const r = String(s.role || '').toUpperCase().trim();
+        if (r === 'TA' || r === 'LABTECH' || taltOrder.includes(String(s.name || '').toLowerCase())) {
+          taltSups.push(s);
+        } else {
+          otherSups.push(s);
+        }
+      });
+      taltSups.sort((a, b) => {
+        const ia = taltOrder.indexOf(String(a.name || '').toLowerCase());
+        const ib = taltOrder.indexOf(String(b.name || '').toLowerCase());
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+      });
+      otherSups.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
+
+      taltSups.concat(otherSups).forEach(s => {
+        const label = s.displayName || s.name;
+        supSel.add(new Option(label, label));
+      });
+    }
+  }
+
+  function openEditBookingModal(rowNum) {
+    if (isObserverView()) {
+      openObserverQueueDetail(rowNum);
+      return;
+    }
+    const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum));
+    if (!rec) {
+      showAlertModal('Booking Not Found', 'Booking record not found in local view. Refreshing...', 'warn');
+      loadInitialData();
+      return;
+    }
+
+    populateEditDropdowns();
+    document.getElementById('editRowNum').value = String(rec.rowNum);
+    document.getElementById('editModalTitle').innerText = `✏️ Edit Booking: ${rec.bookingId}`;
+    document.getElementById('editModalSub').innerText = `${rec.projectName} — ${formatFrontendDate(rec.date)} (${rec.period})`;
+
+    const docBtn = document.getElementById('editBookingDocLink');
+    const safeUrl = safeDocUrl(rec.docUrl);
+    if (docBtn) {
+      if (rec.docUrl && safeUrl !== '#' && !String(rec.bookingId || '').startsWith('BLK-')) {
+        docBtn.href = safeUrl;
+        if (docBtn.classList) docBtn.classList.remove('hidden');
+      } else if (docBtn.classList) {
+        docBtn.classList.add('hidden');
+      }
+    }
+
+    document.getElementById('editBookingStatus').value = rec.status || 'PENDING';
+    document.getElementById('editBookingRoom').value = rec.labRoom || '';
+    document.getElementById('editBookingSup').value = getSupervisorDisplayName(rec.supervisor) || '';
+    const fbEl = document.getElementById('editBookingFeedback');
+    fbEl.value = rec.feedback || '';
+    if (fbEl.classList) fbEl.classList.remove('input-invalid');
+
+    const eqBody = document.getElementById('editEquipBody');
+    eqBody.innerHTML = '';
+    if (Array.isArray(rec.equipment) && rec.equipment.length > 0) {
+      rec.equipment.forEach(item => addEditEquipRow(item));
+    } else {
+      addEditEquipRow();
+    }
+
+    const chBody = document.getElementById('editChemBody');
+    chBody.innerHTML = '';
+    if (Array.isArray(rec.chemicals) && rec.chemicals.length > 0) {
+      rec.chemicals.forEach(item => addEditChemRow(item));
+    } else {
+      addEditChemRow();
+    }
+
+    cancelEditEmailPrompt();
+    const modal = document.getElementById('editBookingModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeEditBookingModal() {
+    cancelEditEmailPrompt();
+    const modal = document.getElementById('editBookingModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function collectEditBookingFormState() {
+    return {
+      rowNum: Number(document.getElementById('editRowNum').value),
+      status: document.getElementById('editBookingStatus').value,
+      labRoom: document.getElementById('editBookingRoom').value,
+      supervisor: document.getElementById('editBookingSup').value,
+      feedback: document.getElementById('editBookingFeedback').value,
+      equipment: collectEquipRows('#editEquipBody'),
+      chemicals: collectChemRows('#editChemBody')
+    };
+  }
+
+  function promptEditBookingEmailChoice() {
+    const state = collectEditBookingFormState();
+    const fbEl = document.getElementById('editBookingFeedback');
+    if (state.status === 'APPROVED' && (!state.labRoom || !state.supervisor)) {
+      showAlertModal('Room & Supervisor Required', 'Approved bookings require both an Assigned Lab Room and a Supervisor.', 'warn');
+      return;
+    }
+    if ((state.status === 'REJECTED' || state.status === 'NEEDS CLARIFICATION') && !state.feedback.trim()) {
+      if (fbEl) {
+        if (fbEl.classList) fbEl.classList.add('input-invalid');
+        if (typeof fbEl.focus === 'function') fbEl.focus();
+      }
+      showAlertModal('Feedback Required', 'Please provide Staff Feedback / Remark when setting status to Clarify or Reject.', 'warn');
+      return;
+    }
+    document.getElementById('editFooterDefault').classList.add('hidden');
+    document.getElementById('editFooterEmailAsk').classList.remove('hidden');
+  }
+
+  function cancelEditEmailPrompt() {
+    const defFooter = document.getElementById('editFooterDefault');
+    const askFooter = document.getElementById('editFooterEmailAsk');
+    if (askFooter && askFooter.classList) askFooter.classList.add('hidden');
+    if (defFooter && defFooter.classList) defFooter.classList.remove('hidden');
+  }
+
+  function saveEditBookingFromLog(sendEmail) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const payload = collectEditBookingFormState();
+    payload.sendEmail = Boolean(sendEmail);
+
+    const silentBtn = document.getElementById('editSaveSilentBtn');
+    const emailBtn = document.getElementById('editSaveEmailBtn');
+    if (silentBtn) silentBtn.disabled = true;
+    if (emailBtn) emailBtn.disabled = true;
+
+    showGlobalSpinner('Saving Booking Changes...', sendEmail ? 'Updating Sheet, Doc Tab & sending change summary email...' : 'Updating Sheet & Doc Tab silently...');
+
+    callServer('apiUpdateBookingFromLog', payload)
+      .then(res => {
+        hideGlobalSpinner();
+        if (silentBtn) silentBtn.disabled = false;
+        if (emailBtn) emailBtn.disabled = false;
+        if (res && res.ok) {
+          closeEditBookingModal();
+          showToast(res.message || 'Booking changes saved.', 'success', 9000);
+          loadInitialData();
+        } else {
+          showAlertModal('Save Failed', (res ? res.message : 'Unable to save booking changes'), 'error');
+        }
+      })
+      .catch(err => {
+        hideGlobalSpinner();
+        if (silentBtn) silentBtn.disabled = false;
+        if (emailBtn) emailBtn.disabled = false;
+        showAlertModal('Server Error', err && err.message ? err.message : 'Booking update failed', 'error');
+      });
+  }
+
+  function renderAuditLogsTable() {
+    const tbody = document.getElementById('auditLogsBody');
+    if (!tbody) return;
+    const searchEl = document.getElementById('logSearchInput');
+    const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+    const logs = (APP_DATA.auditLogs || []).filter(l =>
+      !q ||
+      l.projectName.toLowerCase().includes(q) ||
+      l.reviewer.toLowerCase().includes(q) ||
+      l.action.toLowerCase().includes(q) ||
+      l.date.includes(q) ||
+      l.bookingId.toLowerCase().includes(q)
+    );
+
+    if (logs.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b; padding:20px;">No matching audit log entries found.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = logs.map(l => {
+      const stCls = getStatusTagClass(l.action);
+      const supDisplay = getSupervisorDisplayName(l.supervisor);
+      return `
+        <tr>
+          <td style="white-space:nowrap;">${escapeHtml(l.logTimestamp)}</td>
+          <td>${escapeHtml(l.reviewer)}</td>
+          <td>${renderBookingIdBadge(l.bookingId, l.docUrl)}</td>
+          <td style="white-space:nowrap;"><b>${escapeHtml(formatFrontendDate(l.date))}</b> (${escapeHtml(l.period)})</td>
+          <td>${escapeHtml(l.projectName)}</td>
+          <td><span class="status-tag ${stCls}">${escapeHtml(l.action)}</span></td>
+          <td>${escapeHtml(l.room || '-')}<br><span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisplay || '-')}</span></td>
+          <td>${escapeHtml(l.feedback || '-')}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+</script>

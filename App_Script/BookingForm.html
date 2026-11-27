@@ -4,6 +4,10 @@
     <span id="studentEditBannerText" style="font-size:13px; font-weight:700; color:#1e40af;">✏️ Editing Booking</span>
     <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:30px; font-size:12px;" onclick="cancelStudentEditMode()">Cancel Edit</button>
   </div>
+  <div id="draftStatusBanner" class="hidden draft-banner" role="status">
+    <span id="draftStatusText" style="font-size:12.5px; color:#0f3d68; font-weight:600;">💾 Draft auto-saved locally</span>
+    <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:28px; font-size:11.5px;" onclick="clearFormDraft(false)">Clear Draft</button>
+  </div>
   <form id="bookingForm" onsubmit="handleStudentSubmit(event)">
     <div class="grid-3">
       <div>

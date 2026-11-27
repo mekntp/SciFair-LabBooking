@@ -9,13 +9,10 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { getServerFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const APP_SCRIPT_DIR = path.resolve(__dirname, '..', 'App_Script');
-const SERVER_FILES = [
-  '00_Config.js', '01_AuthService.js', '02_DatabaseService.js',
-  '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js',
-  '06_Router.js', '99_ProductionReset.js'
-];
+const SERVER_FILES = getServerFiles(APP_SCRIPT_DIR);
 
 function makeV312TestEnv(options = {}) {
   const activeEmail = Object.prototype.hasOwnProperty.call(options, 'activeEmail')
@@ -518,7 +515,7 @@ function runV312Tests() {
     assert(scopes.has('https://mail.google.com/'), 'Missing mail.google.com scope for Send-As alias');
     const env = makeV312TestEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfgObj.APP_VERSION, 'v3.3.0a');
+    assert.match(cfgObj.APP_VERSION, /^v3\.3\./);
     env.sandbox.sendDailyTaltDigest();
   });
 
@@ -598,8 +595,7 @@ function runV312Tests() {
     const thMatches = queueHtml.match(/<th\b/g) || [];
     assert.strictEqual(thMatches.length, 5, 'ApprovalQueue must have 5 columns (no Doc Tab col)');
 
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
-    const match = apiHtml.match(/<script>([\s\S]*)<\/script>/);
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
     const elements = {};
     const makeEl = (id) => {
       if (!elements[id]) {
@@ -632,10 +628,10 @@ function runV312Tests() {
       },
       Option: function (text, value) { return { text, value }; },
       google: { script: { run: {} } },
-      console, Date, Math, Array, Object, String, Number
+      console, Date, Math, Array, Object, String, Number, Set, Promise
     };
     vm.createContext(sandbox);
-    vm.runInContext(match[1], sandbox);
+    vm.runInContext(clientJsCode, sandbox);
     if (!sandbox.document.querySelectorAll) sandbox.document.querySelectorAll = () => [];
     vm.runInContext(`
       APP_DATA = ${JSON.stringify(appDataRes.data)};
@@ -674,8 +670,7 @@ function runV312Tests() {
     assert.strictEqual(appDataRes.ok, true, appDataRes.message);
 
     // Test client filtering in BookingLogs VM
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
-    const match = apiHtml.match(/<script>([\s\S]*)<\/script>/);
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
     const elements = {};
     const makeEl = (id) => {
       if (!elements[id]) {
@@ -693,10 +688,10 @@ function runV312Tests() {
       document: { getElementById: makeEl, querySelectorAll: () => [], createElement: () => makeEl('tmp'), addEventListener: () => {}, removeEventListener: () => {} },
       Option: function (text, value) { return { text, value }; },
       google: { script: { run: {} } },
-      console, Date, Math, Array, Object, String, Number
+      console, Date, Math, Array, Object, String, Number, Set, Promise
     };
     vm.createContext(cSandbox);
-    vm.runInContext(match[1], cSandbox);
+    vm.runInContext(clientJsCode, cSandbox);
     vm.runInContext(`APP_DATA = ${JSON.stringify(appDataRes.data)};`, cSandbox);
 
     // Filter Period = 'P8' matches 'P8 (30min)'
@@ -792,23 +787,22 @@ function runV312Tests() {
   });
 
   test('TC-V312-06', 'iPad/iOS smart googledocs:// detection & shortened Wed P8 checkbox modal markup', () => {
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
     const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
     assert(modalsHtml.includes('Wednesday P8 is <strong>30 minutes</strong> long') || modalsHtml.includes('Wednesday P8 is 30 minutes'),
       'Wed P8 modal must contain concise 30-min text');
     assert(modalsHtml.includes('id="wedP8AckCheck"') && modalsHtml.includes('editBookingModal'));
 
-    const match = apiHtml.match(/<script>([\s\S]*)<\/script>/);
     const makeSandbox = (ua, platform, touchPts) => {
       const sb = {
         window: { scrollTo: () => {}, addEventListener: () => {} },
         navigator: { userAgent: ua, platform, maxTouchPoints: touchPts },
         document: { getElementById: () => ({}), querySelectorAll: () => [], createElement: () => ({}), addEventListener: () => {}, removeEventListener: () => {} },
         google: { script: { run: {} } },
-        console, Date, Math, Array, Object, String, Number
+        console, Date, Math, Array, Object, String, Number, Set, Promise
       };
       vm.createContext(sb);
-      vm.runInContext(match[1], sb);
+      vm.runInContext(clientJsCode, sb);
       return sb;
     };
 

@@ -1,7 +1,10 @@
 /**
- * 00_Config.js
- * Master Configuration Engine, ScriptProperties Accessor, 2-Tier Cache & Config/Stats Initializers
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 00_Config.js
+ * @purpose Master configuration engine, ScriptProperties loader, 2-tier cache, Config/Stats/TutorialStatus initializers & Sheets menu.
+ * @exports ECOSYSTEM_CONFIG, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuFlushAndSync
+ * @dependencies 02_DatabaseService.js (sanitizeFormulaCell_)
+ * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 /**
@@ -66,7 +69,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.0a',
+  APP_VERSION: 'v3.3.0c',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',

@@ -1,5 +1,5 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.2.0a)",
+  "suite": "Science Fair Lab Booking System (v3.3.0c)",
   "generated_at": "2026-11-25T20:45:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
@@ -163,7 +163,7 @@
     {
       "id": "TC-BOOK-05",
       "layer": "unit-gas",
-      "target_file": "App_Script/ApiClient.html",
+      "target_file": "App_Script/Script_State.html, Script_BookingForm.html",
       "target_function": "toggleViewMode, onBookingDateChange, apiSubmitStudentBooking",
       "preconditions": "Owner staff account toggled into Viewing as Student mode",
       "steps": [
@@ -245,7 +245,7 @@
     {
       "id": "TC-ONLINE-06",
       "layer": "e2e-ui",
-      "target_file": "App_Script/ApiClient.html",
+      "target_file": "App_Script/Script_State.html",
       "target_function": "toggleViewMode",
       "preconditions": "Logged in as Staff",
       "steps": [
@@ -273,7 +273,7 @@
     {
       "id": "TC-BOOK-E2E-01",
       "layer": "e2e-ui",
-      "target_file": "App_Script/BookingForm.html, ApiClient.html",
+      "target_file": "App_Script/BookingForm.html, Script_State.html, Script_BookingForm.html",
       "target_function": "toggleViewMode, handleStudentSubmit",
       "preconditions": "Logged-in user toggled to Viewing as Student; Dummy Test selected; MIN_ADVANCE_BOOKING_DAYS=0",
       "steps": [
@@ -287,7 +287,7 @@
     {
       "id": "TC-BOOK-E2E-02",
       "layer": "e2e-ui",
-      "target_file": "App_Script/BookingForm.html, ApiClient.html",
+      "target_file": "App_Script/BookingForm.html, Script_State.html, Script_BookingForm.html",
       "target_function": "handleStudentSubmit",
       "preconditions": "Dummy Test re-selected in Student View after reload",
       "steps": [
@@ -300,7 +300,7 @@
     {
       "id": "TC-BOOK-E2E-03",
       "layer": "e2e-ui",
-      "target_file": "App_Script/BookingForm.html, ApiClient.html",
+      "target_file": "App_Script/BookingForm.html, Script_State.html, Script_BookingForm.html",
       "target_function": "handleStudentSubmit",
       "preconditions": "Dummy Test re-selected in Student View; #chemBody emptied (0 rows)",
       "steps": [
@@ -367,7 +367,7 @@
     {
       "id": "TC-V311-01",
       "layer": "unit-gas",
-      "target_file": "App_Script/01_AuthService.js, ApprovalQueue.html, ApiClient.html",
+      "target_file": "App_Script/01_AuthService.js, ApprovalQueue.html, Script_StaffWorkflows.html",
       "target_function": "readSupervisorsDirectory_, formatSupervisorDisplayName_, renderApprovalQueue",
       "preconditions": "Supervisors has Title in Col D",
       "steps": [{ "action": "call", "fn": "apiProcessTaltDecision" }],
@@ -376,7 +376,7 @@
     {
       "id": "TC-V311-02",
       "layer": "unit-gas",
-      "target_file": "App_Script/02_DatabaseService.js, DailyView.html, ApiClient.html",
+      "target_file": "App_Script/02_DatabaseService.js, DailyView.html, Script_CalendarViews.html",
       "target_function": "formatFrontendDate, navigateDailyDate, jumpToDailyToday, applyDataValidations_",
       "preconditions": "Schedule contains past and future school dates",
       "steps": [{ "action": "call", "fn": "applyDataValidations_" }],
@@ -403,7 +403,7 @@
     {
       "id": "TC-V311-05",
       "layer": "unit-gas",
-      "target_file": "App_Script/99_ProductionReset.js, 06_Router.js, Modals.html, ApiClient.html",
+      "target_file": "App_Script/99_ProductionReset.js, 07_BookingMutations.js, Modals.html, Script_BookingForm.html, Script_StaffWorkflows.html",
       "target_function": "apiCleanupDummyTestData, cleanupDummyTestArtifacts_, handleStudentSubmit",
       "preconditions": "Prior Dummy: Test bookings exist with stored ?tab= URLs; Wed P8 (30min) selected",
       "steps": [{ "action": "call", "fn": "apiCleanupDummyTestData" }],
@@ -433,7 +433,7 @@
     {
       "id": "TC-V312-03",
       "layer": "unit-gas",
-      "target_file": "App_Script/06_Router.js, ApprovalQueue.html, ApiClient.html",
+      "target_file": "App_Script/06_Router.js, ApprovalQueue.html, Script_StaffWorkflows.html",
       "target_function": "apiGetInitialAppData, renderApprovalQueue, openReviewBookingModal, onReviewSupRadioChange",
       "preconditions": "Queue contains PENDING and NEEDS CLARIFICATION rows; Supervisors includes multiple Teachers",
       "steps": [
@@ -445,7 +445,7 @@
     {
       "id": "TC-V312-04",
       "layer": "unit-gas",
-      "target_file": "App_Script/06_Router.js, 05_NotificationService.js, BookingLogs.html, ApiClient.html",
+      "target_file": "App_Script/07_BookingMutations.js, 05_NotificationService.js, BookingLogs.html, Script_StaffWorkflows.html",
       "target_function": "apiUpdateBookingFromLog, dispatchBookingEditDiffEmail_, renderAllBookingsLogTable",
       "preconditions": "Staff filters Booking Logs and edits Room/Supervisor/Equipment/Chemicals via Edit modal",
       "steps": [
@@ -457,7 +457,7 @@
     {
       "id": "TC-V312-05",
       "layer": "unit-gas",
-      "target_file": "App_Script/06_Router.js, 05_NotificationService.js, ApiClient.html",
+      "target_file": "App_Script/07_BookingMutations.js, 05_NotificationService.js, Script_CalendarViews.html",
       "target_function": "apiSubmitStudentClarification, openSlotDetailModal",
       "preconditions": "Student views NEEDS CLARIFICATION booking in Slot Detail Modal",
       "steps": [{ "action": "call", "fn": "apiSubmitStudentClarification" }],
@@ -466,7 +466,7 @@
     {
       "id": "TC-V312-06",
       "layer": "unit-gas",
-      "target_file": "App_Script/ApiClient.html, Modals.html",
+      "target_file": "App_Script/Script_State.html, Modals.html",
       "target_function": "isIosDevice, toGoogleDocsAppUrl, openDocSmart",
       "preconditions": "Desktop vs iPadOS User-Agent / touch detection; Wed P8 (30min) modal opened",
       "steps": [{ "action": "call", "fn": "toGoogleDocsAppUrl" }],
@@ -493,7 +493,7 @@
     {
       "id": "TC-V320-03",
       "layer": "integration-ui",
-      "target_file": "App_Script/ApprovalQueue.html, Modals.html, BookingForm.html, ApiClient.html",
+      "target_file": "App_Script/ApprovalQueue.html, Modals.html, BookingForm.html, Script_StaffWorkflows.html",
       "target_function": "renderApprovalQueue, computeSlotOccupancyCounts, openReviewBookingModal, onReviewSupRadioChange",
       "preconditions": "Active bookings + pendingQueue items loaded in client VM",
       "steps": [{ "action": "call", "fn": "renderApprovalQueue" }, { "action": "call", "fn": "openReviewBookingModal", "args": [2] }],
@@ -529,7 +529,7 @@
     {
       "id": "TC-V324A-01",
       "layer": "unit-gas",
-      "target_file": "App_Script/03_InventoryService.js, ApiClient.html",
+      "target_file": "App_Script/03_InventoryService.js, Script_BookingForm.html",
       "target_function": "parseInventoryStock_, getLabInventoryList_, getAvailableStockForSlot_, assertStockAvailable_, buildInventoryPickerOptions",
       "preconditions": "Lab Inventory includes Unlimited, N/A, -, blank chemical rows, and numeric 0 item",
       "steps": [{ "action": "call", "fn": "getLabInventoryList_" }, { "action": "call", "fn": "assertStockAvailable_" }],
@@ -538,7 +538,7 @@
     {
       "id": "TC-V324B-01",
       "layer": "integration-ui",
-      "target_file": "App_Script/ApiClient.html",
+      "target_file": "App_Script/Script_State.html, Script_CalendarViews.html, Script_BookingForm.html, Script_StaffWorkflows.html",
       "target_function": "updateRowStockHint, openStudentEditFromSlot, submitReviewDecision, initForm",
       "preconditions": "Client VM initialized with mock DOM & APP_DATA",
       "steps": [{ "action": "call", "fn": "updateRowStockHint" }, { "action": "call", "fn": "openStudentEditFromSlot" }, { "action": "call", "fn": "submitReviewDecision" }, { "action": "call", "fn": "initForm" }],
@@ -558,9 +558,90 @@
       "layer": "integration-ui",
       "target_file": "App_Script/Header.html, Modals.html, Styles.html, Index.html, Script_Tutorial.html",
       "target_function": "startGuidedTutorial, maybeAutoStartTutorial, nextTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth",
-      "preconditions": "Client VM initialized with ApiClient + Script_Tutorial",
+      "preconditions": "Client VM initialized with Script_State..Script_StaffWorkflows + Script_Tutorial",
       "steps": [{ "action": "call", "fn": "initForm" }, { "action": "call", "fn": "nextTutorialStep" }, { "action": "call", "fn": "startGuidedTutorial" }],
       "expected": "First-time user auto-launches role track; Finish/Skip persists and suppresses future auto-launch; circled ? replays active perspective track; SIMULATE_STUDENT switches ? to Student tour"
+    },
+    {
+      "id": "TC-V330B-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/01_AuthService.js, 06_Router.js, 07_BookingMutations.js",
+      "target_function": "resolveUserRoleAndSupervisors_, requireBookableAccess_, apiGetInitialAppData",
+      "preconditions": "Teacher and HoD accounts listed in Student!Supervisors",
+      "steps": [{ "action": "call", "fn": "apiGetInitialAppData" }, { "action": "call", "fn": "apiSubmitStudentBooking" }, { "action": "call", "fn": "apiProcessTaltDecision" }],
+      "expected": "Teacher/HoD receive isObserver:true with read-only Queue/Logs/Stats visibility while all write/admin RPCs fail closed with AUTH_DENIED"
+    },
+    {
+      "id": "TC-V330B-02",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Script_State.html, Script_StaffWorkflows.html, Script_CalendarViews.html, Script_Tutorial.html",
+      "target_function": "applyRoleUIState, renderApprovalQueue, renderAllBookingsLogTable, startGuidedTutorial",
+      "preconditions": "Client VM loaded with Observer APP_DATA",
+      "steps": [{ "action": "call", "fn": "initForm" }, { "action": "call", "fn": "startGuidedTutorial" }],
+      "expected": "Observer sees strictly Weekly/Daily/Approval Queue/Booking Logs/Stats (read-only View Details), no form/block/edit buttons, and 6-step teacher tour"
+    },
+    {
+      "id": "TC-V330B-03",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Header.html, Script_State.html",
+      "target_function": "applyRoleUIState, toggleProjectDropdown, selectProjectFromPill, toggleViewMode",
+      "preconditions": "Staff Admin vs Viewing as Student Simulator vs Student with multiple teams",
+      "steps": [{ "action": "call", "fn": "initForm" }, { "action": "call", "fn": "toggleViewMode" }, { "action": "call", "fn": "selectProjectFromPill" }],
+      "expected": "Project Pill stays hidden in Admin view and Observer view, appears in Student & Simulator mode, and switches active project via interactive dropdown"
+    },
+    {
+      "id": "TC-V330B-04",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Modals.html, Footer.html, Script_State.html, Script_CalendarViews.html, Script_BookingForm.html, Script_StaffWorkflows.html, Script_Tutorial.html",
+      "target_function": "showToast, showAlertModal, showConfirmModal, callServer, withButtonLock",
+      "preconditions": "All App_Script/*.html scanned plus Client VM active",
+      "steps": [{ "action": "scan", "pattern": "alert|confirm" }, { "action": "call", "fn": "showToast" }, { "action": "call", "fn": "showConfirmModal" }],
+      "expected": "Zero native alert()/confirm() calls across App_Script/*.html; showToast enforces >= 7500ms (9000ms default) with word wrap; critical confirms render #appDialogModal"
+    },
+    {
+      "id": "TC-V330B-05",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Script_BookingForm.html, Script_CalendarViews.html, Script_StaffWorkflows.html",
+      "target_function": "duplicateBookingToForm, saveBookingDraft, restoreBookingDraftIfAvailable, renderWeeklyView, renderStatsAndCharts",
+      "preconditions": "Student booking items + Queue metrics loaded in Client VM",
+      "steps": [{ "action": "call", "fn": "duplicateBookingToForm" }, { "action": "call", "fn": "renderWeeklyView" }, { "action": "call", "fn": "renderStatsAndCharts" }],
+      "expected": "Book Again copies items/procedure/waste without Date/Period; Auto-Save Draft saves/restores localStorage; Weekly shows Today & Your Team; My Bookings & Logs show count pills; Stats shows Room Util & Top 5 Gear"
+    },
+    {
+      "id": "TC-V330B-06",
+      "layer": "unit-gas",
+      "target_file": "App_Script/06_Router.js, Modals.html, Footer.html",
+      "target_function": "apiRunInternalSheetAudit, apiAdminFlushCache, handleSignatureGatewayClick",
+      "preconditions": "Internal Student+Backend workbooks including negative stock test cell + Student click on footer signature",
+      "steps": [{ "action": "call", "fn": "apiRunInternalSheetAudit" }, { "action": "call", "fn": "handleSignatureGatewayClick" }],
+      "expected": "apiRunInternalSheetAudit validates strictly internal Student<->Backend integrity (catching negative stock & mismatches) without external DB calls; Stealth Gateway isolates non-Staff"
+    },
+    {
+      "id": "TC-ONLINE-08",
+      "layer": "e2e-ui",
+      "target_file": "App_Script/Header.html, Modals.html, Script_Tutorial.html",
+      "target_function": "startGuidedTutorial, nextTutorialStep, toggleViewMode",
+      "preconditions": "Live /dev deployment opened as Staff",
+      "steps": [{ "action": "click", "selector": "#btnOnboardingGuide" }, { "action": "toggle", "target": "Viewing as Student" }, { "action": "click", "selector": "#btnOnboardingGuide" }],
+      "expected": "Circled ? opens Staff tour, closes cleanly, and switches to Student tour while in Simulator mode"
+    },
+    {
+      "id": "TC-ONLINE-09",
+      "layer": "e2e-ui",
+      "target_file": "App_Script/Header.html, Script_State.html, BookingLogs.html, StatsAndLogs.html",
+      "target_function": "applyRoleUIState, toggleProjectDropdown, selectProjectFromPill, renderAllBookingsLogTable, renderStatsAndCharts",
+      "preconditions": "Live /dev deployment opened as Staff",
+      "steps": [{ "action": "assert_hidden", "selector": "#activeProjectPillWrap" }, { "action": "click", "selector": "#userBadge" }, { "action": "click", "selector": "#activeProjectBanner" }],
+      "expected": "Project Pill hidden in Admin mode, visible with clickable team dropdown in Simulator mode; Filter Count Pills & Stats Room Utilization cards render"
+    },
+    {
+      "id": "TC-ONLINE-10",
+      "layer": "e2e-ui",
+      "target_file": "App_Script/Footer.html, Modals.html, 06_Router.js",
+      "target_function": "verifyStealthPin, runInternalSheetAuditFromStealth, apiRunInternalSheetAudit",
+      "preconditions": "Live /dev deployment with Staff session",
+      "steps": [{ "action": "press", "key": "Enter", "selector": "#stealthPinInput" }, { "action": "click", "selector": "#runAuditBtn" }],
+      "expected": "Stealth Admin Gateway unlocks cleanly without native alert() boxes and renders live Internal Sheet Health Audit summary"
     }
   ]
 }

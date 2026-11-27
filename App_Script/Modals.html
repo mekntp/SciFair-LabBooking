@@ -310,10 +310,14 @@
       <!-- Quick Operational Actions -->
       <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
         <button type="button" id="flushCacheBtn" class="btn btn-secondary" onclick="flushAdminCacheFromModal()" style="justify-content:center; background:#0f3d68;">⚡ Flush RAM Cache &amp; Re-Sync Config</button>
+        <button type="button" id="runAuditBtn" class="btn btn-secondary" onclick="runInternalSheetAuditFromStealth()" style="justify-content:center; background:#0369a1;">🔍 Run Internal Sheet Health Audit</button>
         <button type="button" class="btn btn-secondary" onclick="triggerClientRefresh()" style="justify-content:center;">🔄 Force Reload Client App State</button>
         <button type="button" class="btn btn-secondary" onclick="toggleViewMode(); closeStealthModal();" style="justify-content:center;">👁️ Toggle View Simulator (Staff ⇄ Student)</button>
         <button type="button" id="resetTutorialBtn" class="btn btn-secondary" onclick="resetMyTutorialFromStealth()" style="justify-content:center;">🎓 Reset My Onboarding Tutorial</button>
       </div>
+
+      <!-- Self-Contained Workbook Health Audit Summary (Student <-> Backend Workbooks only) -->
+      <div id="stealthAuditResultBox" class="hidden" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;"></div>
 
       <!-- Google Chat Space Webhook Controls -->
       <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
@@ -369,3 +373,21 @@
     </div>
   </div>
 </div>
+
+<!-- 4. In-App Pop-Up Alert & Confirm Dialog Modal (Replaces native OS alert() / confirm() boxes) -->
+<div id="appDialogModal" class="modal-backdrop hidden" style="z-index:2500;" role="alertdialog" aria-modal="true" aria-labelledby="appDialogTitle">
+  <div class="modal-box" id="appDialogBox" style="max-width:460px; border-top:4px solid #0f3d68;">
+    <div class="modal-header">
+      <h3 id="appDialogTitle" style="margin:0; color:#0f3d68; font-size:16px;">Notice</h3>
+      <button type="button" class="btn btn-secondary" onclick="resolveAppDialog(false)">✕</button>
+    </div>
+    <div id="appDialogBody" style="font-size:13.5px; line-height:1.55; color:#334155; white-space:pre-line;"></div>
+    <div style="margin-top:18px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button type="button" id="appDialogCancelBtn" class="btn btn-secondary hidden" onclick="resolveAppDialog(false)">Cancel</button>
+      <button type="button" id="appDialogOkBtn" class="btn btn-primary" onclick="resolveAppDialog(true)">OK</button>
+    </div>
+  </div>
+</div>
+
+<!-- 5. Non-Blocking Glassmorphic Toast Notifications Container (v3.3.0b) -->
+<div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>

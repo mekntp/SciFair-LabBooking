@@ -1,0 +1,810 @@
+<script>
+  /**
+   * @file Script_CalendarViews.html
+   * @purpose Weekly View (Today + Your Team highlights), Daily View (Student & Read-Only/Staff 3-Room Matrix), Slot Detail Modal, Student Clarification & Cancellation, Quick Actions, and My Bookings with Status Count Pills.
+   * @exports getPeriodCapacitySummary, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings
+   * @dependencies Script_State.html, Script_BookingForm.html
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   */
+
+  function getPeriodCapacitySummary(dateStr, baseP) {
+    let totalOpen = 0;
+    (APP_DATA.rooms || []).forEach(room => {
+      const roomBookings = (APP_DATA.activeBookings || []).filter(b =>
+        b.date === dateStr && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && b.labRoom === room
+      );
+      const isClassBlocked = roomBookings.some(b => b.status === 'UNAVAILABLE (Lab Class)');
+      if (!isClassBlocked) {
+        totalOpen += Math.max(0, 3 - roomBookings.length);
+      }
+    });
+    const unassigned = (APP_DATA.activeBookings || []).filter(b =>
+      b.date === dateStr && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && !b.labRoom
+    ).length;
+    totalOpen = Math.max(0, totalOpen - unassigned);
+    return totalOpen;
+  }
+
+  function isBookingForCurrentTeam(booking) {
+    if (!booking || effectiveIsTalt() || isObserverView()) return false;
+    const projSel = document.getElementById('projectSelect');
+    const idx = projSel ? projSel.value : '';
+    const activeProj = (APP_DATA.projects && idx !== '' && APP_DATA.projects[idx]) ? APP_DATA.projects[idx] : null;
+    if (activeProj) {
+      return booking.projectId === activeProj.projectId ||
+        String(booking.projectName || '').startsWith(`${activeProj.projectId}:`) ||
+        booking.projectName === activeProj.name;
+    }
+    return (APP_DATA.projects || []).some(p =>
+      booking.projectId === p.projectId || String(booking.projectName || '').startsWith(`${p.projectId}:`) || booking.projectName === p.name
+    );
+  }
+
+  // --- 1. Weekly 5-Day School Calendar View ---
+  function changeWeek(daysDelta) {
+    const grid = document.getElementById('weekGridContainer');
+    if (grid) {
+      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"></div><div>Loading week schedule...</div></div>';
+    }
+    const runRender = function() {
+      WEEK_START_DATE = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + daysDelta);
+      renderWeekCalendar();
+    };
+    if (typeof setTimeout === 'function') setTimeout(runRender, 80);
+    else runRender();
+  }
+
+  function jumpToCurrentWeek() {
+    const grid = document.getElementById('weekGridContainer');
+    if (grid) {
+      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"></div><div>Loading current week...</div></div>';
+    }
+    const runJump = function() {
+      WEEK_START_DATE = getMondayOfDate(APP_DATA.todayStr);
+      renderWeekCalendar();
+    };
+    if (typeof setTimeout === 'function') setTimeout(runJump, 80);
+    else runJump();
+  }
+
+  function renderWeekCalendar() {
+    if (!WEEK_START_DATE) return;
+    const friday = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + 4);
+    const labelEl = document.getElementById('weekTitleLabel');
+    if (labelEl) {
+      labelEl.innerText = `Week of ${formatFrontendDate(formatDateYMD(WEEK_START_DATE))} to ${formatFrontendDate(formatDateYMD(friday))}`;
+    }
+
+    const grid = document.getElementById('weekGridContainer');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    const isAdmin = effectiveIsTalt();
+    const isObserver = isObserverView();
+    const allowedDates = getAllowedBookableDates();
+    const projSel = document.getElementById('projectSelect');
+    const currentProj = (!isObserver && APP_DATA.projects && APP_DATA.projects.length > 0 && projSel)
+      ? APP_DATA.projects[projSel.value] : null;
+
+    for (let dIdx = 0; dIdx < 5; dIdx++) {
+      const dayDate = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + dIdx);
+      const dateStr = formatDateYMD(dayDate);
+      const meta = APP_DATA.dateMetaMap ? APP_DATA.dateMetaMap[dateStr] : null;
+      const isBookableDate = allowedDates.includes(dateStr);
+      const isToday = dateStr === APP_DATA.todayStr;
+
+      const col = document.createElement('div');
+      col.className = 'week-day-col';
+
+      const head = document.createElement('div');
+      head.className = 'week-day-head' + (isToday ? ' today-head' : '');
+      head.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:13.5px; color:#0f3d68;">${escapeHtml(formatFrontendDate(dateStr))}${isToday ? '<span class="today-badge">Today</span>' : ''}</strong>
+          ${meta ? `<span class="day-meta-tag">Day ${escapeHtml(meta.dayType)}</span>` : ''}
+        </div>
+        <div style="font-size:11px; color:#475569; margin-top:2px;">${meta ? escapeHtml(meta.bellSchedule) : 'No School / Holiday'}</div>
+      `;
+      if (meta) head.onclick = () => openDailyViewForDate(dateStr);
+      col.appendChild(head);
+
+      const body = document.createElement('div');
+      body.className = meta ? 'week-day-body' : 'week-day-holiday';
+
+      if (!meta) {
+        body.innerHTML = '<div>No classes scheduled</div>';
+      } else {
+        (meta.periods || []).forEach(periodLabel => {
+          const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
+          const isGradeEligible = isAdmin || (currentProj && (baseP === currentProj.allowedLunch || baseP === 'P8'));
+          const totalOpen = getPeriodCapacitySummary(dateStr, baseP);
+
+          const pBox = document.createElement('div');
+          pBox.className = 'week-period-box';
+          pBox.innerHTML = `<div class="week-period-title"><span>${escapeHtml(periodLabel)}</span><span style="font-weight:500; font-size:11px; color:#475569;">${totalOpen} open</span></div>`;
+
+          const periodBookings = (APP_DATA.activeBookings || []).filter(b =>
+            b.date === dateStr && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP
+          );
+
+          periodBookings.forEach(b => {
+            const card = document.createElement('div');
+            const cls = getSlotCardClass(b.status);
+            const supDisplay = getSupervisorDisplayName(b.supervisor);
+            const ownTeam = isBookingForCurrentTeam(b);
+            card.className = `slot-card ${cls}` + (ownTeam ? ' slot-your-team' : '');
+            if (card.style) card.style.padding = '5px 7px';
+            card.innerHTML = `<b>${escapeHtml(b.projectName)}</b>` +
+              (ownTeam ? '<span class="your-team-badge">Your Team</span>' : '') +
+              ((isAdmin || isObserver) && b.labRoom ? `<br><span style="font-size:11px;">${escapeHtml(b.labRoom)} (${escapeHtml(supDisplay || 'TBD')})</span>` : '');
+            card.onclick = () => openSlotDetailModal(b);
+            pBox.appendChild(card);
+          });
+
+          if (totalOpen > 0) {
+            const actionCard = document.createElement('div');
+            if (isObserver) {
+              actionCard.className = 'slot-card slot-disabled';
+              if (actionCard.style) actionCard.style.padding = '4px 7px';
+              actionCard.innerText = `${totalOpen} open (Read-Only)`;
+            } else if (isAdmin && isBookableDate) {
+              actionCard.className = 'slot-card slot-open';
+              if (actionCard.style) actionCard.style.padding = '5px 7px';
+              actionCard.innerText = `+ Book / Manage (${totalOpen} open)`;
+              actionCard.onclick = () => quickSelectBook(dateStr, periodLabel);
+            } else if (isBookableDate && isGradeEligible && currentProj) {
+              actionCard.className = 'slot-card slot-open';
+              if (actionCard.style) actionCard.style.padding = '5px 7px';
+              actionCard.innerText = `+ Click to Book (${totalOpen} open)`;
+              actionCard.onclick = () => quickSelectBook(dateStr, periodLabel);
+            } else {
+              actionCard.className = 'slot-card slot-disabled';
+              if (actionCard.style) actionCard.style.padding = '4px 7px';
+              actionCard.innerText = !isBookableDate ? 'Closed (Lead time)' : 'Other grade lunch';
+            }
+            pBox.appendChild(actionCard);
+          }
+
+          body.appendChild(pBox);
+        });
+      }
+
+      col.appendChild(body);
+      grid.appendChild(col);
+    }
+  }
+
+  // --- 2. Daily View ---
+  function updateDailyNavButtons() {
+    const calDateSel = document.getElementById('calDateFilter');
+    const prevBtn = document.getElementById('dailyPrevBtn');
+    const nextBtn = document.getElementById('dailyNextBtn');
+    if (!calDateSel || !calDateSel.options) return;
+    const enabledIndices = [];
+    for (let i = 0; i < calDateSel.options.length; i++) {
+      if (!calDateSel.options[i].disabled && calDateSel.options[i].value) enabledIndices.push(i);
+    }
+    const pos = enabledIndices.indexOf(calDateSel.selectedIndex);
+    if (prevBtn) prevBtn.disabled = (pos <= 0);
+    if (nextBtn) nextBtn.disabled = (pos < 0 || pos >= enabledIndices.length - 1);
+  }
+
+  function navigateDailyDate(delta) {
+    const calDateSel = document.getElementById('calDateFilter');
+    if (!calDateSel || !calDateSel.options) return;
+    const enabledIndices = [];
+    for (let i = 0; i < calDateSel.options.length; i++) {
+      if (!calDateSel.options[i].disabled && calDateSel.options[i].value) enabledIndices.push(i);
+    }
+    if (enabledIndices.length === 0) return;
+    const curPos = enabledIndices.indexOf(calDateSel.selectedIndex);
+    const basePos = curPos >= 0 ? curPos : 0;
+    const nextPos = Math.max(0, Math.min(enabledIndices.length - 1, basePos + delta));
+    const nextIdx = enabledIndices[nextPos];
+    calDateSel.selectedIndex = nextIdx;
+    calDateSel.value = calDateSel.options[nextIdx].value;
+    renderCalendarGrid();
+  }
+
+  function jumpToDailyToday() {
+    const calDateSel = document.getElementById('calDateFilter');
+    if (!calDateSel || !calDateSel.options) return;
+    const allDates = (APP_DATA.allSchoolDates && APP_DATA.allSchoolDates.length > 0)
+      ? APP_DATA.allSchoolDates
+      : (APP_DATA.sortedDates || []);
+    if (allDates.length === 0) return;
+    const target = (APP_DATA.todayStr && allDates.find(d => d >= APP_DATA.todayStr)) || allDates[allDates.length - 1];
+    if (target) {
+      calDateSel.value = target;
+      renderCalendarGrid();
+    }
+  }
+
+  function openDailyViewForDate(dateStr) {
+    const calDateSel = document.getElementById('calDateFilter');
+    if (calDateSel) {
+      let found = false;
+      for (let i = 0; i < calDateSel.options.length; i++) {
+        if (calDateSel.options[i].value === dateStr) {
+          calDateSel.selectedIndex = i;
+          found = true;
+          break;
+        }
+      }
+      if (!found && APP_DATA.dateMetaMap && APP_DATA.dateMetaMap[dateStr]) {
+        const meta = APP_DATA.dateMetaMap[dateStr];
+        calDateSel.add(new Option(`${formatFrontendDate(dateStr)} — Day ${meta.dayType} (${meta.bellSchedule})`, dateStr));
+        calDateSel.value = dateStr;
+      }
+    }
+    renderCalendarGrid();
+    switchTab('calTab', document.getElementById('navCalBtn'));
+  }
+
+  function renderCalendarGrid() {
+    const calDateSel = document.getElementById('calDateFilter');
+    const selectedDate = calDateSel ? calDateSel.value : '';
+    updateDailyNavButtons();
+    if (!selectedDate || !APP_DATA.dateMetaMap) return;
+    const meta = APP_DATA.dateMetaMap[selectedDate];
+    if (!meta) return;
+
+    const allowedDates = getAllowedBookableDates();
+    const isBookableDate = allowedDates.includes(selectedDate);
+    const isAdmin = effectiveIsTalt();
+    const isObserver = isObserverView();
+
+    const dayMetaBanner = document.getElementById('dayMetaBanner');
+    if (dayMetaBanner) {
+      dayMetaBanner.innerText = `${formatFrontendDate(selectedDate)} | Day Type: ${meta.dayType} | Bell Schedule: ${meta.bellSchedule}` +
+        (isObserver ? ' (Read-Only View)' : (isBookableDate ? '' : ' (Locked: Lead time)'));
+    }
+
+    const projSel = document.getElementById('projectSelect');
+    const currentProj = (!isObserver && APP_DATA.projects && APP_DATA.projects.length > 0 && projSel)
+      ? APP_DATA.projects[projSel.value] : null;
+    const wrapper = document.getElementById('dailyTableWrapper');
+    const thead = document.getElementById('calendarGridHead');
+    const tbody = document.getElementById('calendarGridBody');
+    if (!thead || !tbody) return;
+    tbody.innerHTML = '';
+
+    // Student Single Column
+    if (!isAdmin && !isObserver) {
+      if (wrapper) wrapper.className = 'student-daily-wrapper table-responsive';
+      thead.innerHTML = `
+        <tr>
+          <th style="width:22%;">Period</th>
+          <th style="width:78%;">Lab Availability &amp; Scheduled Sessions</th>
+        </tr>
+      `;
+
+      meta.periods.forEach(periodLabel => {
+        const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
+        const isGradeEligible = currentProj && (baseP === currentProj.allowedLunch || baseP === 'P8');
+        const totalOpen = getPeriodCapacitySummary(selectedDate, baseP);
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td><strong>${escapeHtml(periodLabel)}</strong></td>`;
+        const td = document.createElement('td');
+
+        const capBanner = document.createElement('div');
+        if (totalOpen > 0 && isBookableDate && isGradeEligible && currentProj) {
+          capBanner.className = 'slot-card slot-open';
+          capBanner.innerHTML = `+ ${totalOpen} Lab Slot${totalOpen > 1 ? 's' : ''} Open — Click Here to Book ${escapeHtml(periodLabel)}`;
+          capBanner.onclick = () => quickSelectBook(selectedDate, periodLabel);
+        } else {
+          capBanner.className = 'slot-card slot-disabled';
+          if (totalOpen === 0) {
+            capBanner.innerText = 'Full / Blocked for Curriculum Lab Classes (0 slots open)';
+          } else if (!isBookableDate) {
+            capBanner.innerText = `${totalOpen} slots open (Closed: Lead time advance buffer)`;
+          } else {
+            capBanner.innerText = `${totalOpen} slots open (Reserved for ${baseP === 'P4' ? 'G11' : baseP === 'P5' ? 'G12' : 'G10'} lunch)`;
+          }
+        }
+        td.appendChild(capBanner);
+
+        const periodBookings = (APP_DATA.activeBookings || []).filter(b =>
+          b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP
+        );
+        if (periodBookings.length > 0) {
+          const flexDiv = document.createElement('div');
+          flexDiv.className = 'student-bookings-flex';
+          periodBookings.forEach(b => {
+            const card = document.createElement('div');
+            const cls = getSlotCardClass(b.status);
+            const ownTeam = isBookingForCurrentTeam(b);
+            card.className = `slot-card ${cls}` + (ownTeam ? ' slot-your-team' : '');
+            card.innerHTML = `<b>${escapeHtml(b.projectName)}</b>` +
+              (ownTeam ? '<span class="your-team-badge">Your Team</span>' : '') +
+              `<br><span style="font-size:11px;">Status: ${escapeHtml(b.status)}</span>`;
+            card.onclick = () => openSlotDetailModal(b);
+            flexDiv.appendChild(card);
+          });
+          td.appendChild(flexDiv);
+        }
+
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      });
+      return;
+    }
+
+    // Staff & Read-Only Observer 3-Room Matrix
+    if (wrapper) wrapper.className = 'table-responsive';
+    thead.innerHTML = `
+      <tr>
+        <th style="width:16%;">Period</th>
+        <th style="width:28%;">Chem Lab 2</th>
+        <th style="width:28%;">Bio Lab 1</th>
+        <th style="width:28%;">Bio Lab 2</th>
+      </tr>
+    `;
+
+    meta.periods.forEach(periodLabel => {
+      const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
+      const unassignedPending = (APP_DATA.activeBookings || []).filter(b =>
+        b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && !b.labRoom
+      );
+
+      const tr = document.createElement('tr');
+      const tdPeriod = document.createElement('td');
+      tdPeriod.innerHTML = `<strong>${escapeHtml(periodLabel)}</strong>`;
+      unassignedPending.forEach(u => {
+        const card = document.createElement('div');
+        card.className = 'slot-card slot-pending';
+        if (card.style) card.style.marginTop = '6px';
+        card.innerHTML = `<b>Pending (Unassigned Room):</b><br>${escapeHtml(u.projectName)}`;
+        card.onclick = () => openSlotDetailModal(u);
+        tdPeriod.appendChild(card);
+      });
+      tr.appendChild(tdPeriod);
+
+      (APP_DATA.rooms || []).forEach(room => {
+        const td = document.createElement('td');
+        const roomBookings = (APP_DATA.activeBookings || []).filter(b =>
+          b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && b.labRoom === room
+        );
+
+        const isClassBlocked = roomBookings.some(b => b.status === 'UNAVAILABLE (Lab Class)');
+        roomBookings.forEach(b => {
+          const card = document.createElement('div');
+          const cls = getSlotCardClass(b.status);
+          const supDisplay = getSupervisorDisplayName(b.supervisor);
+          card.className = `slot-card ${cls}`;
+          card.innerHTML = `<b>${escapeHtml(b.projectName)}</b><br>Status: ${escapeHtml(b.status)} | Sup: ${escapeHtml(supDisplay || 'TBD')}`;
+          card.onclick = () => openSlotDetailModal(b);
+          td.appendChild(card);
+        });
+
+        if (isAdmin && !isClassBlocked && roomBookings.length < 3) {
+          const openCard = document.createElement('div');
+          openCard.className = 'slot-card slot-open';
+          openCard.innerText = `+ Click to Block (${room})`;
+          openCard.onclick = () => quickSelectBlock(selectedDate, periodLabel, room);
+          td.appendChild(openCard);
+        }
+
+        tr.appendChild(td);
+      });
+
+      tbody.appendChild(tr);
+    });
+  }
+
+  // --- Slot Detail Modal & Actions ---
+  function openSlotDetailModal(booking) {
+    const titleEl = document.getElementById('modalTitle');
+    if (titleEl) titleEl.innerText = `${booking.period} — ${booking.projectName}`;
+    const safeUrl = safeDocUrl(booking.docUrl);
+    const docLinkHtml = (booking.docUrl && safeUrl !== '#')
+      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" style="color:#0f3d68; font-weight:700;">Open Booking Tab in Google Docs &rarr;</a>`
+      : 'N/A (Curriculum Lab Class)';
+    const supDisplay = getSupervisorDisplayName(booking.supervisor);
+    const isObserver = isObserverView();
+    const isOwner = !isObserver && (APP_DATA.projects || []).some(p =>
+      p.projectId === booking.projectId || String(booking.projectName || '').startsWith(`${p.projectId}:`)
+    );
+    const isBlk = String(booking.bookingId || '').startsWith('BLK-');
+    const canClarify = !isObserver &&
+      booking.status === 'NEEDS CLARIFICATION' &&
+      !isBlk &&
+      Number.isInteger(Number(booking.rowNum)) &&
+      (isOwner || effectiveIsTalt() || APP_DATA.isStaff);
+
+    let clarifyBoxHtml = '';
+    if (canClarify) {
+      const rounds = Array.isArray(booking.clarificationLog) ? booking.clarificationLog : [];
+      const activeRound = rounds.slice().reverse().find(r => !r.answeredAt) || null;
+      const itemPrompts = (activeRound && Array.isArray(activeRound.items)) ? activeRound.items : [];
+      const itemCardsHtml = itemPrompts.map((it, idx) => `
+        <div class="clarify-qa-card">
+          <div style="font-size:12px; font-weight:700; color:#9a3412; margin-bottom:4px;">${escapeHtml(it.label)}</div>
+          <div style="font-size:12px; color:#78350f; margin-bottom:6px;"><em>Staff Question:</em> ${escapeHtml(it.question)}</div>
+          <textarea id="stuClarAns_${idx}" class="stu-clar-ans" data-key="${escapeHtml(it.key || ('item_' + idx))}" data-label="${escapeHtml(it.label)}" rows="2" placeholder="Enter your answer for ${escapeHtml(it.label)}..." oninput="this.classList.remove('input-invalid')"></textarea>
+        </div>
+      `).join('');
+      const generalPromptText = activeRound && activeRound.generalQuestion
+        ? `General Question: ${activeRound.generalQuestion}`
+        : (itemPrompts.length > 0 ? 'Additional General Clarification / Updated Notes (Optional):' : 'Enter your response or clarification below to resubmit this booking back into the Approval Queue:');
+
+      clarifyBoxHtml = `
+        <div class="clarify-action-box">
+          <h4>💬 Staff Requested Clarification</h4>
+          ${itemCardsHtml}
+          <p style="font-size:12.5px; color:#7c2d12; margin:6px 0 6px 0;">${escapeHtml(generalPromptText)}</p>
+          <textarea id="studentClarifyNote" rows="2" placeholder="Describe your clarification / updated plan..." oninput="this.classList.remove('input-invalid')"></textarea>
+          <div style="margin-top:8px; text-align:right;">
+            <button type="button" id="clarifySubmitBtn" class="btn btn-warn" onclick="submitStudentClarification(${Number(booking.rowNum)})">Submit Clarification &amp; Resubmit</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const canStudentEdit = !isObserver && isOwner && !isBlk && Number.isInteger(Number(booking.rowNum)) &&
+      (booking.status === 'PENDING' || booking.status === 'NEEDS CLARIFICATION');
+    const canStudentCancel = !isObserver && isOwner && !isBlk && Number.isInteger(Number(booking.rowNum)) &&
+      booking.status !== 'REJECTED';
+    const canDuplicate = !isObserver && !isBlk && (isOwner || effectiveIsTalt() || APP_DATA.isStaff) &&
+      Array.isArray(APP_DATA.projects) && APP_DATA.projects.length > 0;
+
+    window.SLOT_DETAIL_CURRENT = booking;
+
+    const eqRowsHtml = (booking.equipment || []).map(e =>
+      `<tr><td>${escapeHtml(e.fromLab === 'Yes' ? 'Yes' : 'No')}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td>${escapeHtml(e.approval || (e.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`
+    ).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No equipment requested</td></tr>';
+    const chRowsHtml = (booking.chemicals || []).map(c =>
+      `<tr><td>${escapeHtml(c.fromLab === 'Yes' ? 'Yes' : 'No')}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${c.concentration ? ' (' + escapeHtml(c.concentration) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td>${escapeHtml(c.approval || (c.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td></tr>`
+    ).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested</td></tr>';
+
+    const recordedFormHtml = isBlk ? '' : `
+      <div id="slotRecordedFormBox" class="hidden" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
+        <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📋 Recorded Booking Form</div>
+        <div style="font-weight:700; margin:6px 0 4px 0;">Equipment</div>
+        <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Item</th><th>Qty</th><th>Approval</th><th>Remark</th></tr></thead><tbody>${eqRowsHtml}</tbody></table></div>
+        <div style="font-weight:700; margin:6px 0 4px 0;">Chemicals</div>
+        <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Chemical</th><th>State/Conc</th><th>Qty</th><th>Approval</th></tr></thead><tbody>${chRowsHtml}</tbody></table></div>
+        <div style="margin-top:6px;"><strong>Procedure:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.procedure || '-')}</div></div>
+        <div style="margin-top:6px;"><strong>Waste Disposal:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.wasteDisposal || '-')}</div></div>
+        <div style="margin-top:6px;"><strong>Student Notes:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.notes || '-')}</div></div>
+      </div>
+    `;
+
+    const actionButtonsHtml = isBlk ? '' : `
+      <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="slotViewFormBtn" class="btn btn-secondary" onclick="toggleSlotRecordedForm()">📋 View Recorded Form</button>
+          ${canDuplicate ? `<button type="button" id="slotDuplicateBookingBtn" class="btn btn-secondary" onclick="duplicateCurrentSlotBooking()">📑 Book Again</button>` : ''}
+          ${canStudentEdit ? `<button type="button" id="slotEditBookingBtn" class="btn btn-primary" onclick="openStudentEditFromSlot(${Number(booking.rowNum)})">✏️ Edit Booking</button>` : ''}
+          ${canStudentCancel ? `<button type="button" id="slotCancelBookingBtn" class="btn btn-danger" onclick="cancelStudentBookingFromSlot(${Number(booking.rowNum)})">🚫 Cancel Booking</button>` : ''}
+        </div>
+        <div>${docLinkHtml}</div>
+      </div>
+    `;
+
+    const clarHistoryRows = typeof buildClarifyHistoryRowsHtml === 'function'
+      ? buildClarifyHistoryRowsHtml(booking.clarificationLog || [])
+      : '';
+    const clarHistorySectionHtml = clarHistoryRows ? `
+      <div style="margin-top:10px;">
+        <div style="font-size:12.5px; font-weight:700; color:#9a3412; margin-bottom:4px;">💬 Clarification Request &amp; Response Log</div>
+        <div class="table-responsive">
+          <table class="clarify-history-table">
+            <thead><tr><th style="width:50%;">Clarification Request (TALT)</th><th style="width:50%;">Student Response</th></tr></thead>
+            <tbody>${clarHistoryRows}</tbody>
+          </table>
+        </div>
+      </div>
+    ` : '';
+
+    const bodyEl = document.getElementById('modalBodyContent');
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="detail-row"><strong>Booking ID:</strong><span>${renderBookingIdBadge(booking.bookingId, booking.docUrl)}</span></div>
+        <div class="detail-row"><strong>Date &amp; Period:</strong><span>${escapeHtml(formatFrontendDate(booking.date))} — ${escapeHtml(booking.period)}</span></div>
+        <div class="detail-row"><strong>Status:</strong><span>${escapeHtml(booking.status)}</span></div>
+        <div class="detail-row"><strong>Assigned Lab Room:</strong><span>${escapeHtml(booking.labRoom || 'Pending Staff Assignment')}</span></div>
+        <div class="detail-row"><strong>Supervisor:</strong><span>${escapeHtml(supDisplay || 'Pending Staff Assignment')}</span></div>
+        <div class="detail-row"><strong>Members:</strong><span>${escapeHtml(booking.members)}</span></div>
+        <div class="detail-row"><strong>Science Teacher:</strong><span>${escapeHtml(booking.teacher)}</span></div>
+        <div class="detail-row"><strong>Staff Feedback / Remark:</strong><span>${escapeHtml(booking.feedback || '-')}</span></div>
+        ${clarHistorySectionHtml}
+        ${clarifyBoxHtml}
+        ${recordedFormHtml}
+        ${actionButtonsHtml}
+      `;
+    }
+    const modal = document.getElementById('slotDetailModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function openObserverQueueDetail(rowNum) {
+    const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum)) ||
+      (APP_DATA.pendingQueue || []).find(r => Number(r.rowNum) === Number(rowNum));
+    if (rec) openSlotDetailModal(rec);
+  }
+
+  function duplicateCurrentSlotBooking() {
+    if (window.SLOT_DETAIL_CURRENT && typeof duplicateBookingToForm === 'function') {
+      closeSlotModal();
+      duplicateBookingToForm(window.SLOT_DETAIL_CURRENT);
+    }
+  }
+
+  function toggleSlotRecordedForm() {
+    const box = document.getElementById('slotRecordedFormBox');
+    if (box && box.classList) box.classList.toggle('hidden');
+  }
+
+  async function cancelStudentBookingFromSlot(rowNum) {
+    if (isObserverView()) {
+      showAlertModal('Read-Only Access', 'Teachers and HoD have read-only access and cannot cancel bookings.', 'warn');
+      return;
+    }
+    const ok = await showConfirmModal(
+      'Cancel Lab Booking?',
+      'Are you sure you want to cancel this booking and release the lab slot?',
+      { isConfirm: true, okText: 'Yes, Cancel Booking', tone: 'error' }
+    );
+    if (!ok) return;
+
+    setGlobalLoading(true, 'Cancelling Booking...', 'Releasing slot and inventory');
+    const cancelBtn = document.getElementById('slotCancelBookingBtn');
+    const exec = withButtonLock(cancelBtn, 'Cancelling...', () =>
+      callServer('apiStudentCancelBooking', { rowNum: Number(rowNum), reason: 'Cancelled via Student Portal' })
+    );
+    exec.then(res => {
+      setGlobalLoading(false);
+      if (!res || !res.ok) {
+        showAlertModal('Cancellation Failed', (res && res.message) || 'Unable to cancel booking.', 'error');
+        return;
+      }
+      closeSlotModal();
+      showToast(res.message || 'Booking cancelled and slot released.', 'success', 9000);
+      loadInitialData();
+    }).catch(err => {
+      setGlobalLoading(false);
+      showAlertModal('Server Error', err.message || String(err), 'error');
+    });
+  }
+
+  function openStudentEditFromSlot(rowNum) {
+    if (isObserverView()) return;
+    const b = window.SLOT_DETAIL_CURRENT;
+    if (!b || Number(b.rowNum) !== Number(rowNum)) return;
+    closeSlotModal();
+    switchTab('studentTab', document.getElementById('navBookBtn'));
+    window.STUDENT_EDIT_ROW_NUM = Number(rowNum);
+
+    const banner = document.getElementById('studentEditBanner');
+    const bannerTxt = document.getElementById('studentEditBannerText');
+    if (banner && banner.classList) banner.classList.remove('hidden');
+    if (bannerTxt) bannerTxt.innerText = `✏️ Editing Booking ${b.bookingId} (${formatFrontendDate(b.date)} — ${b.period})`;
+    const draftBanner = document.getElementById('draftStatusBanner');
+    if (draftBanner && draftBanner.classList) draftBanner.classList.add('hidden');
+
+    const projSel = document.getElementById('projectSelect');
+    if (projSel) {
+      const pIdx = (APP_DATA.projects || []).findIndex(p =>
+        String(b.projectName || '').startsWith(`${p.projectId}:`) || b.projectName === p.name
+      );
+      if (pIdx >= 0) projSel.value = String(pIdx);
+      if (typeof onProjectChange === 'function') onProjectChange();
+      projSel.disabled = true;
+    }
+
+    const dateSel = document.getElementById('dateSelect');
+    if (dateSel) {
+      dateSel.value = b.date;
+      if (typeof onBookingDateChange === 'function') onBookingDateChange();
+      dateSel.disabled = true;
+    }
+
+    const periodSel = document.getElementById('periodSelect');
+    if (periodSel) {
+      periodSel.value = b.period;
+      periodSel.disabled = true;
+    }
+
+    const eqBody = document.getElementById('equipBody');
+    if (eqBody && typeof addEquipRow === 'function') {
+      eqBody.innerHTML = '';
+      const eqList = Array.isArray(b.equipment) && b.equipment.length ? b.equipment : [null];
+      eqList.forEach(item => addEquipRow(item));
+    }
+
+    const chBody = document.getElementById('chemBody');
+    if (chBody && typeof addChemRow === 'function') {
+      chBody.innerHTML = '';
+      const chList = Array.isArray(b.chemicals) && b.chemicals.length ? b.chemicals : [null];
+      chList.forEach(item => addChemRow(item));
+    }
+
+    const procEl = document.getElementById('procedureField');
+    const wasteEl = document.getElementById('wasteField');
+    const notesEl = document.getElementById('notesField');
+    if (procEl) procEl.value = b.procedure || '';
+    if (wasteEl) wasteEl.value = b.wasteDisposal || '';
+    if (notesEl) notesEl.value = b.notes || '';
+    const btn = document.getElementById('submitBtn');
+    if (btn) {
+      btn.innerText = 'Save Booking Changes';
+      if (btn.dataset) btn.dataset.origHtml = 'Save Booking Changes';
+    }
+  }
+
+  function closeSlotModal() {
+    const modal = document.getElementById('slotDetailModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function submitStudentClarification(rowNum) {
+    if (isObserverView()) {
+      showAlertModal('Read-Only Access', 'Teachers and HoD cannot submit clarifications.', 'warn');
+      return;
+    }
+    const ansEls = Array.from(document.querySelectorAll('#slotDetailModal .stu-clar-ans'));
+    const itemAnswers = [];
+    let missingItemAns = false;
+    ansEls.forEach(el => {
+      const val = (el.value || '').trim();
+      if (!val) {
+        missingItemAns = true;
+        if (el.classList) el.classList.add('input-invalid');
+      } else {
+        itemAnswers.push({
+          key: el.getAttribute ? (el.getAttribute('data-key') || '') : '',
+          label: el.getAttribute ? (el.getAttribute('data-label') || 'Item') : 'Item',
+          answer: val
+        });
+      }
+    });
+
+    const noteEl = document.getElementById('studentClarifyNote');
+    const note = noteEl ? noteEl.value.trim() : '';
+
+    if (ansEls.length > 0 && missingItemAns) {
+      showAlertModal('Clarification Incomplete', 'Please answer all flagged clarification questions before resubmitting.', 'warn');
+      return;
+    }
+    if (itemAnswers.length === 0 && !note) {
+      if (noteEl) {
+        if (noteEl.classList) noteEl.classList.add('input-invalid');
+        if (typeof noteEl.focus === 'function') noteEl.focus();
+      }
+      showAlertModal('Clarification Required', 'Please enter your clarification response before resubmitting.', 'warn');
+      return;
+    }
+
+    const btn = document.getElementById('clarifySubmitBtn');
+    showGlobalSpinner('Submitting Clarification...', 'Updating booking status, Google Doc tab & notifying Staff...');
+
+    withButtonLock(btn, 'Submitting...', () =>
+      callServer('apiSubmitStudentClarification', { rowNum: Number(rowNum), itemAnswers: itemAnswers, clarificationNote: note })
+    ).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        closeSlotModal();
+        showToast('Clarification submitted! Your booking is back in the Approval Queue for review.', 'success', 9000);
+        loadInitialData();
+      } else {
+        showAlertModal('Clarification Error', (res ? res.message : 'Unable to submit clarification'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', err && err.message ? err.message : 'Clarification failed', 'error');
+    });
+  }
+
+  function quickSelectBook(dateStr, periodLabel) {
+    if (isObserverView()) return;
+    const dateSel = document.getElementById('dateSelect');
+    if (dateSel) dateSel.value = dateStr;
+    if (typeof onBookingDateChange === 'function') onBookingDateChange();
+    const pSel = document.getElementById('periodSelect');
+    if (pSel && pSel.options) {
+      for (let i = 0; i < pSel.options.length; i++) {
+        if (pSel.options[i].value === periodLabel) pSel.selectedIndex = i;
+      }
+    }
+    if (typeof refreshSlotStock === 'function') refreshSlotStock();
+    switchTab('studentTab', document.getElementById('navBookBtn'));
+  }
+
+  function quickSelectBlock(dateStr, periodLabel, room) {
+    if (!effectiveIsTalt()) return;
+    const roomRadio = document.querySelector(`#blockRoomRadios input[name="blockRoomRadio"][value="${room}"]`);
+    if (roomRadio) roomRadio.checked = true;
+    if (!BLOCK_SLOTS.some(s => s.date === dateStr && s.period === periodLabel)) {
+      BLOCK_SLOTS.push({ date: dateStr, period: periodLabel });
+      if (typeof renderBlockSlots === 'function') renderBlockSlots();
+      if (typeof renderBlockWeekGrid === 'function') renderBlockWeekGrid();
+    }
+    switchTab('taltTab', document.getElementById('navBlockBtn'));
+  }
+
+  // --- My Bookings History & Status Count Pills ---
+  function openMyBookingDetail(rowNum) {
+    const b = (APP_DATA.myBookings || []).find(x => Number(x.rowNum) === Number(rowNum));
+    if (b) openSlotDetailModal(b);
+  }
+
+  function setMyBookingsStatusFilter(val) {
+    const sel = document.getElementById('myBookingsStatusFilter');
+    if (sel) sel.value = val;
+    renderMyBookings();
+  }
+
+  function renderMyBookings() {
+    const tbody = document.getElementById('myBookingsBody');
+    const pill = document.getElementById('myClarifyBadgePill');
+    const allMine = (APP_DATA.myBookings || []).slice().sort((a, b) => Number(b.rowNum) - Number(a.rowNum));
+    const clarCnt = allMine.filter(b => b.status === 'NEEDS CLARIFICATION').length;
+    if (pill) {
+      pill.textContent = `${clarCnt} Clarify`;
+      if (pill.classList) pill.classList.toggle('hidden', clarCnt <= 0);
+    }
+
+    const statusFilterEl = document.getElementById('myBookingsStatusFilter');
+    const statusF = (statusFilterEl ? statusFilterEl.value : '').trim();
+    const countPillsEl = document.getElementById('myBookingsCountPills');
+    if (countPillsEl) {
+      const counts = { '': allMine.length, 'PENDING': 0, 'NEEDS CLARIFICATION': 0, 'APPROVED': 0, 'REJECTED': 0 };
+      allMine.forEach(r => { if (counts[r.status] !== undefined) counts[r.status]++; });
+      const specs = [
+        { val: '', label: 'All' },
+        { val: 'PENDING', label: 'Pending' },
+        { val: 'NEEDS CLARIFICATION', label: 'Needs Clarify' },
+        { val: 'APPROVED', label: 'Approved' },
+        { val: 'REJECTED', label: 'Rejected' }
+      ];
+      countPillsEl.innerHTML = specs.map(sp => `
+        <button type="button" class="filter-pill ${statusF === sp.val ? 'active' : ''}" onclick="setMyBookingsStatusFilter('${escapeHtml(sp.val)}')">
+          <span>${escapeHtml(sp.label)}</span>
+          <span class="filter-pill-count">${counts[sp.val] || 0}</span>
+        </button>
+      `).join('');
+    }
+
+    if (!tbody) return;
+    const searchEl = document.getElementById('myBookingsSearch');
+    const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+
+    const rows = allMine.filter(r => {
+      if (statusF && String(r.status || '').trim() !== statusF) return false;
+      if (q) {
+        const hay = `${r.date || ''} ${r.period || ''} ${r.bookingId || ''} ${r.projectName || ''} ${r.labRoom || ''} ${r.supervisor || ''} ${r.status || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">No bookings found for your project(s).</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(r => {
+      const supDisp = getSupervisorDisplayName(r.supervisor);
+      const badgeCls = r.status === 'APPROVED' ? 'badge-approved'
+        : r.status === 'NEEDS CLARIFICATION' ? 'badge-clarify'
+        : r.status === 'REJECTED' ? 'badge-rejected' : 'badge-pending';
+      const btnText = r.status === 'NEEDS CLARIFICATION' ? 'Answer Clarify' : 'View Details';
+      const btnCls = r.status === 'NEEDS CLARIFICATION' ? 'btn btn-warn' : 'btn btn-secondary';
+      return `<tr>
+        <td><strong>${escapeHtml(formatFrontendDate(r.date))}</strong><br><span style="font-size:12px; color:#475569;">${escapeHtml(r.period)}</span></td>
+        <td>${renderBookingIdBadge(r.bookingId, r.docUrl)}</td>
+        <td>${escapeHtml(r.projectName)}</td>
+        <td>${escapeHtml(r.labRoom || 'Unassigned')}<br><span style="font-size:12px; color:#475569;">${escapeHtml(supDisp || 'Unassigned')}</span></td>
+        <td><span class="status-badge ${badgeCls}">${escapeHtml(r.status)}</span></td>
+        <td>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" class="${btnCls}" style="padding:5px 10px; min-height:32px; font-size:12px;" onclick="openMyBookingDetail(${Number(r.rowNum)})">${btnText}</button>
+            <button type="button" class="btn btn-secondary" style="padding:5px 9px; min-height:32px; font-size:12px;" onclick="duplicateBookingToForm(${Number(r.rowNum)})" title="Copy items & procedure to a new booking">📑 Book Again</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+</script>

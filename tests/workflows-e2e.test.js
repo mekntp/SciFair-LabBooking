@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles } = require('./helpers/gas-sandbox');
 
 const appDir = path.resolve(__dirname, '../App_Script');
 
@@ -450,9 +451,7 @@ function createWorkflowEnv(overrides = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js']) {
-    vm.runInContext(fs.readFileSync(path.join(appDir, f), 'utf8'), sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, appDir);
   sandbox.ECOSYSTEM_CONFIG = vm.runInContext('ECOSYSTEM_CONFIG', sandbox);
 
   return {

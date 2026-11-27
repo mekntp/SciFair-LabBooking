@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
@@ -351,18 +352,15 @@ function createV311Env(options = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js', '99_ProductionReset.js']) {
-    vm.runInContext(fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8'), sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, APP_SCRIPT_DIR);
 
   return { sandbox, studentSheets, backendSheets, docsStore, gmailSent, mailAppSent, docsBatchCalls };
 }
 
 function makeClientVm() {
-  const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
+  const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
   const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
-  const scriptMatch = apiHtml.match(/<script>([\s\S]*)<\/script>/);
-  assert(scriptMatch);
+  assert(clientJsCode);
 
   const docEls = {};
   const makeClassList = () => ({
@@ -404,7 +402,7 @@ function makeClientVm() {
           this.options.push(opt); this.children.push(opt);
           if (this.options.length === 1 && !opt.disabled) { this._value = opt.value; this._selectedIndex = 0; }
         },
-        querySelectorAll: () => [], querySelector: () => makeEl(`${id}_q`)
+        querySelectorAll: () => [], querySelector: () => makeEl(`${id}_q`), addEventListener: () => {}
       };
       el.classList = makeClassList();
       docEls[id] = el;
@@ -418,8 +416,11 @@ function makeClientVm() {
     alert: (m) => alerts.push(m),
     document: {
       getElementById: makeEl,
+      querySelector: () => null,
       querySelectorAll: () => [],
-      createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`)
+      createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`),
+      addEventListener: () => {},
+      removeEventListener: () => {}
     },
     Option: function (text, value) { return { text, value: value !== undefined ? value : text, disabled: false }; },
     google: {
@@ -432,11 +433,13 @@ function makeClientVm() {
         }
       }
     },
-    console, Date, Math, Array, Object, String, Number
+    console, Date, Math, Array, Object, String, Number, Set, Promise,
+    setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; },
+    clearTimeout: () => {}
   };
   vm.createContext(clientSandbox);
-  vm.runInContext(scriptMatch[1], clientSandbox);
-  return { clientSandbox, docEls, alerts, apiHtml, modalsHtml, getSubmittedPayload: () => rpcSubmittedPayload, resetSubmitted: () => { rpcSubmittedPayload = null; } };
+  vm.runInContext(clientJsCode, clientSandbox);
+  return { clientSandbox, docEls, alerts, modalsHtml, getSubmittedPayload: () => rpcSubmittedPayload, resetSubmitted: () => { rpcSubmittedPayload = null; } };
 }
 
 function runV311Tests() {

@@ -1,0 +1,57 @@
+# Changelog — Science Fair Lab Booking Portal
+
+All notable changes to Project 13 (**Lab Oops OS**) are documented chronologically below.
+
+---
+
+## [v3.3.0c] — 2026-11-27 *(On branch `feat/v3.3`, staging `/dev`)*
+### Documentation & Manifest Hygiene
+- Replaced 4 legacy space-named documentation files in `docs/` with AI-agent-first single-context markdown files (`README.md`, `docs/INDEX.md`, `docs/Project_Profile.md`, `docs/CODEBASE_MAP.md`, `docs/SCHEMA_CONTRACT.md`, `docs/ERROR_CODES.md`, `docs/RUNBOOK.md`, `docs/Planning.md`, `docs/DevLog.md`, `docs/CHANGELOG.md`, `docs/UAT_Checklist.md`, and `docs/adr/0001..0003`).
+- Deduplicated UAT IDs into sequential `UAT-01..UAT-42` covering both legacy invariants and all `v3.3.0a`/`v3.3.0b` upgrades.
+- Updated `tests/test-manifest.json` references from retired `ApiClient.html` to `Script_State.html` / `Script_CalendarViews.html` / `Script_BookingForm.html` / `Script_StaffWorkflows.html` + `07_BookingMutations.js` and documented `TC-V330B-01..06` & `TC-ONLINE-08..10`.
+
+---
+
+## [v3.3.0b] — 2026-11-27 *(On branch `feat/v3.3`, verified offline)*
+### Architecture & Modularization
+- Split monolithic `ApiClient.html` into 4 focused modules (`Script_State.html`, `Script_CalendarViews.html`, `Script_BookingForm.html`, `Script_StaffWorkflows.html`) loaded cleanly alongside `Script_Tutorial.html`; deleted `ApiClient.html`.
+- Split `06_Router.js` by moving all write RPC mutations (`apiSubmitStudentBooking`, `apiBlockLabClassSlots`, `apiProcessTaltDecision`, `apiUpdateBookingFromLog`, `apiSubmitStudentClarification`, `apiStudentCancelBooking`, `apiStudentUpdateBooking`, `apiCleanupDummyTestData`) into [07_BookingMutations.js](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/App_Script/07_BookingMutations.js) with shared `executeRpc_()` error handling and extracted database helpers in `02_DatabaseService.js`.
+- Consolidated 7 duplicated Node VM sheet/harness setups into [tests/helpers/gas-sandbox.js](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/tests/helpers/gas-sandbox.js) and merged `test/run_tests.js` into [tests/core-security.test.js](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/tests/core-security.test.js).
+
+### RBAC, UI/UX & Reliability Upgrades
+- **Teacher / HoD Read-Only Observer RBAC (`01_AuthService.js`, `06_Router.js`, `07_BookingMutations.js`):** Permitted `Teacher` and `HoD` accounts to view **Weekly View**, **Daily View**, **Approval Queue** (`View Details`), **Booking Logs** (`View Details`), and **Stats**, while hiding mutating tabs (`Lab Booking Form`, `My Bookings`, `Block Out Lab Class`) and blocking all write/admin RPCs server-side via `requireBookableAccess_()` & `requireStaffAccess_()` (`AUTH_DENIED`).
+- **Context-Aware Project Pill & Switcher Dropdown (`Header.html`, `Script_State.html`):** Hidden `#activeProjectPillWrap` in Staff Admin Mode and Teacher/HoD Observer Mode; visible for Students and Staff in **`Viewing as Student`** Simulator Mode with a click-to-open group selector dropdown (`#activeProjectDropdown`).
+- **Zero Native OS Dialogs + Long-Dwell Toasts (`Modals.html`, `Script_State.html`):** Eliminated all browser `alert()` / `confirm()` calls across `.html` files. Added `#appDialogModal` (`showAlertModal` / `showConfirmModal` + `Esc` close), Promise `callServer()` + `withButtonLock()` safety watchdog, and long-dwell `showToast()` (`9000ms` default, `>= 7500ms` floor, hover-pause, tap-hold, full word-wrap).
+- **Productivity & Analytics Features:** Added **Book Again / Duplicate** (`duplicateBookingToForm`), debounced `localStorage` **Auto-Save Form Draft**, **Weekly View** `Today` & `Your Team` visual highlights, clickable filter count pills (`All (N)`, `Pending (N)`, etc.) on **My Bookings** & **Booking Logs**, **Stats** Room Utilization & Top 5 Requested Gear cards, explicit exitable Student Simulator banner, Staff-isolated Stealth Admin Gateway, 2-row responsive mobile header (`<= 640px`), and read-only **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
+
+---
+
+## [v3.3.0a] — 2026-11-27 *(On branch `feat/v3.3`, pushed to `/dev`)*
+- Added Pattern A HUD spotlight onboarding tutorial (`Script_Tutorial.html`, `#btnOnboardingGuide` circled `?` header trigger, `#onboarding-tutorial-overlay`, `#tutorial-hud-card`) with 3 role tracks (`student`, `teacher`, `staff`), `Viewing as Student` perspective switching, and deep-link `?bookingId=` auto-start suppression.
+- Added 8-column `Backend!TutorialStatus` persistence with 6h RAM cache, fail-closed `apiMarkTutorialStatus()` RPC, and Stealth Gateway **Reset My Tutorial** button.
+
+---
+
+## [v3.2.5] — 2026-11-27 *(Production Baseline `/exec` `@5`, Git Tag `v3.2.5`)*
+- Promoted cumulative `v3.2.1a`–`v3.2.4c` features to production `/exec` (`@5`: `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`) and created frozen local snapshot `Archive/v3.2.5/`.
+
+---
+
+## [v3.2.4a–c] — 2026-11-27
+- Fixed student **My Bookings** rendering and `?bookingId=` deep-link auto-open in `initForm()`.
+- Added `parseInventoryStock_()` supporting `Unlimited` / `N/A` / `-` / `∞` / blank stock items while keeping numeric `0` blocked; hardened `apiUpdateBookingFromLog()` 12-col audit logging and formula sanitization.
+
+## [v3.2.3a–b] — 2026-11-27
+- Added TALT Google Chat Space webhook `cardsV2` rich multi-link notifications (`apiAdminSaveGChatWebhook`, `apiAdminTestGChatWebhook`) with `talt.muids@mahidol.ac.th` email restricted to the 7:00 AM Daily Digest.
+
+## [v3.2.1a–v3.2.2d] — 2026-11-26
+- Added Portal Card `?bookingId=` deep links, Student **My Bookings** view with pre-filled Edit & Cancel (`apiStudentUpdateBooking`, `apiStudentCancelBooking`), Mon–Fri weekly Room Blocker grid, row-split Doc & UI clarification tables, and colored item approval dropdowns.
+
+## [v3.2.0a] — 2026-11-25
+- Added full-scope `https://mail.google.com/` + `gmail.send` alias delivery (`authorizeGmailAliasOnce()` + `gas-gmail-alias-sender`), plain-text sorted Doc tables (`From Lab?`, preserved green `#188038` `{{Supervisor}}`), 21-col `Queue A–U`, 5-col Approval Queue opening `#reviewBookingModal` with Two-Step Clarify Mode, 2-col Doc `Clarification_Table`, and `P8` Autoclave block + `[Prep]`/`[Clean up]` purpose pills.
+
+## [v3.1.0a–v3.1.2a] — 2026-11-25
+- Adopted Google Doc `tabId` as canonical `Booking ID`, `Title+Name` supervisors (`Mr.Mek`), `Booking Logs` & `Stats` split with inline Editor diff emails, `"Thu, Nov-27"` frontend dates, Wed `P8 (30min)` acknowledgment modal, iPadOS `googledocs://` opener, CSS `subgrid` Weekly alignment, Docs API v1 + Drive v3 silent permissions, and isolated `Dummy: Test` cleanup.
+
+## [v1.0–v3.0.2b] — 2026-11-22 – 2026-11-25
+- Progressed from initial two-workbook prototype (`v1.0`–`v2.4.0b`) through fail-closed active-user auth, `ScriptLock`, formula sanitization, `Stats` telemetry, `ScriptProperties` externalization, and server-side Stealth PIN verification (`v3.0.2`).

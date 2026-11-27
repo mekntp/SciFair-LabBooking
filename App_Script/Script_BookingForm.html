@@ -1,0 +1,863 @@
+<script>
+  /**
+   * @file Script_BookingForm.html
+   * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, Autoclave rules, Wed P8 confirm, Auto-Save Draft (localStorage), Book Again / Duplicate prefill, and booking submit/edit handlers.
+   * @exports onProjectChange, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, addEquipRow, addEditEquipRow, addChemRow, addEditChemRow, duplicateBookingToForm, clearFormDraft, initBookingDraftListeners, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit
+   * @dependencies Script_State.html, Script_CalendarViews.html
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   */
+
+  let DRAFT_SAVE_TIMER = null;
+  let DRAFT_LISTENERS_ATTACHED = false;
+
+  function getBookingDraftStorageKey() {
+    const email = String((APP_DATA && APP_DATA.userEmail) || '').toLowerCase().trim();
+    const projSel = document.getElementById('projectSelect');
+    const proj = (APP_DATA && APP_DATA.projects && projSel) ? APP_DATA.projects[projSel.value] : null;
+    if (!email || !proj || !proj.projectId) return '';
+    return `scifair_draft_v1:${email}:${proj.projectId}`;
+  }
+
+  function updateDraftBanner(visible, text) {
+    const banner = document.getElementById('draftStatusBanner');
+    const txt = document.getElementById('draftStatusText');
+    if (txt && text) txt.innerText = text;
+    if (banner && banner.classList) banner.classList.toggle('hidden', !visible);
+  }
+
+  function saveFormDraftNow() {
+    if (window.STUDENT_EDIT_ROW_NUM || isObserverView()) return;
+    const key = getBookingDraftStorageKey();
+    if (!key) return;
+    const procEl = document.getElementById('procedureField');
+    const wasteEl = document.getElementById('wasteField');
+    const notesEl = document.getElementById('notesField');
+    const equipment = collectEquipRows('#equipBody', false);
+    const chemicals = collectChemRows('#chemBody');
+    const payload = {
+      savedAt: new Date().toISOString(),
+      procedure: procEl ? procEl.value : '',
+      wasteDisposal: wasteEl ? wasteEl.value : '',
+      notes: notesEl ? notesEl.value : '',
+      equipment: equipment || [],
+      chemicals: chemicals || []
+    };
+    const hasContent = Boolean(
+      payload.procedure.trim() ||
+      payload.wasteDisposal.trim() ||
+      payload.notes.trim() ||
+      payload.equipment.length > 0 ||
+      payload.chemicals.length > 0
+    );
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (!hasContent) {
+          localStorage.removeItem(key);
+          updateDraftBanner(false);
+        } else {
+          localStorage.setItem(key, JSON.stringify(payload));
+          updateDraftBanner(true, '💾 Draft auto-saved locally (equipment, chemicals & procedure)');
+        }
+      }
+    } catch (e) {}
+  }
+
+  function scheduleFormDraftSave() {
+    if (window.STUDENT_EDIT_ROW_NUM || isObserverView()) return;
+    if (DRAFT_SAVE_TIMER && typeof clearTimeout === 'function') clearTimeout(DRAFT_SAVE_TIMER);
+    if (typeof setTimeout === 'function') {
+      DRAFT_SAVE_TIMER = setTimeout(saveFormDraftNow, 300);
+    } else {
+      saveFormDraftNow();
+    }
+  }
+
+  function clearFormDraft(silent) {
+    const key = getBookingDraftStorageKey();
+    try {
+      if (key && typeof localStorage !== 'undefined') localStorage.removeItem(key);
+    } catch (e) {}
+    updateDraftBanner(false);
+    if (!silent) {
+      const procEl = document.getElementById('procedureField');
+      const wasteEl = document.getElementById('wasteField');
+      const notesEl = document.getElementById('notesField');
+      const eqBody = document.getElementById('equipBody');
+      const chBody = document.getElementById('chemBody');
+      if (procEl) procEl.value = '';
+      if (wasteEl) wasteEl.value = '';
+      if (notesEl) notesEl.value = '';
+      if (eqBody) { eqBody.innerHTML = ''; addEquipRow(); }
+      if (chBody) { chBody.innerHTML = ''; addChemRow(); }
+      showToast('Saved booking draft cleared.', 'info', 7500);
+    }
+  }
+
+  function restoreFormDraftIfAvailable() {
+    if (window.STUDENT_EDIT_ROW_NUM || isObserverView()) return;
+    const key = getBookingDraftStorageKey();
+    if (!key) return;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(key);
+      if (!raw) {
+        updateDraftBanner(false);
+        return;
+      }
+      const draft = JSON.parse(raw);
+      if (!draft || typeof draft !== 'object') return;
+      const procEl = document.getElementById('procedureField');
+      const wasteEl = document.getElementById('wasteField');
+      const notesEl = document.getElementById('notesField');
+      const formHasText = Boolean(
+        (procEl && procEl.value.trim()) ||
+        (wasteEl && wasteEl.value.trim()) ||
+        (notesEl && notesEl.value.trim())
+      );
+      if (formHasText) return;
+
+      if (procEl) procEl.value = draft.procedure || '';
+      if (wasteEl) wasteEl.value = draft.wasteDisposal || '';
+      if (notesEl) notesEl.value = draft.notes || '';
+      const eqBody = document.getElementById('equipBody');
+      const chBody = document.getElementById('chemBody');
+      if (eqBody && Array.isArray(draft.equipment) && draft.equipment.length > 0) {
+        eqBody.innerHTML = '';
+        draft.equipment.forEach(item => addEquipRow(item));
+      }
+      if (chBody && Array.isArray(draft.chemicals) && draft.chemicals.length > 0) {
+        chBody.innerHTML = '';
+        draft.chemicals.forEach(item => addChemRow(item));
+      }
+      updateDraftBanner(true, '💾 Restored saved draft for this project (Date & Period ready to pick)');
+    } catch (e) {}
+  }
+
+  function initBookingDraftListeners() {
+    if (DRAFT_LISTENERS_ATTACHED) return;
+    const form = document.getElementById('bookingForm');
+    if (!form || typeof form.addEventListener !== 'function') return;
+    DRAFT_LISTENERS_ATTACHED = true;
+    form.addEventListener('input', scheduleFormDraftSave);
+    form.addEventListener('change', scheduleFormDraftSave);
+  }
+
+  function populateBookingDateDropdown() {
+    const dateSel = document.getElementById('dateSelect');
+    if (!dateSel) return;
+    const prevVal = dateSel.value;
+    dateSel.innerHTML = '';
+    const allowedDates = getAllowedBookableDates();
+    let lastWeekMonday = null;
+
+    allowedDates.forEach(d => {
+      const meta = APP_DATA.dateMetaMap && APP_DATA.dateMetaMap[d];
+      if (meta) {
+        const curWeekMonday = formatDateYMD(getMondayOfDate(d));
+        if (lastWeekMonday && curWeekMonday !== lastWeekMonday) {
+          const sep = document.createElement('option');
+          sep.disabled = true;
+          sep.innerText = '──────────────────────────────';
+          if (sep.style) sep.style.color = '#94a3b8';
+          dateSel.appendChild(sep);
+        }
+        lastWeekMonday = curWeekMonday;
+        dateSel.add(new Option(`${formatFrontendDate(d)} — Day ${meta.dayType} | ${meta.bellSchedule}`, d));
+      }
+    });
+    if (prevVal && allowedDates.includes(prevVal)) {
+      dateSel.value = prevVal;
+    }
+    if (APP_DATA.projects && APP_DATA.projects.length > 0 && !isObserverView()) {
+      onBookingDateChange();
+    }
+  }
+
+  function onProjectChange() {
+    const projSel = document.getElementById('projectSelect');
+    const idx = projSel ? projSel.value : '';
+    const proj = APP_DATA.projects ? APP_DATA.projects[idx] : null;
+    if (!proj) return;
+    const gEl = document.getElementById('gradeField');
+    const mEl = document.getElementById('membersField');
+    const tEl = document.getElementById('teacherField');
+    if (gEl) gEl.value = proj.grade;
+    if (mEl) mEl.value = proj.members;
+    if (tEl) tEl.value = proj.teacher;
+    updateProjectBanner();
+    onBookingDateChange();
+    restoreFormDraftIfAvailable();
+    if (typeof renderWeekCalendar === 'function') renderWeekCalendar();
+    if (typeof renderCalendarGrid === 'function') renderCalendarGrid();
+  }
+
+  function onBookingDateChange() {
+    const projSel = document.getElementById('projectSelect');
+    const dateSel = document.getElementById('dateSelect');
+    const idx = projSel ? projSel.value : '';
+    const proj = APP_DATA.projects ? APP_DATA.projects[idx] : null;
+    const dateVal = dateSel ? dateSel.value : '';
+    if (!proj || !dateVal || !APP_DATA.dateMetaMap) return;
+    const meta = APP_DATA.dateMetaMap[dateVal];
+    const p8Label = (meta && meta.bellSchedule && meta.bellSchedule.toLowerCase() === 'wed') ? 'P8 (30min)' : 'P8';
+
+    const pSel = document.getElementById('periodSelect');
+    if (!pSel) return;
+    pSel.innerHTML = '';
+    if (effectiveIsTalt()) {
+      ['P4', 'P5', 'P6'].forEach(p => {
+        const suffix = p === proj.allowedLunch ? ` (${proj.grade} Lunch)` : '';
+        pSel.add(new Option(`${p}${suffix}`, p));
+      });
+      pSel.add(new Option(`${p8Label} (After-School - All Grades)`, p8Label));
+    } else {
+      pSel.add(new Option(`${proj.allowedLunch} (${proj.grade} Lunch)`, proj.allowedLunch));
+      pSel.add(new Option(`${p8Label} (After-School - All Grades)`, p8Label));
+    }
+    refreshSlotStock();
+  }
+
+  function stripAutoclavePrefix(rawName) {
+    return String(rawName || '').trim().replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim();
+  }
+
+  function isAutoclaveName(rawName) {
+    return stripAutoclavePrefix(rawName).toLowerCase() === 'autoclave';
+  }
+
+  function extractAutoclavePurpose(rawName) {
+    const m = String(rawName || '').trim().match(/^\[(Prep|Clean up)\]\s*Autoclave$/i);
+    if (!m) return '';
+    return m[1].toLowerCase() === 'prep' ? 'Prep' : 'Clean up';
+  }
+
+  function resolveClientStockKey(stockMap, rawName) {
+    const direct = String(rawName || '').trim();
+    if (stockMap && Object.prototype.hasOwnProperty.call(stockMap, direct)) return direct;
+    const base = stripAutoclavePrefix(direct);
+    if (stockMap && Object.prototype.hasOwnProperty.call(stockMap, base)) return base;
+    const baseLower = base.toLowerCase();
+    return Object.keys(stockMap || {}).find(k => k.toLowerCase() === baseLower) || null;
+  }
+
+  function refreshSlotStock() {
+    const dateEl = document.getElementById('dateSelect');
+    const periodEl = document.getElementById('periodSelect');
+    const date = dateEl ? dateEl.value : '';
+    const period = periodEl ? periodEl.value : '';
+    if (!date || !period) return;
+
+    document.querySelectorAll('#equipBody tr').forEach(tr => syncAutoclaveRowUI(tr, true));
+    document.querySelectorAll('#equipBody .stock-hint').forEach(hint => {
+      hint.innerHTML = '<span style="display:inline-flex; align-items:center; gap:4px;"><span class="spinner spinner-sm"></span> Checking live stock...</span>';
+    });
+
+    callServer('apiGetAvailableStockForSlot', date, period)
+      .then(res => {
+        LIVE_STOCK = (res && res.ok) ? res.data : (res || {});
+        document.querySelectorAll('#equipBody .eq-name').forEach(inp => updateRowStockHint(inp));
+      })
+      .catch(() => {
+        document.querySelectorAll('#equipBody .stock-hint').forEach(hint => { hint.innerText = ''; });
+      });
+  }
+
+  function buildInventoryPickerOptions(category) {
+    const items = (APP_DATA.inventory || []).filter(i => i.category === category);
+    return ['<option value="">-- Tap to pick from Lab Inventory --</option>']
+      .concat(items.map(i => {
+        const isUnlim = i.isUnlimited || String(i.totalStock || '').trim().toLowerCase() === 'unlimited';
+        const stockTag = isUnlim
+          ? 'Unlimited'
+          : `${i.totalStock}${i.unit ? ' ' + i.unit : ''}`;
+        return `<option value="${escapeHtml(i.name)}">${escapeHtml(i.name)} (${escapeHtml(stockTag)})</option>`;
+      }))
+      .join('');
+  }
+
+  function toggleAutoclaveTouchInfo(btn) {
+    const box = btn.closest('.autoclave-purpose-box');
+    const desc = box ? box.querySelector('.autoclave-touch-desc') : null;
+    if (desc && desc.classList) desc.classList.toggle('hidden');
+  }
+
+  function toggleFromLabTouchInfo(btn) {
+    const th = btn.closest('th');
+    const desc = th ? th.querySelector('.autoclave-touch-desc') : null;
+    if (desc && desc.classList) desc.classList.toggle('hidden');
+  }
+
+  function syncAutoclaveRowUI(tr, isMainForm) {
+    if (!tr || !tr.querySelector) return;
+    const nameInp = tr.querySelector('.eq-name');
+    const purposeBox = tr.querySelector('.autoclave-purpose-box');
+    const warnBox = tr.querySelector('.autoclave-p8-warn');
+    if (!nameInp || !purposeBox) return;
+
+    const isAuto = isAutoclaveName(nameInp.value);
+    if (purposeBox.classList) purposeBox.classList.toggle('hidden', !isAuto);
+
+    if (warnBox && warnBox.classList) {
+      const pVal = document.getElementById('periodSelect') ? String(document.getElementById('periodSelect').value || '').trim() : '';
+      const blocked = isAuto && isMainForm !== false && pVal.startsWith('P8');
+      warnBox.classList.toggle('hidden', !blocked);
+    }
+  }
+
+  function createEquipRowElement(item, includeStockHint) {
+    const tr = document.createElement('tr');
+    const acGroup = `eqAcPurpose_${++EQUIP_ROW_UID}`;
+    const isMainForm = Boolean(includeStockHint);
+    if (!tr.dataset) tr.dataset = {};
+    tr.dataset.approval = (item && item.approval) ? String(item.approval) : '';
+    tr.dataset.remark = (item && item.remark) ? String(item.remark) : '';
+
+    tr.innerHTML = `
+      <td>
+        <select class="eq-from" onchange="toggleEquipInput(this)">
+          <option value="No. Bring your own" selected>No. Bring your own</option>
+          <option value="Yes">Yes</option>
+        </select>
+      </td>
+      <td>
+        <select class="eq-quick-pick inv-quick-pick hidden" onchange="onQuickPickEquip(this)">${buildInventoryPickerOptions('Equipment')}</select>
+        <input type="text" class="eq-name" placeholder="Enter item name (bring own)" oninput="updateRowStockHint(this)">
+        <div class="autoclave-purpose-box hidden">
+          <div style="font-weight:700; color:#0f3d68; margin-bottom:5px;">Autoclave Purpose (Required — not allowed on P8):</div>
+          <div class="autoclave-purpose-row">
+            <div class="autoclave-pill-opt">
+              <label class="radio-pill" style="min-height:36px; padding:4px 10px;">
+                <input type="radio" class="eq-ac-purpose" name="${acGroup}" value="Prep">
+                <span>[Prep]</span>
+              </label>
+              <span class="autoclave-tooltip">Sterilize tools/media before exp.</span>
+            </div>
+            <div class="autoclave-pill-opt">
+              <label class="radio-pill" style="min-height:36px; padding:4px 10px;">
+                <input type="radio" class="eq-ac-purpose" name="${acGroup}" value="Clean up">
+                <span>[Clean up]</span>
+              </label>
+              <span class="autoclave-tooltip">Disinfect waste after exp.</span>
+            </div>
+            <button type="button" class="autoclave-touch-info" aria-label="Show purpose details" onclick="toggleAutoclaveTouchInfo(this)">i</button>
+          </div>
+          <div class="autoclave-touch-desc hidden"><b>[Prep]:</b> Sterilize tools/media before exp. &bull; <b>[Clean up]:</b> Disinfect waste after exp.</div>
+          <div class="autoclave-p8-warn hidden">⛔ Autoclave is not allowed for Period 8 (P8) sessions. Choose P4/P5/P6 or remove Autoclave.</div>
+        </div>
+        ${includeStockHint ? '<div class="stock-hint"></div>' : ''}
+      </td>
+      <td><input type="number" class="eq-qty" min="1" step="1"></td>
+      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove(); scheduleFormDraftSave();">X</button></td>
+    `;
+    if (item && typeof item === 'object' && tr.querySelector) {
+      const fromSel = tr.querySelector('.eq-from');
+      if (fromSel) {
+        fromSel.value = item.fromLab === 'Yes' ? 'Yes' : 'No. Bring your own';
+        toggleEquipInput(fromSel);
+      }
+      const nameInp = tr.querySelector('.eq-name');
+      const acPurpose = extractAutoclavePurpose(item.name);
+      if (nameInp) {
+        nameInp.value = acPurpose ? 'Autoclave' : String(item.name || '');
+      }
+      if (acPurpose) {
+        const rMatch = tr.querySelector(`.eq-ac-purpose[value="${acPurpose}"]`);
+        if (rMatch) rMatch.checked = true;
+      }
+      const picker = tr.querySelector('.eq-quick-pick');
+      if (picker && fromSel && fromSel.value === 'Yes' && nameInp) {
+        picker.value = nameInp.value;
+      }
+      const qtyEl = tr.querySelector('.eq-qty');
+      if (qtyEl) qtyEl.value = item.qty != null ? String(item.qty) : '';
+      syncAutoclaveRowUI(tr, isMainForm);
+      if (includeStockHint && nameInp) updateRowStockHint(nameInp);
+    }
+    return tr;
+  }
+
+  function addEquipRow(item) {
+    const body = document.getElementById('equipBody');
+    if (body) body.appendChild(createEquipRowElement(item, true));
+  }
+
+  function addEditEquipRow(item) {
+    const body = document.getElementById('editEquipBody');
+    if (body) body.appendChild(createEquipRowElement(item, false));
+  }
+
+  function onQuickPickEquip(picker) {
+    const tr = picker.closest('tr');
+    const nameInput = tr.querySelector('.eq-name');
+    if (picker.value) {
+      nameInput.value = picker.value;
+      updateRowStockHint(nameInput);
+      scheduleFormDraftSave();
+    }
+  }
+
+  function toggleEquipInput(sel) {
+    const tr = sel.closest('tr');
+    const nameInput = tr.querySelector('.eq-name');
+    const picker = tr.querySelector('.eq-quick-pick');
+    const hint = tr.querySelector('.stock-hint');
+    if (sel.value === 'Yes') {
+      if (typeof nameInput.setAttribute === 'function') nameInput.setAttribute('list', 'equipDatalist');
+      nameInput.placeholder = 'Type or pick from lab inventory...';
+      if (picker) {
+        picker.innerHTML = buildInventoryPickerOptions('Equipment');
+        if (picker.classList) picker.classList.remove('hidden');
+      }
+    } else {
+      if (typeof nameInput.removeAttribute === 'function') nameInput.removeAttribute('list');
+      nameInput.placeholder = 'Enter item name (bring own)';
+      if (picker && picker.classList) picker.classList.add('hidden');
+      if (hint) hint.innerText = '';
+    }
+    updateRowStockHint(nameInput);
+  }
+
+  function updateRowStockHint(input) {
+    const tr = input.closest ? input.closest('tr') : null;
+    if (!tr || !tr.querySelector) return;
+    const isMainForm = Boolean(tr.closest('#equipBody'));
+    syncAutoclaveRowUI(tr, isMainForm);
+    const hint = tr.querySelector('.stock-hint');
+    if (!hint) return;
+    const fromLab = tr.querySelector('.eq-from').value;
+    const qtyInput = tr.querySelector('.eq-qty');
+    const stockKey = fromLab === 'Yes' ? resolveClientStockKey(LIVE_STOCK, input.value) : null;
+    if (stockKey) {
+      const avail = LIVE_STOCK[stockKey];
+      if (avail === 'Unlimited') {
+        hint.innerText = 'Remaining stock for this slot: Unlimited (non-counting)';
+        if (typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
+      } else {
+        hint.innerText = `Remaining stock for this slot: ${avail}`;
+        qtyInput.max = avail;
+      }
+    } else {
+      hint.innerText = '';
+      if (typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
+    }
+  }
+
+  function createChemRowElement(item) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <select class="ch-from" onchange="toggleChemInput(this)">
+          <option value="No. Bring your own" selected>No. Bring your own</option>
+          <option value="Yes">Yes</option>
+        </select>
+      </td>
+      <td>
+        <select class="ch-quick-pick inv-quick-pick hidden" onchange="onQuickPickChem(this)">${buildInventoryPickerOptions('Chemical')}</select>
+        <input type="text" class="ch-name" placeholder="Chemical name" oninput="autoDetectChemState(this)">
+      </td>
+      <td>
+        <select class="ch-state" onchange="onChemStateChange(this)">
+          <option value="Solid">Solid</option>
+          <option value="Liquid">Liquid</option>
+        </select>
+        <input type="text" class="ch-conc hidden" placeholder="Concentration (e.g., 1M)" style="margin-top:4px;">
+      </td>
+      <td><input type="number" class="ch-qty" min="0.1" step="any"></td>
+      <td><input type="text" class="ch-unit" value="g" readonly></td>
+      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove(); scheduleFormDraftSave();">X</button></td>
+    `;
+    if (item && typeof item === 'object' && tr.querySelector) {
+      const fromSel = tr.querySelector('.ch-from');
+      if (fromSel) {
+        fromSel.value = item.fromLab === 'Yes' ? 'Yes' : 'No. Bring your own';
+        toggleChemInput(fromSel);
+      }
+      const nameInp = tr.querySelector('.ch-name');
+      if (nameInp) nameInp.value = String(item.name || '');
+      const picker = tr.querySelector('.ch-quick-pick');
+      if (picker && fromSel && fromSel.value === 'Yes' && nameInp) {
+        picker.value = nameInp.value;
+      }
+      const stateSel = tr.querySelector('.ch-state');
+      if (stateSel) {
+        stateSel.value = item.state === 'Liquid' ? 'Liquid' : 'Solid';
+        onChemStateChange(stateSel);
+      }
+      const concInp = tr.querySelector('.ch-conc');
+      const qtyInp = tr.querySelector('.ch-qty');
+      const unitInp = tr.querySelector('.ch-unit');
+      if (concInp) concInp.value = String(item.concentration || '');
+      if (qtyInp) qtyInp.value = item.qty != null ? String(item.qty) : '';
+      if (item.unit && unitInp) unitInp.value = String(item.unit);
+    }
+    return tr;
+  }
+
+  function addChemRow(item) {
+    const body = document.getElementById('chemBody');
+    if (body) body.appendChild(createChemRowElement(item));
+  }
+
+  function addEditChemRow(item) {
+    const body = document.getElementById('editChemBody');
+    if (body) body.appendChild(createChemRowElement(item));
+  }
+
+  function onQuickPickChem(picker) {
+    const tr = picker.closest('tr');
+    const nameInput = tr.querySelector('.ch-name');
+    if (picker.value) {
+      nameInput.value = picker.value;
+      autoDetectChemState(nameInput);
+      scheduleFormDraftSave();
+    }
+  }
+
+  function toggleChemInput(sel) {
+    const tr = sel.closest('tr');
+    const nameInput = tr.querySelector('.ch-name');
+    const picker = tr.querySelector('.ch-quick-pick');
+    if (sel.value === 'Yes') {
+      if (typeof nameInput.setAttribute === 'function') nameInput.setAttribute('list', 'chemDatalist');
+      nameInput.placeholder = 'Search or pick lab chemicals...';
+      if (picker) {
+        picker.innerHTML = buildInventoryPickerOptions('Chemical');
+        if (picker.classList) picker.classList.remove('hidden');
+      }
+    } else {
+      if (typeof nameInput.removeAttribute === 'function') nameInput.removeAttribute('list');
+      nameInput.placeholder = 'Chemical name';
+      if (picker && picker.classList) picker.classList.add('hidden');
+    }
+  }
+
+  function onChemStateChange(sel) {
+    const tr = sel.closest('tr');
+    const conc = tr.querySelector('.ch-conc');
+    const unit = tr.querySelector('.ch-unit');
+    if (sel.value === 'Liquid') {
+      if (conc && conc.classList) conc.classList.remove('hidden');
+      if (unit) unit.value = 'mL';
+    } else {
+      if (conc && conc.classList) conc.classList.add('hidden');
+      if (conc) conc.value = '';
+      if (unit) unit.value = 'g';
+    }
+  }
+
+  function autoDetectChemState(input) {
+    const match = (APP_DATA.inventory || []).find(i => i.category === 'Chemical' && i.name === input.value);
+    if (match && (match.type === 'Solid' || match.type === 'Liquid')) {
+      const stateSel = input.closest('tr').querySelector('.ch-state');
+      stateSel.value = match.type;
+      onChemStateChange(stateSel);
+    }
+  }
+
+  /**
+   * Copies equipment, chemicals, procedure, waste plan, and notes from an existing booking
+   * into the Lab Booking Form without locking Date/Period so teams can quickly re-book.
+   * @param {number|Object} bookingOrRowNum
+   */
+  function duplicateBookingToForm(bookingOrRowNum) {
+    if (isObserverView()) return;
+    let source = null;
+    if (bookingOrRowNum && typeof bookingOrRowNum === 'object') {
+      source = bookingOrRowNum;
+    } else {
+      const rNum = Number(bookingOrRowNum);
+      source = (APP_DATA.myBookings || []).find(b => Number(b.rowNum) === rNum) ||
+        (APP_DATA.allQueueRecords || []).find(b => Number(b.rowNum) === rNum) ||
+        (APP_DATA.activeBookings || []).find(b => Number(b.rowNum) === rNum);
+    }
+    if (!source) return;
+
+    cancelStudentEditMode();
+    switchTab('studentTab', document.getElementById('navBookBtn'));
+
+    const projSel = document.getElementById('projectSelect');
+    if (projSel && Array.isArray(APP_DATA.projects) && APP_DATA.projects.length > 0) {
+      const pIdx = APP_DATA.projects.findIndex(p =>
+        source.projectId === p.projectId ||
+        String(source.projectName || '').startsWith(`${p.projectId}:`) ||
+        source.projectName === p.name
+      );
+      if (pIdx >= 0) {
+        projSel.value = String(pIdx);
+        onProjectChange();
+      }
+    }
+
+    const eqBody = document.getElementById('equipBody');
+    if (eqBody) {
+      eqBody.innerHTML = '';
+      const eqList = Array.isArray(source.equipment) && source.equipment.length > 0
+        ? source.equipment.map(it => Object.assign({}, it, { approval: '', remark: '' }))
+        : [null];
+      eqList.forEach(it => addEquipRow(it));
+    }
+
+    const chBody = document.getElementById('chemBody');
+    if (chBody) {
+      chBody.innerHTML = '';
+      const chList = Array.isArray(source.chemicals) && source.chemicals.length > 0
+        ? source.chemicals.map(ch => Object.assign({}, ch, { approval: '', remark: '' }))
+        : [null];
+      chList.forEach(ch => addChemRow(ch));
+    }
+
+    const procEl = document.getElementById('procedureField');
+    const wasteEl = document.getElementById('wasteField');
+    const notesEl = document.getElementById('notesField');
+    if (procEl) procEl.value = source.procedure || '';
+    if (wasteEl) wasteEl.value = source.wasteDisposal || '';
+    if (notesEl) notesEl.value = source.notes || '';
+
+    saveFormDraftNow();
+    const dateSel = document.getElementById('dateSelect');
+    if (dateSel && typeof dateSel.focus === 'function') dateSel.focus();
+    showToast(`Copied items & procedure from ${source.bookingId || 'previous booking'}. Select a new Date & Period to submit.`, 'info', 9000);
+  }
+
+  function showBookingResultModal(bookingId, tabTitle, docUrl) {
+    const safeUrl = safeDocUrl(docUrl);
+    const titleEl = document.getElementById('resultModalTitle');
+    const bodyEl = document.getElementById('resultModalBody');
+    if (titleEl) titleEl.innerText = `✅ Booking Submitted (${bookingId})`;
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <p style="margin-top:0;">Your booking request has been queued as <strong>PENDING</strong> and added to your Project Google Doc.</p>
+        <div class="detail-row"><strong>Booking ID:</strong><span>${renderBookingIdBadge(bookingId, docUrl)}</span></div>
+        ${tabTitle ? `<div class="detail-row"><strong>Doc Tab Title:</strong><span>${escapeHtml(tabTitle)}</span></div>` : ''}
+      `;
+    }
+    const linkBtn = document.getElementById('resultDocLinkBtn');
+    if (linkBtn) {
+      if (docUrl && safeUrl !== '#') {
+        linkBtn.href = safeUrl;
+        if (linkBtn.classList) linkBtn.classList.remove('hidden');
+      } else if (linkBtn.classList) {
+        linkBtn.classList.add('hidden');
+      }
+    }
+    const modal = document.getElementById('bookingResultModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeBookingResultModal() {
+    const modal = document.getElementById('bookingResultModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function toggleWedP8ProceedButton(checked) {
+    const btn = document.getElementById('wedP8ProceedBtn');
+    if (btn) btn.disabled = !checked;
+  }
+
+  function openWedP8ConfirmModal(payload) {
+    PENDING_WED_P8_PAYLOAD = payload;
+    const lbl = document.getElementById('wedP8DateLabel');
+    if (lbl) lbl.innerText = `${formatFrontendDate(payload.date)} (${payload.period})`;
+    const chk = document.getElementById('wedP8AckCheck');
+    if (chk) chk.checked = false;
+    toggleWedP8ProceedButton(false);
+    const modal = document.getElementById('wedP8ConfirmModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeWedP8ConfirmModal() {
+    PENDING_WED_P8_PAYLOAD = null;
+    const modal = document.getElementById('wedP8ConfirmModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function confirmWedP8AndSubmit() {
+    const chk = document.getElementById('wedP8AckCheck');
+    if (!chk || !chk.checked || !PENDING_WED_P8_PAYLOAD) return;
+    const payload = PENDING_WED_P8_PAYLOAD;
+    closeWedP8ConfirmModal();
+    executeStudentBookingSubmission(payload);
+  }
+
+  function isWednesdayShortP8Session(dateStr, period) {
+    const cleanP = String(period || '').trim();
+    if (cleanP.toLowerCase().includes('30min')) return true;
+    const meta = (APP_DATA.dateMetaMap && dateStr) ? APP_DATA.dateMetaMap[dateStr] : null;
+    return Boolean(meta && meta.bellSchedule && String(meta.bellSchedule).toLowerCase() === 'wed' && cleanP.startsWith('P8'));
+  }
+
+  function collectEquipRows(tbodySelector, validateAutoclave, selectedPeriod) {
+    const trs = Array.from(document.querySelectorAll(`${tbodySelector} tr`));
+    const out = [];
+    let autoclaveCount = 0;
+
+    for (const tr of trs) {
+      const fromLab = tr.querySelector('.eq-from').value;
+      let rawName = tr.querySelector('.eq-name').value.trim();
+      const qty = tr.querySelector('.eq-qty').value.trim();
+      if (rawName === '' || qty === '' || Number(qty) <= 0) continue;
+
+      if (isAutoclaveName(rawName)) {
+        autoclaveCount++;
+        const purposeRadio = tr.querySelector('.eq-ac-purpose:checked');
+        const purpose = purposeRadio ? purposeRadio.value : extractAutoclavePurpose(rawName);
+        if (validateAutoclave) {
+          if (String(selectedPeriod || '').trim().startsWith('P8')) {
+            showAlertModal('Autoclave Blocked on P8', '⛔ Autoclave is not allowed for Period 8 (P8) sessions. Please choose another period or remove Autoclave.', 'warn');
+            return null;
+          }
+          if (!purpose) {
+            showAlertModal('Autoclave Purpose Required', 'Please choose [Prep] or [Clean up] purpose for the Autoclave.', 'warn');
+            return null;
+          }
+          if (autoclaveCount > 1) {
+            showAlertModal('Multiple Autoclave Entries', 'Only one Autoclave purpose ([Prep] or [Clean up]) may be requested per session.', 'warn');
+            return null;
+          }
+        }
+        if (purpose) {
+          rawName = `[${purpose}] Autoclave`;
+        }
+      }
+
+      const eqObj = { fromLab: fromLab, name: rawName, qty: qty };
+      if (tr.dataset && tr.dataset.approval) eqObj.approval = tr.dataset.approval;
+      if (tr.dataset && tr.dataset.remark) eqObj.remark = tr.dataset.remark;
+      out.push(eqObj);
+    }
+    return out;
+  }
+
+  function collectChemRows(tbodySelector) {
+    return Array.from(document.querySelectorAll(`${tbodySelector} tr`)).map(tr => ({
+      fromLab: tr.querySelector('.ch-from').value,
+      name: tr.querySelector('.ch-name').value.trim(),
+      state: tr.querySelector('.ch-state').value,
+      concentration: tr.querySelector('.ch-conc').value.trim(),
+      qty: tr.querySelector('.ch-qty').value.trim(),
+      unit: tr.querySelector('.ch-unit').value
+    })).filter(ch => ch.name !== '' && ch.qty !== '' && Number(ch.qty) > 0 && (ch.state !== 'Liquid' || ch.concentration !== ''));
+  }
+
+  function cancelStudentEditMode() {
+    window.STUDENT_EDIT_ROW_NUM = null;
+    const banner = document.getElementById('studentEditBanner');
+    if (banner && banner.classList) banner.classList.add('hidden');
+    const dateSel = document.getElementById('dateSelect');
+    const periodSel = document.getElementById('periodSelect');
+    const projSel = document.getElementById('projectSelect');
+    if (dateSel) dateSel.disabled = false;
+    if (periodSel) periodSel.disabled = false;
+    if (projSel) projSel.disabled = (APP_DATA.projects && APP_DATA.projects.length === 1 && !effectiveIsTalt() && !(APP_DATA.isStaff || APP_DATA.isTalt));
+    const btn = document.getElementById('submitBtn');
+    if (btn) {
+      btn.innerText = 'Submit Lab Booking';
+      if (btn.dataset) btn.dataset.origHtml = 'Submit Lab Booking';
+    }
+    restoreFormDraftIfAvailable();
+  }
+
+  function handleStudentSubmit(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (isObserverView()) {
+      showAlertModal('Read-Only Access', 'Teachers and HoD have read-only access and cannot submit bookings.', 'warn');
+      return;
+    }
+
+    const projSel = document.getElementById('projectSelect');
+    const proj = projSel && APP_DATA.projects ? APP_DATA.projects[projSel.value] : null;
+    if (!proj) {
+      showAlertModal('No Project Selected', 'Your account is not linked to an active Science Fair project.', 'error');
+      return;
+    }
+    const reqDate = document.getElementById('dateSelect').value;
+    const reqPeriod = document.getElementById('periodSelect').value;
+    const equipment = collectEquipRows('#equipBody', true, reqPeriod);
+    if (equipment === null) return;
+    const chemicals = collectChemRows('#chemBody');
+
+    const payload = {
+      projectId: proj.projectId,
+      projectName: proj.name,
+      grade: proj.grade,
+      members: proj.members,
+      memberEmails: proj.emails,
+      teacher: proj.teacher,
+      docUrl: proj.docUrl,
+      date: reqDate,
+      period: reqPeriod,
+      equipment: equipment,
+      chemicals: chemicals,
+      procedure: document.getElementById('procedureField').value,
+      wasteDisposal: document.getElementById('wasteField').value,
+      notes: document.getElementById('notesField').value
+    };
+
+    if (window.STUDENT_EDIT_ROW_NUM) {
+      const btn = document.getElementById('submitBtn');
+      setGlobalLoading(true, 'Saving Booking Changes...', 'Updating Queue, Doc & sending diff email');
+      withButtonLock(btn, 'Saving Changes...', () =>
+        callServer('apiStudentUpdateBooking', {
+          rowNum: Number(window.STUDENT_EDIT_ROW_NUM),
+          equipment: equipment,
+          chemicals: chemicals,
+          procedure: payload.procedure,
+          wasteDisposal: payload.wasteDisposal,
+          notes: payload.notes
+        })
+      ).then(res => {
+        setGlobalLoading(false);
+        if (!res || !res.ok) {
+          showAlertModal('Update Failed', (res && res.message) || 'Unable to update booking.', 'error');
+          return;
+        }
+        cancelStudentEditMode();
+        showToast(res.message || 'Booking updated successfully.', 'success', 9000);
+        loadInitialData();
+      }).catch(err => {
+        setGlobalLoading(false);
+        showAlertModal('Server Error', err.message || String(err), 'error');
+      });
+      return;
+    }
+
+    if (isWednesdayShortP8Session(payload.date, payload.period)) {
+      openWedP8ConfirmModal(payload);
+      return;
+    }
+
+    executeStudentBookingSubmission(payload);
+  }
+
+  function executeStudentBookingSubmission(payload) {
+    const btn = document.getElementById('submitBtn');
+    showGlobalSpinner('Submitting Lab Booking...', 'Generating Google Doc tab & reserving slot stock');
+
+    withButtonLock(btn, 'Creating Booking Tab in Project Doc...', () =>
+      callServer('apiSubmitStudentBooking', payload)
+    ).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        const bookingId = (res.data && res.data.bookingId) || res.bookingId;
+        const docUrl = (res.data && res.data.docUrl) || res.docUrl;
+        const tabTitle = (res.data && res.data.tabTitle) || '';
+        clearFormDraft(true);
+        document.getElementById('procedureField').value = '';
+        document.getElementById('wasteField').value = '';
+        document.getElementById('notesField').value = '';
+        document.getElementById('equipBody').innerHTML = '';
+        document.getElementById('chemBody').innerHTML = '';
+        addEquipRow();
+        addChemRow();
+        showBookingResultModal(bookingId, tabTitle, docUrl);
+        showToast(`Booking ${bookingId} submitted and added to your Google Doc.`, 'success', 9500);
+        loadInitialData();
+      } else {
+        showAlertModal('Booking Submission Failed', (res ? res.message : 'Unknown error'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', err.message || String(err), 'error');
+    });
+  }
+</script>
