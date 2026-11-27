@@ -501,6 +501,7 @@
             window.APP_DATA.tutorialStatus = res.data;
           }
           if (typeof closeStealthModal === 'function') closeStealthModal();
+          if (typeof showToast === 'function') showToast('Onboarding tutorial reset. Replaying guide from Step 1.', 'info', 8000);
           startGuidedTutorial({ manual: false });
         })
         .withFailureHandler(function(err) {

@@ -326,6 +326,10 @@ function createV330Env(options = {}) {
     h.clientCtx.duplicateBookingToForm(3); // t.approved1 rowNum=3
     assert.strictEqual(h.elements['procedureField'].value, 'Step 1');
     assert.strictEqual(h.elements['wasteField'].value, 'Organic waste');
+    assert.strictEqual(h.elements['dateSelect'].value, '', 'Book Again must clear Date selector');
+    assert.strictEqual(h.elements['periodSelect'].value, '', 'Book Again must clear Period selector');
+    h.clientCtx.handleStudentSubmit();
+    assert(h.elements['appDialogTitle'].innerText.includes('Select Date & Period'), 'Submitting Book Again before choosing Date & Period must show #appDialogModal warning');
 
     // 3. Auto-save draft saved in localStorage & restored cleanly
     const draftKey = h.clientCtx.getBookingDraftStorageKey();

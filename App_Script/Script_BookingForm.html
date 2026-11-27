@@ -142,11 +142,14 @@
     form.addEventListener('change', scheduleFormDraftSave);
   }
 
-  function populateBookingDateDropdown() {
+  function populateBookingDateDropdown(startEmpty) {
     const dateSel = document.getElementById('dateSelect');
     if (!dateSel) return;
-    const prevVal = dateSel.value;
+    const prevVal = startEmpty ? '' : dateSel.value;
     dateSel.innerHTML = '';
+    if (startEmpty) {
+      dateSel.add(new Option('-- Select Date --', ''));
+    }
     const allowedDates = getAllowedBookableDates();
     let lastWeekMonday = null;
 
@@ -165,7 +168,9 @@
         dateSel.add(new Option(`${formatFrontendDate(d)} — Day ${meta.dayType} | ${meta.bellSchedule}`, d));
       }
     });
-    if (prevVal && allowedDates.includes(prevVal)) {
+    if (startEmpty) {
+      dateSel.value = '';
+    } else if (prevVal && allowedDates.includes(prevVal)) {
       dateSel.value = prevVal;
     }
     if (APP_DATA.projects && APP_DATA.projects.length > 0 && !isObserverView()) {
@@ -194,14 +199,21 @@
   function onBookingDateChange() {
     const projSel = document.getElementById('projectSelect');
     const dateSel = document.getElementById('dateSelect');
+    const pSel = document.getElementById('periodSelect');
     const idx = projSel ? projSel.value : '';
     const proj = APP_DATA.projects ? APP_DATA.projects[idx] : null;
     const dateVal = dateSel ? dateSel.value : '';
+    if (!dateVal && pSel) {
+      pSel.innerHTML = '';
+      pSel.add(new Option('-- Select Period --', ''));
+      pSel.value = '';
+      refreshSlotStock();
+      return;
+    }
     if (!proj || !dateVal || !APP_DATA.dateMetaMap) return;
     const meta = APP_DATA.dateMetaMap[dateVal];
     const p8Label = (meta && meta.bellSchedule && meta.bellSchedule.toLowerCase() === 'wed') ? 'P8 (30min)' : 'P8';
 
-    const pSel = document.getElementById('periodSelect');
     if (!pSel) return;
     pSel.innerHTML = '';
     if (effectiveIsTalt()) {
@@ -613,6 +625,7 @@
     if (wasteEl) wasteEl.value = source.wasteDisposal || '';
     if (notesEl) notesEl.value = source.notes || '';
 
+    populateBookingDateDropdown(true);
     saveFormDraftNow();
     const dateSel = document.getElementById('dateSelect');
     if (dateSel && typeof dateSel.focus === 'function') dateSel.focus();
@@ -772,6 +785,10 @@
     }
     const reqDate = document.getElementById('dateSelect').value;
     const reqPeriod = document.getElementById('periodSelect').value;
+    if (!window.STUDENT_EDIT_ROW_NUM && (!reqDate || !reqPeriod)) {
+      showAlertModal('Select Date & Period', 'Please choose a new Date and Period before submitting your booking.', 'warn');
+      return;
+    }
     const equipment = collectEquipRows('#equipBody', true, reqPeriod);
     if (equipment === null) return;
     const chemicals = collectChemRows('#chemBody');
