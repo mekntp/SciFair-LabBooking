@@ -543,6 +543,24 @@
       "preconditions": "Client VM initialized with mock DOM & APP_DATA",
       "steps": [{ "action": "call", "fn": "updateRowStockHint" }, { "action": "call", "fn": "openStudentEditFromSlot" }, { "action": "call", "fn": "submitReviewDecision" }, { "action": "call", "fn": "initForm" }],
       "expected": "Unlimited hint removes max; Student Edit pre-fills form; Approve blocks Pending selects; ?bookingId= opens Review or Slot Detail modal by role"
+    },
+    {
+      "id": "TC-V330A-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/00_Config.js, 06_Router.js",
+      "target_function": "ensureTutorialStatusSheet_, getUserTutorialStatus_, setUserTutorialStatus_, apiMarkTutorialStatus",
+      "preconditions": "Fresh Backend Workbook without TutorialStatus sheet; Student & Staff accounts",
+      "steps": [{ "action": "call", "fn": "apiGetInitialAppData" }, { "action": "call", "fn": "apiMarkTutorialStatus" }],
+      "expected": "Backend!TutorialStatus created lazily; Student blocked from marking staff/teacher tracks; Student/Staff completions persist and log to Stats; RESET clears cleanly"
+    },
+    {
+      "id": "TC-V330A-02",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Header.html, Modals.html, Styles.html, Index.html, Script_Tutorial.html",
+      "target_function": "startGuidedTutorial, maybeAutoStartTutorial, nextTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth",
+      "preconditions": "Client VM initialized with ApiClient + Script_Tutorial",
+      "steps": [{ "action": "call", "fn": "initForm" }, { "action": "call", "fn": "nextTutorialStep" }, { "action": "call", "fn": "startGuidedTutorial" }],
+      "expected": "First-time user auto-launches role track; Finish/Skip persists and suppresses future auto-launch; circled ? replays active perspective track; SIMULATE_STUDENT switches ? to Student tour"
     }
   ]
 }

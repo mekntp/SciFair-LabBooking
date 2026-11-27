@@ -26,7 +26,8 @@
         Click any open slot to reserve a lab session or click a booked card to inspect details
       </div>
     </div>
-    <div>
+    <div class="header-user-controls">
+      <button type="button" id="btnOnboardingGuide" class="tutorial-help-btn" onclick="startGuidedTutorial({ manual: true })" aria-label="Open Interactive Portal Tutorial" title="Interactive Portal Tutorial">?</button>
       <span class="badge" id="userBadge" onclick="toggleViewMode()" title="">Loading user profile...</span>
     </div>
   </div>

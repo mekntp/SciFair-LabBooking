@@ -66,7 +66,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.2.5',
+  APP_VERSION: 'v3.3.0a',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -105,7 +105,12 @@ const ECOSYSTEM_CONFIG = {
   TALT_RADIO_ORDER: ['Fern', 'Kris', 'Mek', 'Win', 'Mai'],
 
   CACHE_KEY_CONFIG: 'CONFIG_MAP_V30',
-  CACHE_TTL_SECONDS: 21600 // 6 Hours
+  CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V330',
+  CACHE_TTL_SECONDS: 21600, // 6 Hours
+  TUTORIAL_STATUS_HEADERS: [
+    'ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted',
+    'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion'
+  ]
 };
 
 /**
@@ -300,6 +305,156 @@ function recordUsageStat_(eventType, targetView, details, roleLabel, actorEmail)
 }
 
 /**
+ * Ensures Backend!TutorialStatus exists with canonical headers (1 row per user email).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureTutorialStatusSheet_(backendSS) {
+  let sheet = backendSS.getSheetByName('TutorialStatus');
+  const headers = ECOSYSTEM_CONFIG.TUTORIAL_STATUS_HEADERS;
+  if (!sheet) {
+    sheet = backendSS.insertSheet('TutorialStatus');
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return sheet;
+}
+
+/**
+ * Loads per-user tutorial completion flags from CacheService or Backend!TutorialStatus.
+ * @param {boolean} [forceRefresh]
+ * @returns {Object<string, { studentDone: boolean, teacherDone: boolean, staffDone: boolean }>}
+ */
+function getTutorialStatusMap_(forceRefresh = false) {
+  const cache = CacheService.getScriptCache();
+  if (!forceRefresh) {
+    const cached = cache.get(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+    if (cached) {
+      try { return JSON.parse(cached); } catch (e) {}
+    }
+  }
+
+  const map = {};
+  try {
+    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const sheet = ensureTutorialStatusSheet_(backendSS);
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const email = String(rows[i][0] || '').replace(/^'/, '').toLowerCase().trim();
+      if (!email) continue;
+      map[email] = {
+        studentDone: rows[i][2] === true || String(rows[i][2]).toUpperCase() === 'TRUE',
+        teacherDone: rows[i][3] === true || String(rows[i][3]).toUpperCase() === 'TRUE',
+        staffDone: rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE'
+      };
+    }
+    cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL, JSON.stringify(map), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+  } catch (err) {
+    Logger.log('[TutorialStatus] Read warning: ' + err.message);
+  }
+  return map;
+}
+
+/**
+ * Returns tutorial completion flags for a specific normalized user email.
+ * @param {string} userEmail
+ * @returns {{ studentDone: boolean, teacherDone: boolean, staffDone: boolean }}
+ */
+function getUserTutorialStatus_(userEmail) {
+  const clean = String(userEmail || '').toLowerCase().trim();
+  const map = getTutorialStatusMap_(false);
+  const entry = (clean && map[clean]) ? map[clean] : null;
+  return {
+    studentDone: Boolean(entry && entry.studentDone),
+    teacherDone: Boolean(entry && entry.teacherDone),
+    staffDone: Boolean(entry && entry.staffDone)
+  };
+}
+
+/**
+ * Upserts a user's tutorial completion / skip / reset row inside Backend!TutorialStatus
+ * and refreshes the RAM cache. Caller should hold ScriptLock on mutations.
+ * @param {string} userEmail
+ * @param {string} roleLabel
+ * @param {string} track - 'student' | 'teacher' | 'staff' | 'all'
+ * @param {string} action - 'COMPLETED' | 'SKIPPED' | 'RESET'
+ * @returns {{ studentDone: boolean, teacherDone: boolean, staffDone: boolean }}
+ */
+function setUserTutorialStatus_(userEmail, roleLabel, track, action) {
+  const cleanEmail = String(userEmail || '').toLowerCase().trim();
+  if (!cleanEmail) throw new Error('AUTH_DENIED: Missing active user identity');
+
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const sheet = ensureTutorialStatusSheet_(backendSS);
+  const rows = sheet.getDataRange().getValues();
+  const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+
+  let targetRowIdx = -1;
+  let studentDone = false;
+  let teacherDone = false;
+  let staffDone = false;
+
+  for (let i = 1; i < rows.length; i++) {
+    const rowEmail = String(rows[i][0] || '').replace(/^'/, '').toLowerCase().trim();
+    if (rowEmail === cleanEmail) {
+      targetRowIdx = i + 1;
+      studentDone = rows[i][2] === true || String(rows[i][2]).toUpperCase() === 'TRUE';
+      teacherDone = rows[i][3] === true || String(rows[i][3]).toUpperCase() === 'TRUE';
+      staffDone = rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE';
+      break;
+    }
+  }
+
+  const nextVal = action !== 'RESET';
+  if (track === 'all' && action === 'RESET') {
+    studentDone = false;
+    teacherDone = false;
+    staffDone = false;
+  } else if (track === 'student') {
+    studentDone = nextVal;
+  } else if (track === 'teacher') {
+    teacherDone = nextVal;
+  } else if (track === 'staff') {
+    staffDone = nextVal;
+  }
+
+  const rowValues = [
+    sanitizeFormulaCell_(cleanEmail),
+    sanitizeFormulaCell_(String(roleLabel || 'Student')),
+    studentDone,
+    teacherDone,
+    staffDone,
+    sanitizeFormulaCell_(String(action || 'COMPLETED')),
+    nowStr,
+    sanitizeFormulaCell_(ECOSYSTEM_CONFIG.APP_VERSION)
+  ];
+
+  if (targetRowIdx >= 2) {
+    sheet.getRange(targetRowIdx, 1, 1, rowValues.length).setValues([rowValues]);
+  } else {
+    sheet.appendRow(rowValues);
+  }
+  SpreadsheetApp.flush();
+
+  CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+  getTutorialStatusMap_(true);
+  return { studentDone, teacherDone, staffDone };
+}
+
+/**
  * Spreadsheet OnOpen Menu Hook: Installs Admin controls directly on Google Sheets UI
  */
 function onOpen(e) {
@@ -321,12 +476,16 @@ function menuInitializeConfigSheet() {
   const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
   createConfigSheetIfMissing_(backendSS);
   createStatsSheetIfMissing_(backendSS);
+  ensureTutorialStatusSheet_(backendSS);
   getConfigMap_(true);
-  SpreadsheetApp.getUi().alert('✅ Config & Stats sheets successfully initialized/refreshed and RAM cache updated.');
+  getTutorialStatusMap_(true);
+  SpreadsheetApp.getUi().alert('✅ Config, Stats & TutorialStatus sheets initialized/refreshed and RAM cache updated.');
 }
 
 function menuFlushAndSync() {
   CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+  CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
   getConfigMap_(true);
-  SpreadsheetApp.getUi().alert('⚡ RAM Cache flushed. Fresh configuration loaded from Config sheet.');
+  getTutorialStatusMap_(true);
+  SpreadsheetApp.getUi().alert('⚡ RAM Cache flushed. Fresh configuration loaded from Config & TutorialStatus sheets.');
 }

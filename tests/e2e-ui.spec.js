@@ -18,20 +18,37 @@ if (test) {
   const mockBookings = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'mock-bookings.json'), 'utf8')
   );
+  const cfgSource = fs.readFileSync(path.resolve(__dirname, '..', 'App_Script', '00_Config.js'), 'utf8');
+  const expectedAppVersion = (cfgSource.match(/APP_VERSION:\s*'([^']+)'/) || [])[1] || 'v3.3.0a';
 
   function getAppFrame(page) {
     return page.frameLocator('#sandboxFrame').frameLocator('#userHtmlFrame');
   }
 
-  test('TC-ONLINE-01..07: Read-only Online E2E Smoke Suite (v3.2.0a)', async ({ page }) => {
+  test('TC-ONLINE-01..08: Read-only Online E2E Smoke & Onboarding Tutorial Suite', async ({ page }) => {
     test.skip(!targetUrl, 'WEBAPP_DEV_URL env var not set');
     await page.goto(targetUrl, { waitUntil: 'networkidle' });
     const app = getAppFrame(page);
 
+    // Dismiss auto-launched first-time tutorial if open during smoke check
+    const tutOverlay = app.locator('#onboarding-tutorial-overlay');
+    if (await tutOverlay.isVisible().catch(() => false)) {
+      await app.locator('.tutorial-skip-btn').click();
+      await expect(tutOverlay).toBeHidden();
+    }
+
     // TC-ONLINE-01: Header, Footer, Version & Badge
-    await expect(app.locator('#appVersionBadge')).toHaveText('v3.2.0a');
-    await expect(app.locator('#footerVersionBadge')).toHaveText('v3.2.0a');
+    await expect(app.locator('#appVersionBadge')).toHaveText(expectedAppVersion);
+    await expect(app.locator('#footerVersionBadge')).toHaveText(expectedAppVersion);
     await expect(app.locator('#weekGridContainer .week-day-col')).toHaveCount(5);
+
+    // TC-ONLINE-08: Circled ? Onboarding Guide opens Staff tour & Student Simulator switches to Student tour
+    await expect(app.locator('#btnOnboardingGuide')).toBeVisible();
+    await app.locator('#btnOnboardingGuide').click();
+    await expect(tutOverlay).toBeVisible();
+    await expect(app.locator('#tutorialTrackBadge')).toContainText('Staff');
+    await app.locator('.tutorial-skip-btn').click();
+    await expect(tutOverlay).toBeHidden();
 
     // TC-ONLINE-02: Weekly headers render unified "DDD, MMM-dd" format
     const weekHeadText = await app.locator('#weekGridContainer .week-day-head strong').first().innerText();
@@ -88,7 +105,7 @@ if (test) {
       await app.locator('#devSignature').click();
       await app.locator('#stealthPinInput').fill(adminPin);
       await app.locator('#stealthPinInput').press('Enter');
-      await expect(app.locator('#stealthAppVersion')).toHaveText('v3.2.0a');
+      await expect(app.locator('#stealthAppVersion')).toHaveText(expectedAppVersion);
       await expect(app.locator('#stealthEcosystemLinks a').first()).toBeVisible();
     }
   });
@@ -118,6 +135,11 @@ if (test) {
       if (typeof loadInitialData === 'function') loadInitialData();
     });
     await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });
+    const e2eTutOverlay = app.locator('#onboarding-tutorial-overlay');
+    if (await e2eTutOverlay.isVisible().catch(() => false)) {
+      await app.locator('.tutorial-skip-btn').click();
+      await expect(e2eTutOverlay).toBeHidden();
+    }
 
     const badgeText = await app.locator('#userBadge').innerText();
     if (badgeText.includes('⇄') && !badgeText.includes('Viewing as Student')) {

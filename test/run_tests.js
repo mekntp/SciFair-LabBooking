@@ -366,16 +366,16 @@ function runAllTests() {
   }
 
   // 1. Version Synchronization
-  test('Version is promoted to v3.2.5 and Config sheet syncs stale v2.4.0a', () => {
+  test('Version is promoted to v3.3.0a and Config sheet syncs stale v2.4.0a', () => {
     const env = createGasEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfgObj.APP_VERSION, 'v3.2.5');
+    assert.strictEqual(cfgObj.APP_VERSION, 'v3.3.0a');
     env.sandbox.createConfigSheetIfMissing_(env.sandbox.SpreadsheetApp.openById('1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs'));
     const cfgRows = env.backendSheets.Config._rows;
     const verRow = cfgRows.find(r => r[0] === 'APP_VERSION');
-    assert.strictEqual(verRow[1], 'v3.2.5');
+    assert.strictEqual(verRow[1], 'v3.3.0a');
     const cfg = env.sandbox.getConfigMap_(true);
-    assert.strictEqual(cfg.APP_VERSION, 'v3.2.5');
+    assert.strictEqual(cfg.APP_VERSION, 'v3.3.0a');
   });
 
   // 2. Fail-closed Auth & No EffectiveUser Escalation
@@ -386,8 +386,8 @@ function runAllTests() {
     assert(res.message.includes('AUTH_DENIED') || res.code === 'AUTH_DENIED');
     const out = env.sandbox.doGet({});
     assert(out.getContent().includes('Access Denied'));
-    assert(!out.getContent().includes('vv3.2.5'), 'Must not render double v (vv3.2.5)');
-    assert(out.getContent().includes('v3.2.5'), 'Access Denied should show v3.2.5');
+    assert(!out.getContent().includes('vv3.3.0a'), 'Must not render double v (vv3.3.0a)');
+    assert(out.getContent().includes('v3.3.0a'), 'Access Denied should show v3.3.0a');
   });
 
   test('Domain check uses exact domain match after last @ (blocks attacker@evilmahidol.ac.th)', () => {
@@ -628,7 +628,7 @@ function runAllTests() {
       'onBackendEdit', 'hidePastWeekRows', 'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
       'sendDailyTaltDigest', 'resetProductionDatabase', 'prepareDummyTestEnvironment',
       'doGet', 'include',
-      'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminSaveGChatWebhook', 'apiAdminTestGChatWebhook', 'apiGetInitialAppData', 'apiGetAvailableStockForSlot',
+      'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminSaveGChatWebhook', 'apiAdminTestGChatWebhook', 'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus',
       'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce',
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
       'apiSubmitStudentClarification', 'apiCleanupDummyTestData'

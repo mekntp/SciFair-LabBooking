@@ -828,4 +828,222 @@
   }
   .block-grid-cell:hover { border-color: #0284c7; background: #f0f9ff; }
   .block-grid-cell.selected { background: #0284c7; color: #fff; border-color: #0369a1; }
+
+  /* Header Help Button & 2-Row Mobile Header Support (v3.3.0a) */
+  .header-user-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tutorial-help-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 9999px;
+    border: 1.5px solid #93c5fd;
+    background: #eff6ff;
+    color: #0f3d68;
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+  }
+  .tutorial-help-btn:hover, .tutorial-help-btn:focus-visible {
+    background: #0f3d68;
+    color: #ffffff;
+    border-color: #0f3d68;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
+    outline: none;
+  }
+  @media (max-width: 640px) {
+    .header-user-controls {
+      width: 100%;
+      justify-content: space-between;
+      padding-top: 8px;
+      border-top: 1px dashed #cbd5e1;
+    }
+    .header-user-controls .badge {
+      max-width: calc(100% - 48px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* Interactive Guided Spotlight Onboarding Tutorial (v3.3.0a) */
+  .tutorial-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    pointer-events: auto;
+  }
+  .tutorial-overlay.hidden { display: none !important; }
+  .tutorial-click-catcher {
+    position: fixed;
+    inset: 0;
+    z-index: 3001;
+    background: transparent;
+  }
+  .tutorial-spotlight-rect {
+    position: fixed;
+    border: 3px solid #10b981;
+    border-radius: 12px;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72), 0 0 24px rgba(16, 185, 129, 0.55);
+    pointer-events: none;
+    z-index: 3002;
+    transition: top 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+                left 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+                width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+                height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+                opacity 0.2s ease;
+  }
+  .tutorial-hud-card {
+    position: fixed;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 28px);
+    max-width: 540px;
+    height: 232px;
+    z-index: 3005;
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1.5px solid #10b981;
+    border-radius: 14px;
+    box-shadow: 0 16px 44px rgba(2, 6, 23, 0.65), 0 0 22px rgba(16, 185, 129, 0.25);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: auto;
+    box-sizing: border-box;
+  }
+  .tutorial-hud-card.hud-top {
+    bottom: auto;
+    top: max(16px, env(safe-area-inset-top));
+  }
+  .tutorial-hud-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+    height: 28px;
+  }
+  .tutorial-track-pill {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    white-space: nowrap;
+  }
+  .tutorial-track-pill.track-staff {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+  .tutorial-step-counter {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #94a3b8;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tutorial-close-btn {
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .tutorial-close-btn:hover { background: rgba(148, 163, 184, 0.15); color: #ffffff; }
+  .tutorial-content-box {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    background: rgba(2, 6, 23, 0.55);
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin: 8px 0;
+  }
+  .tutorial-step-title {
+    margin: 0 0 4px 0;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+  .tutorial-step-desc {
+    margin: 0 0 6px 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: #cbd5e1;
+  }
+  .tutorial-tip-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: rgba(15, 61, 104, 0.45);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: #bae6fd;
+  }
+  .tutorial-hud-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #1e293b;
+    flex-shrink: 0;
+    height: 44px;
+    box-sizing: border-box;
+  }
+  .tutorial-skip-btn {
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 4px 6px;
+  }
+  .tutorial-skip-btn:hover { color: #ffffff; text-decoration: underline; }
+  .tutorial-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tutorial-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    border: none;
+    padding: 0;
+    background: #475569;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tutorial-dot.active {
+    width: 18px;
+    background: #10b981;
+  }
 </style>

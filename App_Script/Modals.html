@@ -312,6 +312,7 @@
         <button type="button" id="flushCacheBtn" class="btn btn-secondary" onclick="flushAdminCacheFromModal()" style="justify-content:center; background:#0f3d68;">⚡ Flush RAM Cache &amp; Re-Sync Config</button>
         <button type="button" class="btn btn-secondary" onclick="triggerClientRefresh()" style="justify-content:center;">🔄 Force Reload Client App State</button>
         <button type="button" class="btn btn-secondary" onclick="toggleViewMode(); closeStealthModal();" style="justify-content:center;">👁️ Toggle View Simulator (Staff ⇄ Student)</button>
+        <button type="button" id="resetTutorialBtn" class="btn btn-secondary" onclick="resetMyTutorialFromStealth()" style="justify-content:center;">🎓 Reset My Onboarding Tutorial</button>
       </div>
 
       <!-- Google Chat Space Webhook Controls -->
@@ -331,6 +332,39 @@
       <div style="border-top:1px solid #e2e8f0; padding-top:10px; font-size:11.5px; color:#64748b;">
         <div style="font-weight:700; margin-bottom:6px; color:#334155;">Ecosystem Resource Direct Links:</div>
         <div id="stealthEcosystemLinks" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 3. Interactive Guided Spotlight Onboarding Tutorial Overlay (v3.3.0a) -->
+<div id="onboarding-tutorial-overlay" class="tutorial-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tutorialStepTitle">
+  <div class="tutorial-click-catcher" onclick="closeGuidedTutorial(true, 'SKIPPED')" title="Click backdrop to exit tutorial"></div>
+  <div id="tutorial-spotlight-rect" class="tutorial-spotlight-rect"></div>
+  <div id="tutorial-hud-card" class="tutorial-hud-card">
+    <div class="tutorial-hud-header">
+      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+        <span id="tutorialTrackBadge" class="tutorial-track-pill">Student Guide</span>
+        <span id="tutorialStepCounter" class="tutorial-step-counter">Step 1 of 6</span>
+      </div>
+      <button type="button" class="tutorial-close-btn" onclick="closeGuidedTutorial(true, 'SKIPPED')" aria-label="Skip and close tutorial" title="Close Tutorial">&times;</button>
+    </div>
+
+    <div id="tutorial-content-box" class="tutorial-content-box">
+      <h3 id="tutorialStepTitle" class="tutorial-step-title">Loading Tutorial...</h3>
+      <p id="tutorialStepDescription" class="tutorial-step-desc"></p>
+      <div id="tutorialTipBox" class="tutorial-tip-box">
+        <span aria-hidden="true" style="flex-shrink:0;">💡</span>
+        <span id="tutorialStepTip"></span>
+      </div>
+    </div>
+
+    <div class="tutorial-hud-footer">
+      <button type="button" class="tutorial-skip-btn" onclick="closeGuidedTutorial(true, 'SKIPPED')">Skip Tour</button>
+      <div id="tutorialDotsContainer" class="tutorial-dots"></div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" id="btnTutorialPrev" class="btn btn-secondary btn-compact" onclick="prevTutorialStep()" disabled>&larr; Back</button>
+        <button type="button" id="btnTutorialNext" class="btn btn-primary btn-compact" onclick="nextTutorialStep()">Next &rarr;</button>
       </div>
     </div>
   </div>

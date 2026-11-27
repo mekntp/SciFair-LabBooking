@@ -319,7 +319,7 @@
     window.APP_DATA = data;
 
     // Synchronize version pills throughout the DOM
-    const ver = data.appVersion || 'v3.2.5';
+    const ver = data.appVersion || 'v3.3.0a';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && !el.classList.contains('no-sync')) el.innerText = ver;
     });
@@ -432,6 +432,10 @@
           }
         }
       }
+    }
+
+    if (typeof maybeAutoStartTutorial === 'function') {
+      maybeAutoStartTutorial(Boolean(rawInitId));
     }
   }
 
@@ -2728,7 +2732,7 @@
     grid.innerHTML = cols.join('');
   }
 
-  function switchTab(tabId, btn) {
+  function switchTab(tabId, btn, opts) {
     ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'taltTab', 'logsTab', 'statsTab'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
@@ -2739,7 +2743,9 @@
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     if (btn) btn.classList.add('active');
 
-    // Smoothly scroll to the top of the container
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Smoothly scroll to the top of the container unless suppressed (e.g. spotlight tutorial)
+    if (!opts || !opts.skipScroll) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 </script>

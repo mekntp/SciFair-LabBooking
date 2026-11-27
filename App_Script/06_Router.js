@@ -124,7 +124,9 @@ function apiAdminFlushCache() {
   try {
     const { email, roleInfo } = requireStaffAccess_();
     CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+    CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
     const refreshed = getConfigMap_(true);
+    getTutorialStatusMap_(true);
     recordUsageStat_('FLUSH_CACHE', 'StealthAdminGateway', 'Cache flushed & reloaded', roleInfo.role, email);
     return { ok: true, success: true, data: refreshed, message: 'RAM Cache flushed and refreshed successfully' };
   } catch (err) {
@@ -364,6 +366,7 @@ function apiGetInitialAppData() {
     }
 
     const inventory = getLabInventoryList_();
+    const tutorialStatus = getUserTutorialStatus_(userEmail);
     recordUsageStat_('VIEW_APP', 'WeeklyView', `${matchedProjects.length} projects visible`, roleInfo.role, userEmail);
 
     const dataPayload = {
@@ -371,6 +374,7 @@ function apiGetInitialAppData() {
       isStaff: roleInfo.isStaff,
       isTalt: roleInfo.isStaff,
       userRoleLabel: roleInfo.role,
+      tutorialStatus: tutorialStatus,
       todayStr: todayStr,
       minAdvanceDays: minAdvanceDays,
       isLeadTimeLockEnabled: isLeadTimeLockEnabled,
@@ -400,6 +404,50 @@ function apiGetInitialAppData() {
     const safeMsg = sanitizeClientError_(err);
     const code = safeMsg.startsWith('AUTH_DENIED') ? 'AUTH_DENIED' : 'INTERNAL_ERROR';
     return { ok: false, success: false, code: code, message: safeMsg };
+  }
+}
+
+/**
+ * Universal RPC: Persists per-user onboarding tutorial completion / skip / reset
+ * inside Backend!TutorialStatus and logs telemetry to Backend!Stats.
+ * @param {{ track?: string, action?: string }} trackPayload
+ * @returns {Object} Result<T> envelope
+ */
+function apiMarkTutorialStatus(trackPayload) {
+  try {
+    const userEmail = getActiveUserEmailOrThrow_();
+    const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
+    const track = String((trackPayload && trackPayload.track) || '').trim().toLowerCase();
+    const action = String((trackPayload && trackPayload.action) || 'COMPLETED').trim().toUpperCase();
+
+    if (!['COMPLETED', 'SKIPPED', 'RESET'].includes(action)) {
+      throw new Error('VALIDATION_ERROR: Invalid tutorial action');
+    }
+    const allowedTracks = action === 'RESET' ? ['student', 'teacher', 'staff', 'all'] : ['student', 'teacher', 'staff'];
+    if (!allowedTracks.includes(track)) {
+      throw new Error('VALIDATION_ERROR: Invalid tutorial track');
+    }
+    if (track === 'staff' && !roleInfo.isStaff) {
+      throw new Error('AUTH_DENIED: Staff role required for Staff tutorial track');
+    }
+    if (track === 'teacher' && !roleInfo.isStaff && !['TEACHER', 'HOD'].includes(String(roleInfo.role || '').toUpperCase())) {
+      throw new Error('AUTH_DENIED: Teacher/HoD or Staff role required for Teacher tutorial track');
+    }
+
+    const updated = withScriptLock_(15000, () => {
+      const nextState = setUserTutorialStatus_(userEmail, roleInfo.role, track, action);
+      recordUsageStat_(`TUTORIAL_${action}`, 'OnboardingTutorial', `Track: ${track}`, roleInfo.role, userEmail);
+      return nextState;
+    });
+
+    return { ok: true, success: true, data: updated, message: 'Tutorial status updated' };
+  } catch (err) {
+    let isStaffCaller = false;
+    try {
+      const email = getActiveEmailOptional_();
+      if (email) isStaffCaller = resolveUserRoleAndSupervisors_(email).isStaff;
+    } catch (e) {}
+    return { ok: false, success: false, message: sanitizeClientError_(err, isStaffCaller) };
   }
 }
 

@@ -144,7 +144,7 @@ function makeV312TestEnv(options = {}) {
   const backendSheets = {
     'Config': makeSheet('Config', [
       ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'],
-      ['APP_VERSION', 'v3.2.5', 'STRING', 'Active version', '2026-11-25 20:00:00'],
+      ['APP_VERSION', 'v3.3.0a', 'STRING', 'Active version', '2026-11-25 20:00:00'],
       ['MIN_ADVANCE_BOOKING_DAYS', '0', 'NUMBER', 'Lead days', '2026-11-25 20:00:00'],
       ['ENABLE_ADVANCE_LEAD_TIME_LOCK', 'false', 'BOOLEAN', 'Lead lock', '2026-11-25 20:00:00'],
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Domains', '2026-11-25 20:00:00'],
@@ -518,7 +518,7 @@ function runV312Tests() {
     assert(scopes.has('https://mail.google.com/'), 'Missing mail.google.com scope for Send-As alias');
     const env = makeV312TestEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfgObj.APP_VERSION, 'v3.2.5');
+    assert.strictEqual(cfgObj.APP_VERSION, 'v3.3.0a');
     env.sandbox.sendDailyTaltDigest();
   });
 
