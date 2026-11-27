@@ -145,10 +145,12 @@ function prepareDummyTestEnvironment() {
 
 /**
  * MANUAL CONSOLE ENTRY POINT:
- * Clears testing Queue bookings/blocks, Logs, and Stats telemetry; rebuilds Student!Schedule
- * from Student!Temp (all slots OPEN); resets Config!MIN_ADVANCE_BOOKING_DAYS=2 and
- * Config!ENABLE_ADVANCE_LEAD_TIME_LOCK=true; flushes RAM cache.
- * Intentionally keeps Student!Projects (including Dummy: Test) and its sandbox Doc intact.
+ * Clears all student booking rows from Backend!Queue while strictly PRESERVING active
+ * Lab Class blocks (`UNAVAILABLE (Lab Class)` / `BLK-*`), clears non-block Logs and Stats telemetry,
+ * removes leftover Dummy sandbox Doc tabs (`TEST_DOC_ID`, keeping Tab 1 Proposal Info),
+ * rebuilds Student!Schedule from Student!Temp and re-applies preserved Lab Class blocks,
+ * resets Config!MIN_ADVANCE_BOOKING_DAYS=2 and Config!ENABLE_ADVANCE_LEAD_TIME_LOCK=true,
+ * and flushes RAM cache. Keeps Student!Projects (including Dummy: Test) & Backend!TutorialStatus intact.
  *
  * Run directly from the Apps Script Editor toolbar: Select `resetProductionDatabase` -> Run.
  */
@@ -163,10 +165,81 @@ function resetProductionDatabase() {
     const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
     const configSheet = createConfigSheetIfMissing_(backendSS);
     const statsSheet = createStatsSheetIfMissing_(backendSS);
+    const queueSheet = backendSS.getSheetByName('Queue');
+    const logsSheet = backendSS.getSheetByName('Logs');
+    const testDocId = ECOSYSTEM_CONFIG.TEST_DOC_ID;
 
-    const clearedQueue = clearSheetDataRows_(backendSS.getSheetByName('Queue'));
-    const clearedLogs = clearSheetDataRows_(backendSS.getSheetByName('Logs'));
+    const preservedBlocks = [];
+    const preservedBlockIds = new Set();
+    const preservedBlockSlots = new Map();
+    const dummyTabUrls = [];
+    let clearedQueue = 0;
+
+    if (queueSheet && queueSheet.getLastRow() > 1) {
+      const qValues = queueSheet.getDataRange().getValues();
+      const qWidth = Math.max(1, qValues[0].length);
+      for (let i = 1; i < qValues.length; i++) {
+        const row = qValues[i];
+        const bId = String(row[0] || '').trim();
+        const status = String(row[11] || '').trim();
+        const isActiveLabBlock = status === 'UNAVAILABLE (Lab Class)' || (bId.startsWith('BLK-') && status !== 'REJECTED');
+        if (isActiveLabBlock) {
+          const normalized = new Array(qWidth).fill('');
+          for (let c = 0; c < Math.min(qWidth, row.length); c++) normalized[c] = row[c];
+          preservedBlocks.push(normalized);
+          if (bId) preservedBlockIds.add(bId);
+          const dateStr = formatCellDateIso_(row[2]);
+          const period = String(row[3] || '').trim();
+          if (dateStr && period) {
+            preservedBlockSlots.set(`${dateStr}|${period}`, { dateStr, period });
+          }
+        } else {
+          clearedQueue++;
+          const docUrl = String(row[14] || '').trim();
+          if (docUrl) dummyTabUrls.push(docUrl);
+        }
+      }
+      clearSheetDataRows_(queueSheet);
+      if (preservedBlocks.length > 0) {
+        queueSheet.getRange(2, 1, preservedBlocks.length, qWidth).setValues(preservedBlocks);
+      }
+    }
+
+    const preservedBlockLogs = [];
+    let clearedLogs = 0;
+    if (logsSheet && logsSheet.getLastRow() > 1) {
+      const lValues = logsSheet.getDataRange().getValues();
+      const lWidth = Math.max(1, lValues[0].length);
+      for (let i = 1; i < lValues.length; i++) {
+        const row = lValues[i];
+        const bId = String(row[2] || '').trim();
+        if (bId && preservedBlockIds.has(bId)) {
+          const normalized = new Array(lWidth).fill('');
+          for (let c = 0; c < Math.min(lWidth, row.length); c++) normalized[c] = row[c];
+          preservedBlockLogs.push(normalized);
+        } else {
+          clearedLogs++;
+          const docUrl = String(row[10] || '').trim();
+          if (docUrl) dummyTabUrls.push(docUrl);
+        }
+      }
+      clearSheetDataRows_(logsSheet);
+      if (preservedBlockLogs.length > 0) {
+        logsSheet.getRange(2, 1, preservedBlockLogs.length, lWidth).setValues(preservedBlockLogs);
+      }
+    }
+
     const clearedStats = clearSheetDataRows_(statsSheet);
+
+    let deletedDummyTabsCount = 0;
+    if (testDocId && dummyTabUrls.length > 0) {
+      try {
+        const docCleanup = deleteDocTabsByUrls_(dummyTabUrls, testDocId);
+        deletedDummyTabsCount = docCleanup.deletedTabIds.length;
+      } catch (docErr) {
+        Logger.log('[ProductionReset] Dummy Doc tab cleanup skipped: ' + docErr.message);
+      }
+    }
 
     const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
     upsertConfigKeyValue_(configSheet, 'MIN_ADVANCE_BOOKING_DAYS', '2', 'NUMBER', nowStr);
@@ -174,13 +247,22 @@ function resetProductionDatabase() {
 
     populateScheduleFromTemp_();
 
+    preservedBlockSlots.forEach(slot => {
+      rebuildScheduleSlotRow_(slot.dateStr, slot.period);
+    });
+    applyDataValidations_();
+    SpreadsheetApp.flush();
+
     CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
     const refreshedCfg = getConfigMap_(true);
 
     const summary = {
       clearedQueueRows: clearedQueue,
+      preservedLabBlockRows: preservedBlocks.length,
       clearedLogRows: clearedLogs,
+      preservedBlockLogRows: preservedBlockLogs.length,
       clearedStatRows: clearedStats,
+      deletedDummyTabsCount: deletedDummyTabsCount,
       minAdvanceBookingDays: refreshedCfg.MIN_ADVANCE_BOOKING_DAYS,
       enableAdvanceLeadTimeLock: refreshedCfg.ENABLE_ADVANCE_LEAD_TIME_LOCK,
       dummyProjectPreserved: true,

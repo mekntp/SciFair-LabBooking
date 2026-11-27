@@ -630,7 +630,7 @@ function runV310Tests() {
     assert(digestMail && digestMail.body.includes('https://script.google.com/macros/s/STUB_DEV/dev'), 'Digest must fall back to /dev when WEBAPP_EXEC_URL blank');
   });
 
-  test('TC-V310-06', 'resetProductionDatabase() clears Queue/Logs/Stats, resets Schedule & Config lead time, keeps Dummy project', () => {
+  test('TC-V310-06', 'resetProductionDatabase() clears bookings/Logs/Stats, preserves Lab Class blocks & Schedule blocks, resets lead time, keeps Dummy project', () => {
     const nonAdminEnv = makeRichDocEnv({ activeEmail: 'mai@mahidol.ac.th' });
     assert.throws(() => nonAdminEnv.sandbox.resetProductionDatabase(), /AUTH_DENIED/);
 
@@ -640,19 +640,31 @@ function runV310Tests() {
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'
     });
     env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mai', feedback: '' });
-    assert(env.backendSheets.Queue._rows.length > 1);
+    const blkRes = env.sandbox.apiBlockLabClassSlots({
+      labRoom: 'Chem Lab 2',
+      classTitle: 'G11 Organic Chem Lab',
+      slots: [{ date: '2026-11-27', period: 'P4' }]
+    });
+    assert.strictEqual(blkRes.ok, true);
+    assert.strictEqual(env.backendSheets.Queue._rows.length, 3, 'Queue has 1 booking + 1 Lab Class block');
     assert(env.backendSheets.Logs._rows.length > 1);
     assert(env.backendSheets.Stats._rows.length > 1);
 
     const summary = env.sandbox.resetProductionDatabase();
-    assert.strictEqual(env.backendSheets.Queue._rows.length, 1, 'Queue data rows cleared, header preserved');
-    assert.strictEqual(env.backendSheets.Logs._rows.length, 1, 'Logs data rows cleared, header preserved');
+    assert.strictEqual(summary.clearedQueueRows, 1, 'Cleared student booking row');
+    assert.strictEqual(summary.preservedLabBlockRows, 1, 'Preserved Lab Class block row');
+    assert.strictEqual(env.backendSheets.Queue._rows.length, 2, 'Header + preserved Lab Class block row only');
+    assert.strictEqual(env.backendSheets.Queue._rows[1][11], 'UNAVAILABLE (Lab Class)');
+    assert.strictEqual(env.backendSheets.Logs._rows.length, 1, 'Booking Logs rows cleared, header preserved');
     assert.strictEqual(env.backendSheets.Stats._rows.length, 1, 'Stats data rows cleared, header preserved');
     assert.strictEqual(summary.minAdvanceBookingDays, 2);
     assert.strictEqual(summary.enableAdvanceLeadTimeLock, true);
     assert.strictEqual(env.studentSheets.Projects._rows.length, 2, 'Dummy: Test row preserved in Projects');
-    const schedStatuses = env.studentSheets.Schedule._rows.slice(1).map(r => r[5]);
-    assert(schedStatuses.every(s => s === 'OPEN'), 'All rebuilt Schedule slots must be OPEN');
+    const schedRows = env.studentSheets.Schedule._rows.slice(1);
+    const blockedSched = schedRows.find(r => r[0] === '2026-11-27' && r[3] === 'P4');
+    const otherScheds = schedRows.filter(r => !(r[0] === '2026-11-27' && r[3] === 'P4'));
+    assert.strictEqual(blockedSched[5], 'UNAVAILABLE (Lab Class)', 'Rebuilt Schedule must retain preserved Lab Class block');
+    assert(otherScheds.every(r => r[5] === 'OPEN'), 'All non-blocked Schedule slots must be OPEN');
   });
 
   const failed = results.filter(r => !r.passed);
