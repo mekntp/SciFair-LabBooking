@@ -1,7 +1,7 @@
 /**
  * gworkspace-qa-suite: e2e-ui spec (tests/e2e-ui.spec.js)
- * Online E2E assertions for Science Fair Lab Booking Portal (v3.2.0a).
- * Includes read-only smoke suite (TC-ONLINE-01..07), Wed P8 (30min) concise checkbox modal check,
+ * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.0c).
+ * Includes read-only smoke suite (TC-ONLINE-01..10), Wed P8 (30min) concise checkbox modal check,
  * and opt-in Dummy: Test booking workflow suite (TC-BOOK-E2E-01..03) with pre-test cleanup.
  */
 const fs = require('fs');

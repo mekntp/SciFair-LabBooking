@@ -60,7 +60,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `Config` (5 Columns — 2-Tier Cached 6h TTL)
 `ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`COMMA_LIST`) | `Description` | `LastUpdated`
-- Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL`.
+- Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL` *(optional `GCHAT_TALT_WEBHOOK_URL` fallback if not set in `ScriptProperties`, per `00_Config.js`)*.
 
 ### `Stats` (6 Columns — Telemetry)
 `Timestamp` | `ActorEmail` | `Role` | `EventType` | `TargetView` | `Details`

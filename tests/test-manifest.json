@@ -14,7 +14,7 @@
         { "action": "call", "fn": "doGet", "args": [{}] },
         { "action": "assert_return", "ok": false, "code": "AUTH_DENIED" }
       ],
-      "expected": "Fails closed with AUTH_DENIED; Access Denied HTML shows single v3.2.0a tag"
+      "expected": "Fails closed with AUTH_DENIED; Access Denied HTML shows single <APP_VERSION> tag"
     },
     {
       "id": "TC-AUTH-002",
@@ -180,11 +180,11 @@
       "target_function": "initForm",
       "preconditions": "Authenticated session on /dev with allowed sandbox iframe origin",
       "steps": [
-        { "action": "assert_dom", "selector": "#appVersionBadge", "text": "v3.2.0a" },
-        { "action": "assert_dom", "selector": "#footerVersionBadge", "text": "v3.2.0a" },
+        { "action": "assert_dom", "selector": "#appVersionBadge", "text": "<APP_VERSION>" },
+        { "action": "assert_dom", "selector": "#footerVersionBadge", "text": "<APP_VERSION>" },
         { "action": "assert_dom", "selector": "#userBadge" }
       ],
-      "expected": "Both header and footer show v3.2.0a, active staff badge and project pill render with 0 alerts or console errors"
+      "expected": "Both header and footer show active <APP_VERSION> badge; Admin view renders user badge and keeps project pill hidden (tested in TC-ONLINE-09) with 0 alerts or console errors"
     },
     {
       "id": "TC-ONLINE-02",
@@ -266,9 +266,9 @@
         { "action": "click", "selector": "#devSignature" },
         { "action": "fill", "selector": "#stealthPinInput", "value": "<ADMIN_PIN>" },
         { "action": "press", "selector": "#stealthPinInput", "key": "Enter" },
-        { "action": "assert_dom", "selector": "#stealthAppVersion", "text": "v3.2.0a" }
+        { "action": "assert_dom", "selector": "#stealthAppVersion", "text": "<APP_VERSION>" }
       ],
-      "expected": "Enter key submits PIN and server RPC unlocks console showing v3.2.0a and dynamic workspace links"
+      "expected": "Enter key submits PIN and server RPC unlocks console showing <APP_VERSION> and dynamic workspace links"
     },
     {
       "id": "TC-BOOK-E2E-01",
@@ -362,7 +362,7 @@
       "target_function": "resetProductionDatabase",
       "preconditions": "SuperAdmin actor",
       "steps": [{ "action": "call", "fn": "resetProductionDatabase" }],
-      "expected": "Clears Queue/Logs/Stats, rebuilds Schedule OPEN, sets MIN_ADVANCE_BOOKING_DAYS=2 & ENABLE_ADVANCE_LEAD_TIME_LOCK=true, preserves Dummy: Test"
+      "expected": "Clears student booking Queue/Logs/Stats while preserving active UNAVAILABLE (Lab Class) blocks and Schedule blocks, sets MIN_ADVANCE_BOOKING_DAYS=2 & ENABLE_ADVANCE_LEAD_TIME_LOCK=true, preserves Dummy: Test"
     },
     {
       "id": "TC-V311-01",
@@ -416,7 +416,7 @@
       "target_function": "sendEmailWithAliasFallback_",
       "preconditions": "appsscript.json contains gmail.send + gmail.settings.basic; SENDER_ALIAS_EMAIL configured",
       "steps": [{ "action": "call", "fn": "sendDailyTaltDigest" }],
-      "expected": "APP_VERSION is v3.2.0a and GmailApp alias send succeeds via https://mail.google.com/ scope without permission insufficiency"
+      "expected": "APP_VERSION >= v3.2.0a historical threshold and GmailApp alias send succeeds via https://mail.google.com/ scope without permission insufficiency"
     },
     {
       "id": "TC-V312-02",

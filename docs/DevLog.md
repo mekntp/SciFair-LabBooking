@@ -7,7 +7,7 @@ Architectural notes, debugging lessons, and technical constraints recorded acros
 ## 2026-11-27 — `v3.3.0c`: AI-First Documentation Consolidation & Version Alignment
 - Replaced the 4 large space-named markdown files under `docs/` with concise topic-indexed files (`INDEX.md`, `Project_Profile.md`, `CODEBASE_MAP.md`, `SCHEMA_CONTRACT.md`, `ERROR_CODES.md`, `RUNBOOK.md`, `Planning.md`, `DevLog.md`, `CHANGELOG.md`, deduplicated `UAT_Checklist.md`, and 3 ADRs).
 - Fixed duplicate UAT numbering (`UAT-25` and `UAT-27` collisions present in `v3.2.5` docs) into clean sequential `UAT-01..UAT-42`.
-- Realigned Playwright `tests/e2e-ui.spec.js` and offline test version assertions dynamically against `APP_VERSION` in [00_Config.js](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/App_Script/00_Config.js) (`v3.3.0c`) while updating [tests/test-manifest.json](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/tests/test-manifest.json) away from retired `ApiClient.html`.
+- Realigned Playwright [tests/e2e-ui.spec.js](../tests/e2e-ui.spec.js) and offline test version assertions dynamically against `APP_VERSION` in [00_Config.js](../App_Script/00_Config.js) (`v3.3.0c`) while updating [tests/test-manifest.json](../tests/test-manifest.json) away from retired `ApiClient.html`.
 
 ---
 
@@ -23,7 +23,7 @@ Architectural notes, debugging lessons, and technical constraints recorded acros
 
 ## 2026-11-27 — `v3.3.0a`: Role-Aware Onboarding Engine (`Backend!TutorialStatus`)
 - Added Pattern A HUD spotlight guide (`Script_Tutorial.html`, `#btnOnboardingGuide`, `#onboarding-tutorial-overlay`, `#tutorial-hud-card`) with auto-flip geometry above/below target elements.
-- Chose 1-row-per-user `Backend!TutorialStatus` persistence (see [ADR 0001](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/docs/adr/0001-tutorial-status-sheet-persistence.md)) paired with 6-hour RAM cache (`CacheService`), client `localStorage` quick cache, and deep-link `?bookingId=` auto-launch suppression so staff/student email links open straight to `#reviewBookingModal` / `#slotDetailModal`.
+- Chose 1-row-per-user `Backend!TutorialStatus` persistence (see [ADR 0001](adr/0001-tutorial-status-sheet-persistence.md)) paired with 6-hour RAM cache (`CacheService`), client `localStorage` quick cache, and deep-link `?bookingId=` auto-launch suppression so staff/student email links open straight to `#reviewBookingModal` / `#slotDetailModal`.
 
 ---
 

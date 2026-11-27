@@ -2,7 +2,8 @@
 
 All browser-callable `api*` functions return a universal `Result<T>` envelope:
 - Success: `{ ok: true, success: true, data: ..., message: "..." }`
-- Failure: `{ ok: false, success: false, code: "...", message: "..." }`
+- Failure: `{ ok: false, success: false, code: "AUTH_DENIED" | "INTERNAL_ERROR", message: "..." }`
+  - `executeRpc_()` (`06_Router.js`) sets JSON `.code` strictly to `'AUTH_DENIED'` (when `message` begins with `AUTH_DENIED`) or `'INTERNAL_ERROR'` (all other caught server exceptions), while passing the canonical prefix (`LOCK_TIMEOUT:`, `VALIDATION_ERROR:`, `SCHEMA_HEADER_MISMATCH:`, `CONFIG_MISSING_PROP:`, Thai business messages) inside `.message` via `sanitizeClientError_()`.
 
 ---
 
@@ -10,7 +11,8 @@ All browser-callable `api*` functions return a universal `Result<T>` envelope:
 
 | Code / Prefix | Origin | Cause | UI Presentation & Recovery |
 | :--- | :--- | :--- | :--- |
-| **`AUTH_DENIED`** | `01_AuthService`, `06_Router`, `07_BookingMutations` | Empty active email, unauthorized domain, Teacher/HoD Observer calling write RPC, non-staff calling Staff RPC, wrong PIN, or cross-project mutation. | Blocking `#appDialogModal` (`showAlertModal`); `doGet()` renders Access Denied screen. Zero writes executed. |
+| **`AUTH_DENIED`** *(JSON `.code` & `.message` prefix)* | `01_AuthService`, `06_Router`, `07_BookingMutations` | Empty active email, unauthorized domain, Teacher/HoD Observer calling write RPC, non-staff calling Staff RPC, wrong PIN, or cross-project mutation. | Blocking `#appDialogModal` (`showAlertModal`); `doGet()` renders Access Denied screen. Zero writes executed. |
+| **`INTERNAL_ERROR`** *(JSON `.code` bucket)* | `06_Router` (`executeRpc_`) | Any non-`AUTH_DENIED` server exception caught by `executeRpc_` (masks raw unexpected GAS exceptions for non-staff callers). | `#appDialogModal`; read `.message` for structured prefixes (`LOCK_TIMEOUT`, `VALIDATION_ERROR`, etc.) below. |
 | **`LOCK_TIMEOUT`** | `02_DatabaseService` (`withScriptLock_`) | Concurrent mutation held `ScriptLock` > `15,000 ms`. | `#appDialogModal` prompts user to retry cleanly without partial writes or `flush()`. |
 | **`VALIDATION_ERROR`** | `06_Router`, `07_BookingMutations`, `03_InventoryService` | Invalid payload, non-school/past date, grade-period mismatch, missing required Reject/Clarify feedback, or invalid row/room. | `#appDialogModal` (`warn`/`error`); highlights missing field on UI when applicable. |
 | **`SCHEMA_HEADER_MISMATCH:<key>`** | `02_DatabaseService` (`mapHeaders_`) | Expected header renamed/missing in `Projects`, `Supervisors`, or `Lab Inventory`. | `#appDialogModal`; administrator restores column header in Workbook A and reloads. |

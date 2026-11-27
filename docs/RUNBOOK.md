@@ -19,10 +19,10 @@ node -c tests/e2e-ui.spec.js
 ```
 
 ### Live Playwright E2E Staging Run (`/dev`)
-When executing live browser tests against `@HEAD` (`/dev`):
+When executing live Playwright tests against `@HEAD` (`/dev`) *(requires `@playwright/test` installed externally; not bundled in this repo without `package.json`, or run live `/dev` browser QA interactively)*:
 ```powershell
-$env:PORTAL_DEV_URL = "<WEBAPP_DEV_URL>"
-$env:ALLOW_BOOKING_E2E = "1"   # Opt-in only; uses Dummy: Test + TEST_DOC_ID
+$env:WEBAPP_DEV_URL = "<WEBAPP_DEV_URL>"
+$env:RUN_BOOKING_E2E = "1"   # Opt-in only; uses Dummy: Test + TEST_DOC_ID
 npx playwright test tests/e2e-ui.spec.js
 ```
 
@@ -69,7 +69,7 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 - **Pre-Promotion UAT & Audit:**
   1. Open `/dev` across Staff Admin, Viewing-as-Student Simulator, Teacher/HoD Read-Only Observer, and Student accounts.
   2. Open Stealth Admin Gateway (`Ctrl + Shift + Q`) -> run **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
-  3. Complete [UAT_Checklist.md](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/docs/UAT_Checklist.md) (`UAT-01..UAT-42`).
+  3. Complete [UAT_Checklist.md](UAT_Checklist.md) (`UAT-01..UAT-42`).
   4. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2` and `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true` for live cutover.
 - **Production Promotion:**
   1. Merge `feat/v3.3` -> `main` (`git merge --no-ff feat/v3.3`) and stamp release tag.

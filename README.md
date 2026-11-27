@@ -19,9 +19,9 @@ node tests/gas-unit.test.js
 node -c tests/e2e-ui.spec.js
 
 # Push local App_Script/ changes to Google Apps Script @HEAD (/dev)
-cd App_Script && clasp push --force
+Set-Location App_Script; clasp push --force; Set-Location ..
 
-# Run online Playwright smoke tests against /dev
+# Run online Playwright smoke tests against /dev (requires external @playwright/test install; not bundled in repo)
 $env:WEBAPP_DEV_URL="<DEV_URL>"; npx playwright test tests/e2e-ui.spec.js
 ```
 
@@ -29,8 +29,8 @@ $env:WEBAPP_DEV_URL="<DEV_URL>"; npx playwright test tests/e2e-ui.spec.js
 
 ## Workspace Map
 
-- [docs/INDEX.md](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/docs/INDEX.md) — **AI-Agent Entry Point** (triage guide by task & file role).
-- [App_Script/](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/App_Script/) — Google Apps Script `.js` services (`00`–`07`, `99`), HTML partials, modular `Script_*.html` controllers, and `appsscript.json`.
-- [tests/](file:///c:/Users/MUIDS/Documents/Projects/Lab%20Oops/Project13_SciFairLabBooking/tests/) — Offline VM test suites (`gas-unit.test.js`, `helpers/gas-sandbox.js`), online Playwright E2E (`e2e-ui.spec.js`), manifest & reports.
+- [docs/INDEX.md](docs/INDEX.md) — **AI-Agent Entry Point** (triage guide by task & file role).
+- [App_Script/](App_Script/) — Google Apps Script `.js` services (`00`–`07`, `99`), HTML partials, modular `Script_*.html` controllers, and `appsscript.json`.
+- [tests/](tests/) — Offline VM test suites (`gas-unit.test.js`, `helpers/gas-sandbox.js`), online Playwright E2E (`e2e-ui.spec.js`), manifest & reports.
 - `Archive/v3.2.5/` — Static local rollback snapshot outside `App_Script/` (gitignored).
 - **Security Rule:** `App_Script/.clasp.json` and `Input/` are gitignored; resource IDs and Stealth PIN live only in Apps Script `ScriptProperties`.
