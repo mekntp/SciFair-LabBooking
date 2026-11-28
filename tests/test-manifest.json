@@ -1,5 +1,5 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.1a)",
+  "suite": "Science Fair Lab Booking System (v3.3.2a)",
   "generated_at": "2026-11-28T07:33:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [

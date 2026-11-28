@@ -15,6 +15,6 @@ Start here before reading application source files. Pick the single document mat
 | [RUNBOOK.md](RUNBOOK.md) | Owner + Release Agent | Execute initial setup, `clasp push`, Sheet restructure menus, `@5` rollback, or `main` merge & `/exec` promotion. |
 | [UAT_Checklist.md](UAT_Checklist.md) | Reviewer + QA | Verify deduplicated `UAT-01..UAT-50` manual/staging checks before `/exec` release. |
 | [Planning.md](Planning.md) | Issue Tracker | Track active release milestone (`feat/v3.3`) and remaining UAT/promotion steps. |
-| [DevLog.md](DevLog.md) | Engineering Log | Review architectural notes across `v3.2.5` -> `v3.3.0a` -> `v3.3.0b` -> `v3.3.0c` -> `v3.3.1a`. |
+| [DevLog.md](DevLog.md) | Engineering Log | Review architectural notes across `v3.2.5` -> `v3.3.0a` -> `v3.3.0b` -> `v3.3.0c` -> `v3.3.1a` -> `v3.3.2a`. |
 | [CHANGELOG.md](CHANGELOG.md) | Release History | Read chronologically ordered release notes. |
 | [adr/](adr/0001-tutorial-status-sheet-persistence.md) | Architecture Decisions | Read why `Backend!TutorialStatus`, modular `07_BookingMutations` + `Script_*`, and Observer RBAC were chosen. |
