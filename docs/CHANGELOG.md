@@ -4,6 +4,13 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.3.2a] — 2026-11-28 *(On branch `feat/v3.3`, staging `/dev`)*
+### CLEAPSS Year → MUIDS Min Grade Menu Converter
+- **Sheets Menu Converter (`00_Config.js`, `02_DatabaseService.js`):** Added `parseCleapssYearToMinGrade_()`, `convertCleapssYearToMinGrade_()`, and **⚙️ Lab Oops OS -> Convert CLEAPSS Year (Col N) → Min Grade (Col M)** (`menuConvertCleapssYearToMinGrade()`). Converts UK CLEAPSS year labels in `Student!Lab Inventory` Column N (`Y7`–`Y9` → `10`, `Y10`–`Y12` → `11`, `Y13` → `12`, `TT` → `TT`, stripping parentheses/whitespace) into MUIDS `Min Grade` in Column M while safely skipping blank/`-` cells.
+- **Version Sync & Unit Test (`tests/v331-features.test.js`, `tests/core-security.test.js`):** Bumped `APP_VERSION` and client fallbacks to `v3.3.2a`, allowlisted `menuConvertCleapssYearToMinGrade`, and added `TC-V332A-01`.
+
+---
+
 ## [v3.3.1a] — 2026-11-28 *(On branch `feat/v3.3`, verified offline)*
 ### CLEAPSS Chemical Limits, Deterministic Apparatus Checks & Chemical Preparation Workflow
 - **Non-Destructive Inventory Schema & `ChemicalPrepLog` (`00_Config.js`, `02_DatabaseService.js`):** Added `setupLabInventoryColumns_()` (`menuSetupLabInventoryColumns` + `restructureSheetsSchema_()`) appending optional CLEAPSS columns G–M (`Formula`, `Molar Mass`, `Max Conc. Value`, `Max Conc. Unit`, `Stock Conc. Value`, `Stock Conc. Unit`, `Min Grade`), backfilling `-` defaults, applying dropdown validations (`M`/`% w/v`/`% v/v`/`-`, `10`/`11`/`12`/`TT`/`-`), and initializing 14-col `Backend!ChemicalPrepLog` (also cleared cleanly on `resetProductionDatabase()`).

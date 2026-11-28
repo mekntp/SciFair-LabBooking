@@ -953,6 +953,94 @@ function setupLabInventoryColumns_() {
 }
 
 /**
+ * Parses a CLEAPSS standard year string (e.g. 'Y7', 'Y9', '(Y9)', 'Y12', '(Y12)', 'Y13', 'TT')
+ * into MUIDS Min Grade ('10', '11', '12', 'TT'), or null if blank / '-' / unrecognized.
+ * Mapping: UK Y7–Y9 -> MUIDS G10 ('10'), UK Y10–Y12 -> MUIDS G11 ('11'), UK Y13 -> MUIDS G12 ('12'), TT -> 'TT'.
+ */
+function parseCleapssYearToMinGrade_(rawVal) {
+  const s = String(rawVal == null ? '' : rawVal).trim().toUpperCase();
+  if (!s || s === '-' || s === 'N/A' || s === 'NONE') return null;
+  const cleaned = s.replace(/[()]/g, '').replace(/\s+/g, '');
+  if (cleaned === 'TT' || cleaned === 'TALT' || cleaned === 'TEACHER' || cleaned === 'TECH') {
+    return 'TT';
+  }
+  const yMatch = cleaned.match(/^Y(\d+)$/);
+  if (yMatch) {
+    const yr = Number(yMatch[1]);
+    if (yr <= 9) return '10';
+    if (yr <= 12) return '11';
+    return '12';
+  }
+  const gMatch = cleaned.match(/^G?(10|11|12)$/);
+  if (gMatch) return gMatch[1];
+  return null;
+}
+
+/**
+ * Converts CLEAPSS Year values in Lab Inventory Column N (or header-matched CLEAPSS Year column)
+ * into MUIDS Min Grade values ('10', '11', '12', 'TT') in Column M ('Min Grade').
+ * Rows with blank or '-' in Column N are skipped so existing Min Grade values are preserved.
+ */
+function convertCleapssYearToMinGrade_() {
+  const ss = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const invSheet = ss.getSheetByName('Lab Inventory');
+  if (!invSheet) throw new Error('Lab Inventory sheet not found in Student Spreadsheet.');
+
+  const values = invSheet.getDataRange().getValues();
+  if (values.length < 2) return { updatedCount: 0, unchangedCount: 0, skippedCount: 0 };
+
+  const headerMap = mapOptionalHeaders_(values[0], {
+    minGrade: ['min grade', 'mingrade'],
+    cleapssYear: ['cleapss year', 'cleapss standard', 'cleapss', 'year', 'cleapss std']
+  });
+  const minGradeIdx = headerMap.minGrade >= 0 ? headerMap.minGrade : 12; // Col M
+  const cleapssIdx = headerMap.cleapssYear >= 0 ? headerMap.cleapssYear : 13; // Col N
+
+  if (values[0].length <= cleapssIdx) {
+    return { updatedCount: 0, unchangedCount: 0, skippedCount: values.length - 1 };
+  }
+
+  let updatedCount = 0;
+  let unchangedCount = 0;
+  let skippedCount = 0;
+  const colMValues = [];
+
+  for (let r = 1; r < values.length; r++) {
+    const existingGrade = values[r][minGradeIdx] == null ? '' : values[r][minGradeIdx];
+    const itemName = String(values[r][0] == null ? '' : values[r][0]).trim();
+    if (!itemName) {
+      colMValues.push([existingGrade]);
+      continue;
+    }
+
+    const mapped = parseCleapssYearToMinGrade_(values[r][cleapssIdx]);
+    if (!mapped) {
+      skippedCount++;
+      colMValues.push([existingGrade]);
+      continue;
+    }
+
+    if (String(existingGrade).trim() !== mapped) {
+      updatedCount++;
+    } else {
+      unchangedCount++;
+    }
+    colMValues.push([mapped]);
+  }
+
+  if (updatedCount > 0 && colMValues.length > 0) {
+    invSheet.getRange(2, minGradeIdx + 1, colMValues.length, 1).setValues(colMValues);
+    SpreadsheetApp.flush();
+  }
+
+  return {
+    updatedCount: updatedCount,
+    unchangedCount: unchangedCount,
+    skippedCount: skippedCount
+  };
+}
+
+/**
  * Schema migration helper runnable from Sheets menu:
  * 1) Renames Queue!O1 & Logs!K1 to 'Booking Tab URL' and adds/backfills 'Booking Tab' in Queue!Q & Logs!L
  * 2) Does NOT add Tab URL or Booking Tab columns to Student!Schedule

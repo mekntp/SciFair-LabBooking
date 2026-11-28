@@ -409,8 +409,35 @@ function parseInventoryStock_(rawVal) {
 }
 
 /**
+ * Extracts a safe http/https hyperlink URL from a Google Sheets RichTextValue cell (or null/empty).
+ * Supports both whole-cell hyperlinks and partial text-run hyperlinks.
+ * @param {*} richTextVal
+ * @returns {string}
+ */
+function extractRichTextUrl_(richTextVal) {
+  if (!richTextVal) return '';
+  try {
+    if (typeof richTextVal.getLinkUrl === 'function') {
+      const direct = String(richTextVal.getLinkUrl() || '').trim();
+      if (/^https?:\/\//i.test(direct)) return direct;
+    }
+    if (typeof richTextVal.getRuns === 'function') {
+      const runs = richTextVal.getRuns() || [];
+      for (let i = 0; i < runs.length; i++) {
+        if (runs[i] && typeof runs[i].getLinkUrl === 'function') {
+          const u = String(runs[i].getLinkUrl() || '').trim();
+          if (/^https?:\/\//i.test(u)) return u;
+        }
+      }
+    }
+  } catch (e) {}
+  return '';
+}
+
+/**
  * Loads baseline inventory from Lab Inventory sheet using header mapping
- * plus optional CLEAPSS chemical columns (Formula, Molar Mass, Max Conc, Stock Conc, Min Grade).
+ * plus optional CLEAPSS chemical columns (Formula, Molar Mass, Max Conc, Stock Conc, Min Grade)
+ * and rich-text CLEAPSS Hazcard hyperlinks on chemical names.
  * @returns {Array<Object>}
  */
 function getLabInventoryList_() {
@@ -437,10 +464,19 @@ function getLabInventoryList_() {
     maxConcUnit: ['max conc. unit', 'max conc unit'],
     stockConcVal: ['stock conc. value', 'stock conc value', 'stock concentration'],
     stockConcUnit: ['stock conc. unit', 'stock conc unit'],
-    minGrade: ['min grade', 'min_grade', 'eligible grade']
+    minGrade: ['min grade', 'min_grade', 'eligible grade'],
+    hazcardUrl: ['hazcard', 'hazcard url', 'cleapss hazcard', 'link', 'url']
   });
 
-  return invValues.slice(1).map(r => {
+  let nameRichTexts = null;
+  try {
+    const nameRange = invSheet.getRange(2, col.name + 1, invValues.length - 1, 1);
+    if (nameRange && typeof nameRange.getRichTextValues === 'function') {
+      nameRichTexts = nameRange.getRichTextValues();
+    }
+  } catch (e) {}
+
+  return invValues.slice(1).map((r, rowIdx) => {
     const stockInfo = parseInventoryStock_(r[col.totalStock]);
     const isChem = String(r[col.category] || '').trim().toLowerCase() === 'chemical';
     const maxConcVal = (isChem && opt.maxConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.maxConcVal]) : null;
@@ -451,6 +487,9 @@ function getLabInventoryList_() {
     const formula = (isChem && opt.formula >= 0) ? String(r[opt.formula] || '').trim() : '';
     const cleanFormula = (formula === '-' || formula.toLowerCase() === 'n/a') ? '' : formula;
     const gradeMeta = (isChem && opt.minGrade >= 0) ? parseMinGradeMeta_(r[opt.minGrade]) : { minGrade: 10, isTtOnly: false };
+    const rtUrl = (nameRichTexts && nameRichTexts[rowIdx]) ? extractRichTextUrl_(nameRichTexts[rowIdx][0]) : '';
+    const colHazUrl = (opt.hazcardUrl >= 0) ? String(r[opt.hazcardUrl] || '').trim() : '';
+    const hazcardUrl = rtUrl || (/^https?:\/\//i.test(colHazUrl) ? colHazUrl : '');
 
     return {
       category: String(r[col.category] || '').trim(),
@@ -468,7 +507,8 @@ function getLabInventoryList_() {
       stockConcUnit: stockConcUnit,
       minGrade: gradeMeta.minGrade,
       isTtOnly: gradeMeta.isTtOnly,
-      isHazardous: Boolean(isChem && maxConcVal != null && maxConcUnit)
+      isHazardous: Boolean(isChem && maxConcVal != null && maxConcUnit),
+      hazcardUrl: hazcardUrl
     };
   }).filter(i => i.name);
 }

@@ -467,7 +467,7 @@ function runCoreSecurityTests() {
   // 10. Public GAS function allowlist audit
   test('No unintended public (non-underscored) helper functions remain in App_Script/*.js', () => {
     const allowlist = new Set([
-      'onOpen', 'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns',
+      'onOpen', 'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
       'onBackendEdit', 'hidePastWeekRows', 'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
       'sendDailyTaltDigest', 'resetProductionDatabase', 'prepareDummyTestEnvironment',
       'doGet', 'include',

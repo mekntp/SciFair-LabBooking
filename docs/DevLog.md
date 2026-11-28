@@ -1,6 +1,11 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.1a`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.2a`.
+
+---
+
+## 2026-11-28 — `v3.3.2a`: CLEAPSS Year (Col N) → MUIDS Min Grade (Col M) Menu Converter
+- Added `parseCleapssYearToMinGrade_()`, `convertCleapssYearToMinGrade_()`, and **Convert CLEAPSS Year (Col N) → Min Grade (Col M)** (`menuConvertCleapssYearToMinGrade()`) so Staff can paste UK CLEAPSS year labels (`Y7`–`Y9`, `Y10`–`Y12`, `Y13`, `TT`) into `Student!Lab Inventory` Column N and batch-convert them into MUIDS `Min Grade` (`10`, `11`, `12`, `TT`) in Column M without overwriting blank/`-` cells.
 
 ---
 

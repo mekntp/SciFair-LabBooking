@@ -4,10 +4,20 @@
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
    * @exports renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderChemicalPrep, onChemPrepSelectionChange, submitChemicalPrepBatchFor, openChemPrepReceiptModal, openChemPrepReceiptModalById, closeChemPrepReceiptModal, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.1a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.2a)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
+  function renderChemNameWithHazcard(name, extraMeta) {
+    const safeName = escapeHtml(name || '');
+    const meta = extraMeta || (typeof findClientChemMeta === 'function' ? findClientChemMeta(name) : null);
+    const url = meta && meta.hazcardUrl ? String(meta.hazcardUrl).trim() : '';
+    if (/^https?:\/\//i.test(url)) {
+      return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open CLEAPSS Hazcard" style="color:#0369a1; text-decoration:underline; text-underline-offset:2px;">${safeName}</a>`;
+    }
+    return safeName;
+  }
+
   function renderApprovalQueue() {
     const tbody = document.getElementById('approvalQueueBody');
     if (!tbody) return;
@@ -24,10 +34,13 @@
       const actionBtnHtml = isObserver
         ? `<button type="button" class="btn btn-secondary" onclick="openObserverQueueDetail(${rowNum})">View Details</button>`
         : `<button type="button" class="btn btn-primary" onclick="openReviewBookingModal(${rowNum})">Review the booking form</button>`;
+      const chemLinksHtml = (Array.isArray(item.chemicals) && item.chemicals.length > 0)
+        ? `<div style="font-size:11px; color:#334155; margin-top:2px;">🧪 ${item.chemicals.map(ch => renderChemNameWithHazcard(ch.name)).join(', ')}</div>`
+        : '';
       tr.innerHTML = `
         <td style="white-space:nowrap;"><b>${escapeHtml(formatFrontendDate(item.date))}</b><br>${escapeHtml(item.period)}</td>
         <td>${renderBookingIdBadge(item.bookingId, item.docUrl)}</td>
-        <td><b>${escapeHtml(item.projectName)}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(item.grade || '-')} &bull; ${escapeHtml(item.teacher || '-')}</span></td>
+        <td><b>${escapeHtml(item.projectName)}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(item.grade || '-')} &bull; ${escapeHtml(item.teacher || '-')}</span>${chemLinksHtml}</td>
         <td style="font-size:12px; color:#334155;">${escapeHtml(item.members || '-')}</td>
         <td>${actionBtnHtml}</td>
       `;
@@ -361,7 +374,7 @@
         return `
           <tr data-idx="${idx}">
             <td>${askedLab ? '<span style="color:#0369a1; font-weight:700;">Ask the lab</span>' : 'No, Bring own'}</td>
-            <td><b>${escapeHtml(ch.name)}</b></td>
+            <td><b>${renderChemNameWithHazcard(ch.name)}</b></td>
             <td>${escapeHtml(stDisp)}${taltBadgeHtml}</td>
             <td>${escapeHtml(qtyDisp)}</td>
             <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
@@ -1229,7 +1242,7 @@
     }).join('');
   }
 
-  // --- 7. Chemical Preparation Tally, Volumetric Flask Splitter, Batch Locker & Receipt Modal (v3.3.1a) ---
+  // --- 7. Chemical Preparation Tally, Volumetric Flask Splitter, Batch Locker & Receipt Modal (v3.3.2a) ---
   let CHEM_PREP_GROUPS = [];
   const CHEM_PREP_SELECTION = {};
   const CHEM_PREP_SEEN_KEYS = new Set();
@@ -1678,7 +1691,7 @@
       <div class="chem-prep-card" data-chem-key="${escapeHtml(g.chemKey)}">
         <div class="chem-prep-card-header">
           <div>
-            <div style="font-size:15.5px; font-weight:800; color:#0f3d68;">${escapeHtml(g.chemicalName)}${formulaBadge}</div>
+            <div style="font-size:15.5px; font-weight:800; color:#0f3d68;">${renderChemNameWithHazcard(g.chemicalName, meta)}${formulaBadge}</div>
             <div style="font-size:12px; color:#475569; margin-top:2px;">${cabinetBadge} &bull; CLEAPSS Max Conc: <b>${escapeHtml(maxDisplay)}</b></div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1795,7 +1808,7 @@
       const concStr = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
       const lockStr = ch.prepBatchId ? ` <span class="status-tag st-APPROVED">Locked: ${escapeHtml(ch.prepBatchId)}</span>` : '';
       const badgeHtml = computeClientRevChemTaltBadgeHtml(ch);
-      return `<li><b>${escapeHtml(ch.name)}</b> (${escapeHtml(String(ch.qty))} ${escapeHtml(ch.unit || '')}${concStr ? ` @ ${escapeHtml(concStr)}` : ''}) — <i>${isClientLabRequest(ch.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(ch.approval || 'Pending')})${lockStr}${badgeHtml}</li>`;
+      return `<li><b>${renderChemNameWithHazcard(ch.name)}</b> (${escapeHtml(String(ch.qty))} ${escapeHtml(ch.unit || '')}${concStr ? ` @ ${escapeHtml(concStr)}` : ''}) — <i>${isClientLabRequest(ch.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(ch.approval || 'Pending')})${lockStr}${badgeHtml}</li>`;
     }).join('') || '<li style="color:#64748b;">None</li>';
 
     if (bodyEl) {

@@ -813,9 +813,34 @@ function runV331Tests() {
     assert.strictEqual(markCalls.length, 0, 'Ephemeral ? section help must not persist apiMarkTutorialStatus');
   });
 
+  test('TC-V332A-01', 'convertCleapssYearToMinGrade_ maps Col N CLEAPSS Years to Col M Min Grade and preserves blanks/dashes', () => {
+    const rows = [
+      ['Item Name', 'Category', 'Room', 'TotalQty', 'Type', 'Cabinet', 'Formula', 'Molar Mass', 'Max Conc. Value', 'Max Conc. Unit', 'Stock Conc. Value', 'Stock Conc. Unit', 'Min Grade', 'CLEAPSS Year'],
+      ['Hydrochloric acid', 'Chemical', 'Chem Lab', 1000, 'Liquid', 'Acid', 'HCl', 36.46, 2, 'M', 12, 'M', '-', 'Y9'],
+      ['Methanal', 'Chemical', 'Chem Lab', 500, 'Liquid', 'Toxic', 'CH2O', 30.03, 1, '% w/v', 37, '% w/v', '-', '(Y12)'],
+      ['Potassium cyanide', 'Chemical', 'Chem Lab', 100, 'Solid', 'Poison', 'KCN', 65.12, 0.1, 'M', '-', '-', '-', 'TT'],
+      ['Specialized Ester', 'Chemical', 'Chem Lab', 100, 'Liquid', 'Flammable', 'RCOOR', 88, 1, 'M', 10, 'M', '-', 'Y13'],
+      ['Sodium chloride', 'Chemical', 'Chem Lab', 500, 'Solid', 'General', 'NaCl', 58.44, 2, 'M', '-', '-', '10', '-'],
+      ['Digital Balance', 'Equipment', 'Physics Lab', 5, 'Equipment', '-', '-', '-', '-', '-', '-', '-', '-', '']
+    ];
+    const { sandbox, studentSheets } = createV331Env({ inventoryRows: rows });
+    const res = sandbox.convertCleapssYearToMinGrade_();
+    assert.strictEqual(res.updatedCount, 4, 'Should update 4 rows with CLEAPSS Year values');
+    assert.strictEqual(res.skippedCount, 2, 'Should skip 2 rows with - or blank in Col N');
+    const colM = studentSheets['Lab Inventory'].getDataRange().getValues().slice(1).map(r => r[12]);
+    assert.deepStrictEqual(colM, ['10', '11', 'TT', '12', '10', '-']);
+
+    const rtUrl = sandbox.extractRichTextUrl_({
+      getLinkUrl: () => null,
+      getRuns: () => [{ getLinkUrl: () => 'https://science.cleapss.org.uk/Resource/HC047a.pdf' }]
+    });
+    assert.strictEqual(rtUrl, 'https://science.cleapss.org.uk/Resource/HC047a.pdf');
+    assert.strictEqual(sandbox.extractRichTextUrl_({ getLinkUrl: () => 'javascript:alert(1)' }), '');
+  });
+
   Promise.all(asyncQueue).then(() => {
     const failed = results.filter(r => !r.passed);
-    console.log(`\n=== v3.3.1a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+    console.log(`\n=== v3.3.2a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
     if (failed.length > 0) process.exit(1);
   });
 }

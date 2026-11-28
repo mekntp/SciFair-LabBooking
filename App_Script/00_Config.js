@@ -69,7 +69,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.1a',
+  APP_VERSION: 'v3.3.2a',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -509,6 +509,7 @@ function onOpen(e) {
       .addItem('Re-Apply Data Validations', 'menuApplyValidations')
       .addItem('Restructure Sheets & Migrate Headers', 'menuRestructureSheets')
       .addItem('Setup Lab Inventory Columns (CLEAPSS)', 'menuSetupLabInventoryColumns')
+      .addItem('Convert CLEAPSS Year (Col N) → Min Grade (Col M)', 'menuConvertCleapssYearToMinGrade')
       .addItem('Flush RAM Cache', 'menuFlushAndSync')
       .addToUi();
   } catch (err) {
@@ -536,6 +537,17 @@ function menuSetupLabInventoryColumns() {
     `• Consolidated/Cleaned: ${(res.cleanedColumns || []).join('; ') || 'None'}\n` +
     `• Updated/Backfilled '-' across ${res.rowsUpdated} row(s)\n` +
     `• Ensured Backend!ChemicalPrepLog tab & dropdown validations`
+  );
+}
+
+function menuConvertCleapssYearToMinGrade() {
+  const res = convertCleapssYearToMinGrade_();
+  SpreadsheetApp.getUi().alert(
+    `✅ CLEAPSS Year (Col N) → Min Grade (Col M) Conversion Complete:\n` +
+    `• Updated: ${res.updatedCount} row(s)\n` +
+    `• Already matching: ${res.unchangedCount} row(s)\n` +
+    `• Skipped (blank or '-'): ${res.skippedCount} row(s)\n\n` +
+    `Mapping: Y7–Y9 → 10 | Y10–Y12 → 11 | Y13 → 12 | TT → TT`
   );
 }
 
