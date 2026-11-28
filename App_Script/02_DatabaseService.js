@@ -114,6 +114,40 @@ function mapHeaders_(headerRow, requiredSpecs) {
 }
 
 /**
+ * Optional header-based column mapper returning -1 for columns not yet added.
+ * Uses the same exact -> prefix -> substring matching hierarchy as mapHeaders_().
+ * @param {Array} headerRow
+ * @param {Object<string, Array<string>>} optionalSpecs
+ * @returns {Object<string, number>}
+ */
+function mapOptionalHeaders_(headerRow, optionalSpecs) {
+  const normHeaders = (headerRow || []).map(h => String(h || '').toLowerCase().trim());
+  const idxMap = {};
+  Object.keys(optionalSpecs).forEach(key => {
+    const candidates = optionalSpecs[key] || [key.toLowerCase()];
+    let found = -1;
+    for (const c of candidates) {
+      found = normHeaders.indexOf(c.toLowerCase());
+      if (found !== -1) break;
+    }
+    if (found === -1) {
+      for (const c of candidates) {
+        found = normHeaders.findIndex(h => h.startsWith(c.toLowerCase()));
+        if (found !== -1) break;
+      }
+    }
+    if (found === -1) {
+      for (const c of candidates) {
+        found = normHeaders.findIndex(h => h.includes(c.toLowerCase()));
+        if (found !== -1) break;
+      }
+    }
+    idxMap[key] = found;
+  });
+  return idxMap;
+}
+
+/**
  * Concurrency lock wrapper with mandatory SpreadsheetApp.flush() prior to lock release.
  * Never swallows lock timeouts or falls back silently.
  * @param {number} timeoutMs
@@ -421,12 +455,13 @@ function updateSupervisorDropdownForRow_(queueSheet, targetRow, dateStr, period,
 function summarizeItemsList_(items, isChemical) {
   if (!Array.isArray(items) || items.length === 0) return 'None';
   return items.map(item => {
-    const src = item.fromLab === 'Yes' ? 'Lab' : 'Own';
+    const src = isLabRequest_(item) ? 'Lab' : 'Own';
     const app = item.approval && item.approval !== 'Pending' && item.approval !== 'Bring own'
       ? ` [${item.approval}${item.remark ? ': ' + item.remark : ''}]`
       : (item.remark ? ` [${item.remark}]` : '');
     if (isChemical) {
-      const conc = (item.state === 'Liquid' && item.concentration) ? ` ${item.concentration}` : '';
+      const concStr = formatChemConcDisplay_(item);
+      const conc = (item.state === 'Liquid' && concStr) ? ` ${concStr}` : '';
       return `[${src}] ${item.name} (${item.state}${conc}) x ${item.qty}${item.unit || ''}${app}`;
     }
     return `[${src}] ${item.name} x ${item.qty}${app}`;
@@ -447,10 +482,15 @@ function parseQueueRow_(r, rowNum) {
   const chemRaw = parseJsonSafe_(r[13], []);
   const clarifyRaw = parseJsonSafe_(r[20], []);
 
-  const normItems = (arr) => (Array.isArray(arr) ? arr : []).map(it => Object.assign({}, it, {
-    approval: String(it.approval || (it.fromLab === 'Yes' ? 'Pending' : 'Bring own')).trim(),
-    remark: String(it.remark || '').trim()
-  }));
+  const normItems = (arr) => (Array.isArray(arr) ? arr : []).map(it => {
+    const isLab = String(it && it.fromLab || '').trim() === 'Yes' ||
+      String(it && it.fromLab || '').trim().toLowerCase() === 'ask the lab';
+    return Object.assign({}, it, {
+      fromLab: isLab ? 'Yes' : String((it && it.fromLab) || 'No, Bring your own').trim(),
+      approval: String((it && it.approval) || (isLab ? 'Pending' : 'Bring own')).trim(),
+      remark: String((it && it.remark) || '').trim()
+    });
+  });
 
   return {
     rowNum: rowNum,
@@ -693,11 +733,135 @@ function menuApplyValidations() {
   SpreadsheetApp.getUi().alert('✅ Data validations refreshed across Queue and Schedule (Schedule G & H cleared).');
 }
 
+function indexToColumnLetter_(colOneBased) {
+  let num = Number(colOneBased);
+  let letters = '';
+  while (num > 0) {
+    const rem = (num - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    num = Math.floor((num - 1) / 26);
+  }
+  return letters || 'A';
+}
+
+/**
+ * Non-destructively appends new CLEAPSS chemical columns (Formula, Molar Mass, Max Conc. Value/Unit,
+ * Stock Conc. Value/Unit, Min Grade) to Student!Lab Inventory, backfills '-' on blank cells,
+ * applies dropdown validations, and ensures Backend!ChemicalPrepLog exists.
+ * @returns {{ addedColumns: Array<string>, rowsUpdated: number }}
+ */
+function setupLabInventoryColumns_() {
+  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  ensureChemicalPrepLogSheet_(backendSS);
+
+  const invSheet = studentSS.getSheetByName('Lab Inventory');
+  if (!invSheet) {
+    throw new Error('ไม่พบแท็บ Lab Inventory ใน Student Workbook');
+  }
+
+  const defaultHeaders = [
+    'Category', 'Item / Chemical Name', 'Type (Solid/Liquid)', 'Total Stock', 'Unit', 'Notes'
+  ].concat(ECOSYSTEM_CONFIG.LAB_INVENTORY_NEW_COLS);
+
+  if (invSheet.getLastRow() === 0) {
+    invSheet.getRange(1, 1, 1, defaultHeaders.length).setValues([defaultHeaders]).setFontWeight('bold');
+    invSheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+    return { addedColumns: ECOSYSTEM_CONFIG.LAB_INVENTORY_NEW_COLS.slice(), rowsUpdated: 0 };
+  }
+
+  const values = invSheet.getDataRange().getValues();
+  const headerRow = values[0].map(h => String(h || '').trim());
+  const normSet = new Set(headerRow.map(h => h.toLowerCase()));
+  const addedColumns = [];
+
+  const targetSpecs = [
+    { name: 'Formula', aliases: ['formula'] },
+    { name: 'Molar Mass', aliases: ['molar mass', 'mm'] },
+    { name: 'Max Conc. Value', aliases: ['max conc. value', 'max conc value', 'limited concentration'] },
+    { name: 'Max Conc. Unit', aliases: ['max conc. unit', 'max conc unit'] },
+    { name: 'Stock Conc. Value', aliases: ['stock conc. value', 'stock conc value'] },
+    { name: 'Stock Conc. Unit', aliases: ['stock conc. unit', 'stock conc unit'] },
+    { name: 'Min Grade', aliases: ['min grade', 'min_grade', 'eligible grade'] }
+  ];
+
+  targetSpecs.forEach(spec => {
+    const exists = spec.aliases.some(a => normSet.has(a));
+    if (!exists) {
+      headerRow.push(spec.name);
+      normSet.add(spec.name.toLowerCase());
+      addedColumns.push(spec.name);
+    }
+  });
+
+  if (addedColumns.length > 0) {
+    invSheet.getRange(1, 1, 1, headerRow.length).setValues([headerRow]).setFontWeight('bold');
+  }
+
+  const optCols = mapOptionalHeaders_(headerRow, {
+    formula: ['formula'],
+    molarMass: ['molar mass', 'mm'],
+    maxConcVal: ['max conc. value', 'max conc value', 'limited concentration'],
+    maxConcUnit: ['max conc. unit', 'max conc unit'],
+    stockConcVal: ['stock conc. value', 'stock conc value'],
+    stockConcUnit: ['stock conc. unit', 'stock conc unit'],
+    minGrade: ['min grade', 'min_grade', 'eligible grade']
+  });
+
+  const newColIndices = Object.values(optCols).filter(idx => idx >= 0);
+  let rowsUpdated = 0;
+  if (values.length > 1 && newColIndices.length > 0) {
+    const colStart = Math.min(...newColIndices);
+    const colEnd = Math.max(...newColIndices);
+    const width = colEnd - colStart + 1;
+    const patchGrid = [];
+    for (let r = 1; r < values.length; r++) {
+      const rowArr = [];
+      let rowDirty = false;
+      for (let c = colStart; c <= colEnd; c++) {
+        const existingVal = values[r][c];
+        if (newColIndices.includes(c) && (existingVal === '' || existingVal === null || existingVal === undefined)) {
+          rowArr.push('-');
+          rowDirty = true;
+        } else {
+          rowArr.push(existingVal === undefined ? '' : existingVal);
+        }
+      }
+      if (rowDirty) rowsUpdated++;
+      patchGrid.push(rowArr);
+    }
+    if (rowsUpdated > 0 && patchGrid.length > 0) {
+      invSheet.getRange(2, colStart + 1, patchGrid.length, width).setValues(patchGrid);
+    }
+  }
+
+  const maxRow = Math.max(500, invSheet.getLastRow() + 200);
+  const unitRule = SpreadsheetApp.newDataValidation().requireValueInList(['M', '% w/v', '% v/v', '-'], true).setAllowInvalid(true).build();
+  const gradeRule = SpreadsheetApp.newDataValidation().requireValueInList(['10', '11', '12', 'TT', '-'], true).setAllowInvalid(true).build();
+  if (optCols.maxConcUnit >= 0) {
+    const colLet = indexToColumnLetter_(optCols.maxConcUnit + 1);
+    invSheet.getRange(`${colLet}2:${colLet}${maxRow}`).setDataValidation(unitRule);
+  }
+  if (optCols.stockConcUnit >= 0) {
+    const colLet = indexToColumnLetter_(optCols.stockConcUnit + 1);
+    invSheet.getRange(`${colLet}2:${colLet}${maxRow}`).setDataValidation(unitRule);
+  }
+  if (optCols.minGrade >= 0) {
+    const colLet = indexToColumnLetter_(optCols.minGrade + 1);
+    invSheet.getRange(`${colLet}2:${colLet}${maxRow}`).setDataValidation(gradeRule);
+  }
+
+  SpreadsheetApp.flush();
+  return { addedColumns: addedColumns, rowsUpdated: rowsUpdated };
+}
+
 /**
  * Schema migration helper runnable from Sheets menu:
  * 1) Renames Queue!O1 & Logs!K1 to 'Booking Tab URL' and adds/backfills 'Booking Tab' in Queue!Q & Logs!L
  * 2) Does NOT add Tab URL or Booking Tab columns to Student!Schedule
  * 3) Clears Schedule G & H validations and reapplies clean validations
+ * 4) Ensures Lab Inventory CLEAPSS columns and Backend!ChemicalPrepLog exist
  */
 function restructureSheetsSchema_() {
   const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
@@ -740,6 +904,7 @@ function restructureSheetsSchema_() {
     }
   }
 
+  setupLabInventoryColumns_();
   applyDataValidations_();
   SpreadsheetApp.flush();
   return { queueBackfilled: queueUpdated, logsBackfilled: logsUpdated };

@@ -350,6 +350,15 @@ function apiRunInternalSheetAudit() {
         name: ['item / chemical name', 'item name', 'chemical name', 'name'],
         stock: ['total stock', 'stock', 'qty', 'quantity']
       });
+      const iOpt = mapOptionalHeaders_(invRows[0], {
+        category: ['category'],
+        type: ['type', 'state'],
+        molarMass: ['molar mass', 'mm'],
+        maxConcVal: ['max conc. value', 'max conc value', 'limited concentration'],
+        maxConcUnit: ['max conc. unit', 'max conc unit'],
+        stockConcVal: ['stock conc. value', 'stock conc value'],
+        stockConcUnit: ['stock conc. unit', 'stock conc unit']
+      });
       for (let i = 1; i < invRows.length; i++) {
         const itemName = String(invRows[i][iCol.name] || '').trim();
         if (!itemName) continue;
@@ -358,6 +367,26 @@ function apiRunInternalSheetAudit() {
         const rawNum = Number(String(rawStock == null ? '' : rawStock).trim());
         if (!parsed.isUnlimited && (!Number.isFinite(rawNum) || rawNum < 0)) {
           badStockItems.push(`${itemName} (${rawStock})`);
+        }
+        if (iOpt.category >= 0 && String(invRows[i][iOpt.category] || '').trim().toLowerCase() === 'chemical' && iOpt.maxConcVal >= 0) {
+          const maxVal = parseChemicalMetaNumber_(invRows[i][iOpt.maxConcVal]);
+          const rawMaxStr = String(invRows[i][iOpt.maxConcVal] == null ? '' : invRows[i][iOpt.maxConcVal]).trim();
+          const maxUnit = iOpt.maxConcUnit >= 0 ? normalizeConcUnit_(invRows[i][iOpt.maxConcUnit]) : '';
+          if (rawMaxStr && rawMaxStr !== '-' && rawMaxStr.toLowerCase() !== 'n/a' && maxVal == null) {
+            badStockItems.push(`${itemName} (invalid Max Conc: ${rawMaxStr})`);
+          }
+          if (maxVal != null && !maxUnit) {
+            badStockItems.push(`${itemName} (missing Max Conc. Unit)`);
+          }
+          if (maxVal != null && iOpt.type >= 0) {
+            const cType = String(invRows[i][iOpt.type] || '').trim().toLowerCase();
+            if (cType === 'solid' && maxUnit === 'M' && iOpt.molarMass >= 0 && parseChemicalMetaNumber_(invRows[i][iOpt.molarMass]) == null) {
+              badStockItems.push(`${itemName} (Solid in M requires Molar Mass)`);
+            }
+            if (cType === 'liquid' && iOpt.stockConcVal >= 0 && parseChemicalMetaNumber_(invRows[i][iOpt.stockConcVal]) == null) {
+              badStockItems.push(`${itemName} (Liquid chemical requires Stock Conc.)`);
+            }
+          }
         }
       }
     }
@@ -534,7 +563,14 @@ function apiGetInitialAppData() {
       }).reverse();
     }
 
-    const inventory = getLabInventoryList_();
+    const rawInventory = getLabInventoryList_();
+    const inventory = roleInfo.isStaff
+      ? rawInventory
+      : rawInventory.map(item => Object.assign({}, item, {
+        stockConcValue: null,
+        stockConcUnit: ''
+      }));
+    const chemicalPrepLogs = roleInfo.isStaff ? readChemicalPrepLogs_(backendSS) : [];
     const tutorialStatus = getUserTutorialStatus_(userEmail);
     recordUsageStat_('VIEW_APP', 'WeeklyView', `${matchedProjects.length} projects visible`, roleInfo.role, userEmail);
 
@@ -563,6 +599,8 @@ function apiGetInitialAppData() {
       pendingQueue: pendingQueue,
       clarificationCount: hasQueueVisibility ? allQueueRecords.filter(x => x.status === 'NEEDS CLARIFICATION').length : 0,
       auditLogs: auditLogs,
+      chemicalPrepLogs: chemicalPrepLogs,
+      volumetricFlaskSizes: ECOSYSTEM_CONFIG.VOLUMETRIC_FLASK_SIZES,
       supervisors: roleInfo.supervisors,
       taltRadioOrder: ECOSYSTEM_CONFIG.TALT_RADIO_ORDER,
       inventory: inventory,
@@ -574,6 +612,33 @@ function apiGetInitialAppData() {
 
     return { data: dataPayload, message: 'Loaded initial app state' };
   }, false);
+}
+
+/**
+ * Reads recorded stock preparation batches from Backend!ChemicalPrepLog (reversed chronological).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @returns {Array<Object>}
+ */
+function readChemicalPrepLogs_(backendSS) {
+  const sheet = backendSS ? backendSS.getSheetByName('ChemicalPrepLog') : null;
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const rows = sheet.getDataRange().getValues().slice(1);
+  return rows.map(r => ({
+    batchId: String(r[0] || '').trim(),
+    preparedAt: r[1] instanceof Date ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[1] || '').trim(),
+    preparedBy: String(r[2] || '').trim(),
+    chemicalName: String(r[3] || '').trim(),
+    formula: String(r[4] || '').trim(),
+    cabinetType: String(r[5] || '').trim(),
+    targetMaxConc: String(r[6] || '').trim(),
+    totalUsageMl: Number(r[7]) || 0,
+    flaskSplit: String(r[8] || '').trim(),
+    totalPreparedMl: Number(r[9]) || 0,
+    soluteUsedText: String(r[10] || '').trim(),
+    remainingMl: Number(r[11]) || 0,
+    prepNote: String(r[12] || '').trim(),
+    includedRequests: parseJsonSafe_(r[13], [])
+  })).filter(b => b.batchId).reverse();
 }
 
 /**

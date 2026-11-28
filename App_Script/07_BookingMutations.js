@@ -14,12 +14,22 @@
  * @returns {Array<Object>}
  */
 function normalizeBookingItemsPayload_(arr, resetToInitial) {
-  return (Array.isArray(arr) ? arr : []).map(it => Object.assign({}, it, {
-    approval: resetToInitial
-      ? (it.fromLab === 'Yes' ? 'Pending' : 'Bring own')
-      : String(it.approval || (it.fromLab === 'Yes' ? 'Pending' : 'Bring own')).trim(),
-    remark: resetToInitial ? '' : String(it.remark || '').trim()
-  }));
+  return (Array.isArray(arr) ? arr : []).map(it => {
+    const isLab = isLabRequest_(it);
+    const copy = Object.assign({}, it, {
+      fromLab: isLab ? 'Yes' : String((it && it.fromLab) || 'No, Bring your own').trim(),
+      approval: resetToInitial
+        ? (isLab ? 'Pending' : 'Bring own')
+        : String((it && it.approval) || (isLab ? 'Pending' : 'Bring own')).trim(),
+      remark: resetToInitial ? '' : String((it && it.remark) || '').trim()
+    });
+    if (resetToInitial) {
+      delete copy.prepBatchId;
+      delete copy.preparedBy;
+      delete copy.preparedAt;
+    }
+    return copy;
+  });
 }
 
 /**
@@ -74,6 +84,7 @@ function apiSubmitStudentBooking(payload) {
     };
 
     validateBookingEquipmentRules_(authorPayload.period, authorPayload.equipment);
+    authorPayload.chemicals = validateBookingChemicalRules_(authorPayload.chemicals, authorPayload.grade, roleInfo.isStaff);
 
     const resultData = withScriptLock_(15000, () => {
       const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
@@ -305,12 +316,29 @@ function apiProcessTaltDecision(decisionPayload) {
       const nextEquip = Array.isArray(decisionPayload.equipment)
         ? normalizeBookingItemsPayload_(decisionPayload.equipment, false)
         : existingRec.equipment;
-      const nextChem = Array.isArray(decisionPayload.chemicals)
+      let nextChem = Array.isArray(decisionPayload.chemicals)
         ? normalizeBookingItemsPayload_(decisionPayload.chemicals, false)
         : existingRec.chemicals;
 
       if (Array.isArray(decisionPayload.equipment)) {
         validateBookingEquipmentRules_(period, nextEquip);
+      }
+      if (status !== 'REJECTED' && status !== 'UNAVAILABLE' && (status === 'APPROVED' || Array.isArray(decisionPayload.chemicals))) {
+        const activeIdx = [];
+        const activeChems = [];
+        nextChem.forEach((ch, idx) => {
+          if (String(ch.approval || '').trim() !== 'Declined') {
+            activeIdx.push(idx);
+            activeChems.push(ch);
+          }
+        });
+        if (activeChems.length > 0) {
+          const validatedActive = validateBookingChemicalRules_(activeChems, existingRec.grade, true);
+          nextChem = nextChem.slice();
+          activeIdx.forEach((origIdx, vIdx) => {
+            nextChem[origIdx] = validatedActive[vIdx];
+          });
+        }
       }
 
       if (status === 'APPROVED' && !decisionPayload.forceOverride) {
@@ -428,12 +456,16 @@ function apiUpdateBookingFromLog(editPayload) {
       const prevFeedback = existingRec.feedback;
 
       validateBookingEquipmentRules_(period, equipment);
+      const activeChems = chemicals.filter(c => c.approval !== 'Declined');
+      const declinedChems = chemicals.filter(c => c.approval === 'Declined');
+      const validatedChems = validateBookingChemicalRules_(activeChems, existingRec.grade, true);
+      const finalChems = chemicals.map(c => c.approval === 'Declined' ? declinedChems.shift() : validatedChems.shift());
 
       queueSheet.getRange(row, 10).setValue(labRoom);
       queueSheet.getRange(row, 11).setValue(supervisor);
       queueSheet.getRange(row, 12).setValue(status);
       queueSheet.getRange(row, 13).setValue(JSON.stringify(equipment));
-      queueSheet.getRange(row, 14).setValue(JSON.stringify(chemicals));
+      queueSheet.getRange(row, 14).setValue(JSON.stringify(finalChems));
       queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(feedback));
       rebuildScheduleSlotRow_(existingRec.date, period);
       SpreadsheetApp.flush();
@@ -707,8 +739,9 @@ function apiStudentUpdateBooking(editPayload) {
       }
 
       validateBookingEquipmentRules_(rec.period, equip);
+      const validatedChems = validateBookingChemicalRules_(normalizeBookingItemsPayload_(chems, false), rec.grade, roleInfo.isStaff);
       queueSheet.getRange(row, 13).setValue(JSON.stringify(equip));
-      queueSheet.getRange(row, 14).setValue(JSON.stringify(chems));
+      queueSheet.getRange(row, 14).setValue(JSON.stringify(validatedChems));
       queueSheet.getRange(row, 18).setValue(sanitizeFormulaCell_(proc));
       queueSheet.getRange(row, 19).setValue(sanitizeFormulaCell_(waste));
       queueSheet.getRange(row, 20).setValue(sanitizeFormulaCell_(notes));
@@ -769,5 +802,173 @@ function apiCleanupDummyTestData() {
     const summary = cleanupDummyTestArtifacts_();
     recordUsageStat_('CLEANUP_DUMMY_TEST', 'TestHarness', `Removed ${summary.removedQueueRows} booking(s) & ${summary.deletedTabsCount} Doc tab(s)`, roleInfo.role, email);
     return { data: summary, message: 'Dummy Test environment cleaned up successfully' };
+  });
+}
+
+/**
+ * Staff RPC: Recomputes stock solution preparation batch server-side from selected approved chemical requests,
+ * stamps prepBatchId/preparedBy/preparedAt onto Queue!Chemicals JSON (locking checkboxes), appends to
+ * Backend!ChemicalPrepLog, and logs telemetry to Backend!Stats.
+ * @param {{ chemicalName: string, requests: Array<{ rowNum: number, chemIdx: number }> }} batchPayload
+ * @returns {Object} Result<T> envelope
+ */
+function apiSubmitChemicalPrepBatch(batchPayload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!batchPayload || typeof batchPayload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid chemical preparation batch payload');
+    }
+    const chemicalName = String(batchPayload.chemicalName || '').trim();
+    const rawRequests = Array.isArray(batchPayload.requests) ? batchPayload.requests : [];
+    if (!chemicalName || rawRequests.length === 0) {
+      throw new Error('VALIDATION_ERROR: Select a chemical and at least one approved request');
+    }
+
+    const dedupMap = new Map();
+    rawRequests.forEach(req => {
+      const rowNum = Number(req && req.rowNum);
+      const chemIdx = Number(req && req.chemIdx);
+      if (!Number.isInteger(rowNum) || rowNum < 2 || !Number.isInteger(chemIdx) || chemIdx < 0) {
+        throw new Error('VALIDATION_ERROR: Invalid request reference in chemical prep batch');
+      }
+      dedupMap.set(`${rowNum}:${chemIdx}`, { rowNum, chemIdx });
+    });
+    const targets = Array.from(dedupMap.values());
+
+    const chemMeta = findChemicalInventoryMeta_(getLabInventoryList_(), chemicalName);
+    if (!chemMeta || chemMeta.maxConcValue == null || !chemMeta.maxConcUnit) {
+      throw new Error(`VALIDATION_ERROR: "${chemicalName}" is not configured with CLEAPSS concentration limits in Lab Inventory`);
+    }
+
+    return withScriptLock_(15000, () => {
+      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const queueSheet = backendSS.getSheetByName('Queue');
+      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+      const prepSheet = ensureChemicalPrepLogSheet_(backendSS);
+
+      const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+      const lastRow = queueSheet.getLastRow();
+      const rowRecCache = {};
+      const matchedItems = [];
+
+      targets.forEach(t => {
+        if (t.rowNum > lastRow) {
+          throw new Error(`VALIDATION_ERROR: Queue row ${t.rowNum} does not exist`);
+        }
+        if (!rowRecCache[t.rowNum]) {
+          const rVals = queueSheet.getRange(t.rowNum, 1, 1, rowWidth).getValues()[0];
+          rowRecCache[t.rowNum] = parseQueueRow_(rVals, t.rowNum);
+        }
+        const rec = rowRecCache[t.rowNum];
+        if (!rec.bookingId || String(rec.bookingId).startsWith('BLK-') || rec.status !== 'APPROVED') {
+          throw new Error(`VALIDATION_ERROR: Booking ${rec.bookingId || t.rowNum} must be APPROVED before prepping`);
+        }
+        const ch = rec.chemicals[t.chemIdx];
+        if (!ch) {
+          throw new Error(`VALIDATION_ERROR: Chemical entry #${t.chemIdx + 1} not found in ${rec.bookingId}`);
+        }
+        if (String(ch.name || '').trim().toLowerCase() !== chemMeta.name.toLowerCase()) {
+          throw new Error(`VALIDATION_ERROR: Chemical mismatch in ${rec.bookingId} (${ch.name} vs ${chemMeta.name})`);
+        }
+        if (!isLabRequest_(ch) || ch.approval !== 'Approved') {
+          throw new Error(`VALIDATION_ERROR: ${chemMeta.name} in ${rec.bookingId} is not Approved from lab`);
+        }
+        if (ch.prepBatchId) {
+          throw new Error(`VALIDATION_ERROR: ${chemMeta.name} in ${rec.bookingId} is already prepared and locked (${ch.prepBatchId})`);
+        }
+        matchedItems.push(Object.assign({}, ch, {
+          rowNum: t.rowNum,
+          chemIdx: t.chemIdx,
+          bookingId: rec.bookingId,
+          projectName: rec.projectName,
+          date: rec.date,
+          period: rec.period
+        }));
+      });
+
+      const batch = calculateChemicalPrepBatch_(chemMeta, matchedItems);
+      const nowDate = new Date();
+      const tsPart = Utilities.formatDate(nowDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
+      const prepBatchId = `PREP-${tsPart}-${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
+      const preparedAt = Utilities.formatDate(nowDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+
+      const touchedRows = new Set();
+      batch.items.forEach(it => {
+        const rec = rowRecCache[it.rowNum];
+        rec.chemicals[it.chemIdx] = Object.assign({}, rec.chemicals[it.chemIdx], {
+          prepBatchId: prepBatchId,
+          preparedBy: email,
+          preparedAt: preparedAt,
+          calcMaxEqVolMl: it.maxEqVolMl
+        });
+        touchedRows.add(it.rowNum);
+      });
+
+      touchedRows.forEach(rNum => {
+        queueSheet.getRange(rNum, 14).setValue(JSON.stringify(rowRecCache[rNum].chemicals));
+      });
+
+      const includedRequestsJson = batch.items.map(it => ({
+        bookingId: it.bookingId,
+        rowNum: it.rowNum,
+        chemIdx: it.chemIdx,
+        projectName: it.projectName,
+        date: it.date,
+        period: it.period,
+        reqConc: it.reqConcValue,
+        reqUnit: it.reqConcUnit,
+        reqVolMl: Number(it.qty) || 0,
+        maxEqVolMl: it.maxEqVolMl
+      }));
+
+      prepSheet.appendRow([
+        prepBatchId,
+        nowDate,
+        sanitizeFormulaCell_(email),
+        sanitizeFormulaCell_(batch.chemicalName),
+        sanitizeFormulaCell_(batch.formula),
+        batch.cabinetType,
+        batch.maxConcLabel,
+        batch.totalUsageMl,
+        batch.flaskSplitLabel,
+        batch.totalPreparedMl,
+        sanitizeFormulaCell_(batch.soluteUsedText),
+        batch.remainingMl,
+        sanitizeFormulaCell_(batch.prepNote),
+        JSON.stringify(includedRequestsJson)
+      ]);
+
+      recordUsageStat_(
+        'CHEM_PREP_BATCH',
+        'ChemicalPrep',
+        `${prepBatchId} | ${batch.chemicalName}: ${batch.soluteUsedText} in ${batch.flaskSplitLabel} (Used ${formatPrepNum_(batch.totalUsageMl)}mL, Rem ${formatPrepNum_(batch.remainingMl)}mL)`,
+        roleInfo.role,
+        email
+      );
+
+      return {
+        data: {
+          batchId: prepBatchId,
+          batchRecord: {
+            batchId: prepBatchId,
+            preparedAt: preparedAt,
+            preparedBy: email,
+            chemicalName: batch.chemicalName,
+            formula: batch.formula,
+            cabinetType: batch.cabinetType,
+            targetMaxConc: batch.maxConcLabel,
+            totalUsageMl: batch.totalUsageMl,
+            flaskSplit: batch.flaskSplitLabel,
+            totalPreparedMl: batch.totalPreparedMl,
+            soluteUsedText: batch.soluteUsedText,
+            remainingMl: batch.remainingMl,
+            prepNote: batch.prepNote,
+            includedRequests: includedRequestsJson
+          }
+        },
+        message: `Recorded preparation batch ${prepBatchId} (${batch.chemicalName}) and locked ${batch.items.length} request(s).`
+      };
+    });
   });
 }

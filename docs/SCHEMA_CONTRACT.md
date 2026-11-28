@@ -18,9 +18,10 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 ### `Supervisors` (4 Columns — Header-Mapped)
 `Supervisor Name` | `Role` (`TA` | `LabTech` | `Teacher` | `Admin` | `HoD`) | `Email Address` | `Title` *(optional, e.g. `Mr.` / `Ms.` concatenated without space)*
 
-### `Lab Inventory` (6 Columns — Header-Mapped)
-`Category` (`Equipment` | `Chemical`) | `Item / Chemical Name` | `Type` (`Tool` | `Solid` | `Liquid`) | `Total Stock` | `Unit` | `Notes`
-- Empty cell, `Unlimited`, `N/A`, `-`, or `∞` parses as `isUnlimited: true`; numeric `0` blocks borrowing.
+### `Lab Inventory` (6 Base + 7 Optional CLEAPSS Columns — Header-Mapped)
+- **A–F (Required):** `Category` (`Equipment` | `Chemical`) | `Item / Chemical Name` | `Type` (`Tool` | `Solid` | `Liquid`) | `Total Stock` | `Unit` | `Notes`
+- **G–M (Optional CLEAPSS Chemical Metadata via `setupLabInventoryColumns_()`):** `Formula` | `Molar Mass` | `Max Conc. Value` | `Max Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Stock Conc. Value` | `Stock Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Min Grade` (`10` | `11` | `12` | `TT` | `-`)
+- Empty stock cell, `Unlimited`, `N/A`, `-`, or `∞` parses as `isUnlimited: true`; numeric `0` blocks borrowing. Separating numeric values from units prevents Google Sheets from coercing `15%` into `0.15`.
 
 ### `Temp` (3 Columns — Index-Mapped)
 `A: Date` | `B: DayType` | `C: BellSchedule` (`Regular` | `Wed` | etc.)
@@ -46,7 +47,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 | **K** | `Assigned Supervisor` | Titled display name (`Mr.Mek`, `Ms.Fay`, etc.) |
 | **L** | `Approval Status` | `PENDING`, `APPROVED`, `NEEDS CLARIFICATION`, `REJECTED`, `UNAVAILABLE (Lab Class)` |
 | **M** | `Equipment JSON` | JSON array `{ fromLab, name, qty, approval, remark }` |
-| **N** | `Chemicals JSON` | JSON array `{ fromLab, name, state, concentration, qty, unit, approval, remark }` |
+| **N** | `Chemicals JSON` | JSON array `{ fromLab, name, state, concentration, desiredConcValue, desiredConcUnit, calcMaxEqVolMl, qty, unit, approval, remark, prepBatchId, preparedBy, preparedAt }` |
 | **O** | `Booking Tab URL` | Deep-linked Doc URL `?tab=<tabId>` |
 | **P** | `Feedback` | TALT comments / rejection reason / clarification summary |
 | **Q** | `Booking Tab` | Canonical tab title `DDD P$, MMM-dd` |
@@ -58,12 +59,16 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 ### `Logs` (12 Columns A–L — Append-Only)
 `A: Log Timestamp` | `B: Reviewer Email` | `C: Booking ID` | `D: Date` | `E: Period` | `F: Project Name` | `G: Action / Decision` | `H: Assigned Room` | `I: Assigned Supervisor` | `J: TALT Feedback` | `K: Booking Tab URL` | `L: Booking Tab`
 
+### `ChemicalPrepLog` (14 Columns A–N — Append-Only Prep Batches)
+`A: Batch ID` | `B: Prepared At` | `C: Prepared By` | `D: Chemical Name` | `E: Formula` | `F: Cabinet Type` (`Solid`/`Liquid`) | `G: Target Max Conc` | `H: Total Usage (mL)` | `I: Flask(s) Used` (`[10,100,250,500,1000]` mL split) | `J: Total Prepared (mL)` | `K: Solute / Stock Used` | `L: Remaining (mL)` | `M: Full Prep Note` | `N: Included Requests JSON`
+- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core 9-tab requirement so un-migrated 9-tab sheets still report `HEALTHY`.
+
 ### `Config` (5 Columns — 2-Tier Cached 6h TTL)
 `ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`COMMA_LIST`) | `Description` | `LastUpdated`
 - Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL` *(optional `GCHAT_TALT_WEBHOOK_URL` fallback if not set in `ScriptProperties`, per `00_Config.js`)*.
 
 ### `Stats` (6 Columns — Telemetry)
-`Timestamp` | `ActorEmail` | `Role` | `EventType` | `TargetView` | `Details`
+`Timestamp` | `ActorEmail` | `Role` | `EventType` | `TargetView` | `Details` *(includes `CHEM_PREP_BATCH` events)*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`

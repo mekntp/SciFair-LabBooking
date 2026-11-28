@@ -1,10 +1,10 @@
 <script>
   /**
    * @file Script_StaffWorkflows.html
-   * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard (including Lab Room Utilization & Top 5 Gear).
-   * @exports renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
+   * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
+   * @exports renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderChemicalPrep, onChemPrepSelectionChange, submitChemicalPrepBatchFor, openChemPrepReceiptModal, openChemPrepReceiptModalById, closeChemPrepReceiptModal, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.1a)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
@@ -72,14 +72,73 @@
     if (!sel || !sel.classList) return;
     sel.classList.remove('appr-pending', 'appr-bring-own', 'appr-approved', 'appr-declined', 'input-invalid');
     sel.classList.add(getApprovalColorClass(sel.value));
+    const cell = sel.parentElement;
+    if (cell && typeof cell.querySelectorAll === 'function') {
+      const pills = cell.querySelectorAll('.rev-lab-pill');
+      pills.forEach(p => {
+        if (!p || !p.classList) return;
+        p.classList.remove('active-yes', 'active-no');
+        const kind = p.getAttribute('data-have');
+        if (kind === 'Yes' && sel.value === 'Approved') p.classList.add('active-yes');
+        if (kind === 'No' && (sel.value === 'Bring own' || sel.value === 'Declined')) p.classList.add('active-no');
+      });
+    }
   }
 
-  function buildItemApprovalSelectHtml(curVal) {
+  function onReviewLabHavePillClick(btn, choice) {
+    if (!btn) return;
+    const cell = btn.closest ? btn.closest('td') : (btn.parentElement ? btn.parentElement.parentElement : null);
+    const sel = cell ? cell.querySelector('.rev-item-approval') : null;
+    if (!sel) return;
+    sel.value = choice === 'Yes' ? 'Approved' : 'Bring own';
+    syncApprovalSelectColor(sel);
+  }
+
+  function buildItemApprovalSelectHtml(curVal, askedLab) {
     const opts = ['Pending', 'Approved', 'Declined', 'Bring own'];
     const cls = getApprovalColorClass(curVal);
-    return `<select class="rev-item-approval ${cls}" onchange="syncApprovalSelectColor(this)">` + opts.map(o =>
+    const yesCls = curVal === 'Approved' ? 'active-yes' : '';
+    const noCls = (curVal === 'Bring own' || curVal === 'Declined') ? 'active-no' : '';
+    const pillsHtml =
+      `<div class="rev-lab-pills" role="group" aria-label="Does the lab have?">` +
+        `<button type="button" class="rev-lab-pill ${yesCls}" data-have="Yes" title="Yes — lab has stock (sets Approved)" onclick="onReviewLabHavePillClick(this, 'Yes')">Yes</button>` +
+        `<button type="button" class="rev-lab-pill ${noCls}" data-have="No" title="${askedLab ? 'No extra stock — student brings own' : 'Student brings own'}" onclick="onReviewLabHavePillClick(this, 'No')">No</button>` +
+      `</div>`;
+    return pillsHtml + `<select class="rev-item-approval ${cls}" onchange="syncApprovalSelectColor(this)">` + opts.map(o =>
       `<option value="${escapeHtml(o)}" ${o === curVal ? 'selected' : ''}>${escapeHtml(o)}</option>`
     ).join('') + `</select>`;
+  }
+
+  function computeClientRevChemTaltBadgeHtml(ch) {
+    if (!ch || !effectiveIsTalt() || isObserverView()) return '';
+    const meta = findClientChemMeta(ch.name);
+    if (!meta) return '';
+    if (meta.maxConcValue == null || !meta.maxConcUnit) {
+      if (String(meta.type || '').toLowerCase() === 'solid') {
+        return `<div class="rev-calc-badge" style="background:#f1f5f9; color:#475569; border-color:#cbd5e1;">Non-hazardous solid (${escapeHtml(String(ch.qty || 0))} g)</div>`;
+      }
+      return '';
+    }
+    let dVal = Number(ch.desiredConcValue);
+    let dUnit = normalizeClientConcUnit(ch.desiredConcUnit);
+    if (!Number.isFinite(dVal) || dVal <= 0 || !dUnit) {
+      const m = String(ch.concentration || '').trim().match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+      if (m) {
+        dVal = Number(m[1]);
+        dUnit = normalizeClientConcUnit(m[2]) || meta.maxConcUnit;
+      }
+    }
+    const reqVol = Number(ch.qty);
+    if (!Number.isFinite(dVal) || dVal <= 0 || !Number.isFinite(reqVol) || reqVol <= 0) return '';
+    const conv = convertClientConc(dVal, dUnit || meta.maxConcUnit, meta.maxConcUnit, meta.molarMass);
+    if (!Number.isFinite(conv)) return '';
+    const eqVol = (reqVol * conv) / meta.maxConcValue;
+    const eqStr = formatCompactClientNum(eqVol);
+    const maxLbl = `${meta.maxConcValue}${meta.maxConcUnit}`;
+    const formulaLbl = meta.formula || meta.name;
+    const isOver = conv > meta.maxConcValue + 1e-9;
+    const overStyle = isOver ? ' style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;"' : '';
+    return `<div class="rev-calc-badge"${overStyle}>🧪 Needs: ${escapeHtml(eqStr)} mL of ${escapeHtml(maxLbl)} (${escapeHtml(formulaLbl)})${isOver ? ' — EXCEEDS LIMIT!' : ''}</div>`;
   }
 
   function toggleReviewClarifyInput(key) {
@@ -265,15 +324,16 @@
       eqBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b;">No equipment requested</td></tr>';
     } else {
       eqBody.innerHTML = eqList.map((eq, idx) => {
-        const defApp = eq.approval || (eq.fromLab === 'Yes' ? 'Pending' : 'Bring own');
+        const askedLab = isClientLabRequest(eq.fromLab);
+        const defApp = eq.approval || (askedLab ? 'Pending' : 'Bring own');
         const cKey = `eq_${idx}`;
         const label = `Equipment: ${eq.name} (x${eq.qty})`;
         return `
           <tr data-idx="${idx}">
-            <td>${eq.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)'}</td>
+            <td>${askedLab ? '<span style="color:#0369a1; font-weight:700;">Ask the lab</span>' : 'No, Bring own'}</td>
             <td><b>${escapeHtml(eq.name)}</b></td>
             <td>${escapeHtml(eq.qty)}</td>
-            <td>${buildItemApprovalSelectHtml(defApp)}</td>
+            <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
             <td><input type="text" class="rev-item-remark" value="${escapeHtml(eq.remark || '')}" placeholder="Item comment..."></td>
             <td class="rev-clarify-col hidden">
               <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_${cKey}" class="rev-clar-check" data-key="${cKey}" data-label="${escapeHtml(label)}" onchange="toggleReviewClarifyInput('${cKey}')"> Clarify</label>
@@ -290,18 +350,21 @@
       chBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No chemicals requested</td></tr>';
     } else {
       chBody.innerHTML = chList.map((ch, idx) => {
-        const defApp = ch.approval || (ch.fromLab === 'Yes' ? 'Pending' : 'Bring own');
-        const stDisp = (ch.state === 'Liquid' && ch.concentration) ? `${ch.state} (${ch.concentration})` : (ch.state || '-');
+        const askedLab = isClientLabRequest(ch.fromLab);
+        const defApp = ch.approval || (askedLab ? 'Pending' : 'Bring own');
+        const concRaw = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
+        const stDisp = (ch.state === 'Liquid' && concRaw) ? `${ch.state} (${concRaw})` : (ch.state || '-');
+        const taltBadgeHtml = computeClientRevChemTaltBadgeHtml(ch);
         const qtyDisp = `${ch.qty} ${ch.unit || ''}`.trim();
         const cKey = `ch_${idx}`;
         const label = `Chemical: ${ch.name} (${qtyDisp})`;
         return `
           <tr data-idx="${idx}">
-            <td>${ch.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)'}</td>
+            <td>${askedLab ? '<span style="color:#0369a1; font-weight:700;">Ask the lab</span>' : 'No, Bring own'}</td>
             <td><b>${escapeHtml(ch.name)}</b></td>
-            <td>${escapeHtml(stDisp)}</td>
+            <td>${escapeHtml(stDisp)}${taltBadgeHtml}</td>
             <td>${escapeHtml(qtyDisp)}</td>
-            <td>${buildItemApprovalSelectHtml(defApp)}</td>
+            <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
             <td><input type="text" class="rev-item-remark" value="${escapeHtml(ch.remark || '')}" placeholder="Chem comment..."></td>
             <td class="rev-clarify-col hidden">
               <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_${cKey}" class="rev-clar-check" data-key="${cKey}" data-label="${escapeHtml(label)}" onchange="toggleReviewClarifyInput('${cKey}')"> Clarify</label>
@@ -406,7 +469,7 @@
       const appSel = tr ? tr.querySelector('.rev-item-approval') : null;
       const remInp = tr ? tr.querySelector('.rev-item-remark') : null;
       return Object.assign({}, eq, {
-        approval: appSel ? appSel.value : (eq.approval || (eq.fromLab === 'Yes' ? 'Pending' : 'Bring own')),
+        approval: appSel ? appSel.value : (eq.approval || (isClientLabRequest(eq.fromLab) ? 'Pending' : 'Bring own')),
         remark: remInp ? remInp.value.trim() : (eq.remark || '')
       });
     });
@@ -416,7 +479,7 @@
       const appSel = tr ? tr.querySelector('.rev-item-approval') : null;
       const remInp = tr ? tr.querySelector('.rev-item-remark') : null;
       return Object.assign({}, ch, {
-        approval: appSel ? appSel.value : (ch.approval || (ch.fromLab === 'Yes' ? 'Pending' : 'Bring own')),
+        approval: appSel ? appSel.value : (ch.approval || (isClientLabRequest(ch.fromLab) ? 'Pending' : 'Bring own')),
         remark: remInp ? remInp.value.trim() : (ch.remark || '')
       });
     });
@@ -672,12 +735,12 @@
           roomStats[r.labRoom].total++;
         }
         (r.equipment || []).forEach(eq => {
-          if (eq && eq.fromLab === 'Yes' && eq.name) {
+          if (eq && isClientLabRequest(eq.fromLab) && eq.name) {
             gearCounts[eq.name] = (gearCounts[eq.name] || 0) + 1;
           }
         });
         (r.chemicals || []).forEach(ch => {
-          if (ch && ch.fromLab === 'Yes' && ch.name) {
+          if (ch && isClientLabRequest(ch.fromLab) && ch.name) {
             gearCounts[ch.name] = (gearCounts[ch.name] || 0) + 1;
           }
         });
@@ -801,6 +864,7 @@
         `).join('');
     }
 
+    if (typeof renderChemPrepStatsPanel === 'function') renderChemPrepStatsPanel();
     renderAllBookingsLogTable();
     renderAuditLogsTable();
   }
@@ -817,8 +881,9 @@
   function formatLogItemsCell(items, fallbackText, isChem) {
     if (Array.isArray(items) && items.length > 0) {
       return items.map(it => {
-        const prefix = it.fromLab === 'Yes' ? '[Lab]' : '[Own]';
-        const conc = (isChem && it.state === 'Liquid' && it.concentration) ? ` (${it.concentration})` : '';
+        const prefix = isClientLabRequest(it.fromLab) ? '[Ask Lab]' : '[Own]';
+        const concRaw = it.desiredConcValue ? `${it.desiredConcValue} ${it.desiredConcUnit || ''}`.trim() : (it.concentration || '');
+        const conc = (isChem && it.state === 'Liquid' && concRaw) ? ` (${concRaw})` : '';
         const unit = isChem ? ` ${it.unit || (it.state === 'Liquid' ? 'mL' : 'g')}` : '';
         return `<div><span style="font-weight:700; color:#0f3d68;">${escapeHtml(prefix)}</span> ${escapeHtml(it.name)}${escapeHtml(conc)} &times; ${escapeHtml(it.qty)}${escapeHtml(unit)}</div>`;
       }).join('');
@@ -1162,5 +1227,647 @@
         </tr>
       `;
     }).join('');
+  }
+
+  // --- 7. Chemical Preparation Tally, Volumetric Flask Splitter, Batch Locker & Receipt Modal (v3.3.1a) ---
+  let CHEM_PREP_GROUPS = [];
+  const CHEM_PREP_SELECTION = {};
+  const CHEM_PREP_SEEN_KEYS = new Set();
+
+  function splitClientVolumetricFlasks(targetVolMl) {
+    const rawSizes = (APP_DATA && Array.isArray(APP_DATA.volumetricFlaskSizes) && APP_DATA.volumetricFlaskSizes.length > 0)
+      ? APP_DATA.volumetricFlaskSizes
+      : [10, 100, 250, 500, 1000];
+    const sizes = rawSizes.map(Number).filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    const maxSize = sizes.length > 0 ? sizes[sizes.length - 1] : 1000;
+    const req = Number(targetVolMl);
+    if (!Number.isFinite(req) || req <= 0) {
+      return { flasks: [], totalFlaskVolMl: 0, flaskSplitLabel: '-' };
+    }
+    const flasks = [];
+    let rem = req;
+    while (rem > maxSize + 1e-9) {
+      flasks.push(maxSize);
+      rem -= maxSize;
+    }
+    if (rem > 1e-9) {
+      const match = sizes.find(s => s + 1e-9 >= rem);
+      flasks.push(match != null ? match : maxSize);
+    }
+    const countMap = {};
+    flasks.forEach(s => { countMap[s] = (countMap[s] || 0) + 1; });
+    const labelParts = [];
+    Object.keys(countMap).map(Number).sort((a, b) => b - a).forEach(sz => {
+      const cnt = countMap[sz];
+      labelParts.push(cnt > 1 ? `${cnt} x ${sz}mL` : `${sz}mL`);
+    });
+    return {
+      flasks: flasks,
+      totalFlaskVolMl: flasks.reduce((sum, f) => sum + f, 0),
+      flaskSplitLabel: labelParts.join(' + ')
+    };
+  }
+
+  function parseClientItemConcAndVol(ch, fallbackUnit) {
+    let val = Number(ch && ch.desiredConcValue);
+    let unit = normalizeClientConcUnit(ch && ch.desiredConcUnit);
+    if (!Number.isFinite(val) || val <= 0 || !unit) {
+      const m = String((ch && ch.concentration) || '').trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(.*)$/);
+      if (m) {
+        val = Number(m[1]);
+        unit = normalizeClientConcUnit(m[2]) || normalizeClientConcUnit(fallbackUnit);
+      }
+    }
+    if (!unit && fallbackUnit) unit = normalizeClientConcUnit(fallbackUnit);
+    return {
+      val: val,
+      unit: unit,
+      qty: Number(ch && ch.qty)
+    };
+  }
+
+  function calculateClientChemBatch(chemMeta, selectedItems) {
+    if (!chemMeta || chemMeta.maxConcValue == null || !chemMeta.maxConcUnit) {
+      return { ok: false, error: 'Chemical has no CLEAPSS max concentration configured.' };
+    }
+    const items = Array.isArray(selectedItems) ? selectedItems : [];
+    if (items.length === 0) {
+      return { ok: false, error: 'No requests selected for preparation.' };
+    }
+
+    let totalUsageMl = 0;
+    const resolvedItems = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const parsed = parseClientItemConcAndVol(it, chemMeta.maxConcUnit);
+      if (!Number.isFinite(parsed.val) || parsed.val <= 0 || !Number.isFinite(parsed.qty) || parsed.qty <= 0) {
+        return { ok: false, error: `Invalid volume or concentration on booking ${it.bookingId || ''}.` };
+      }
+      const conv = convertClientConc(parsed.val, parsed.unit || chemMeta.maxConcUnit, chemMeta.maxConcUnit, chemMeta.molarMass);
+      if (!Number.isFinite(conv)) {
+        return { ok: false, error: `Molar Mass missing in Lab Inventory for ${parsed.unit} <-> ${chemMeta.maxConcUnit} conversion.` };
+      }
+      if (conv > chemMeta.maxConcValue + 1e-9) {
+        return { ok: false, error: `Request ${it.bookingId || ''} (${parsed.val} ${parsed.unit}) exceeds max conc ${chemMeta.maxConcValue}${chemMeta.maxConcUnit}.` };
+      }
+      const maxEqVolMl = Math.round(((parsed.qty * conv) / chemMeta.maxConcValue) * 10000) / 10000;
+      totalUsageMl += maxEqVolMl;
+      resolvedItems.push(Object.assign({}, it, {
+        reqConcValue: parsed.val,
+        reqConcUnit: parsed.unit || chemMeta.maxConcUnit,
+        maxEqVolMl: maxEqVolMl
+      }));
+    }
+
+    totalUsageMl = Math.round(totalUsageMl * 10000) / 10000;
+    const split = splitClientVolumetricFlasks(totalUsageMl);
+    const totalPreparedMl = split.totalFlaskVolMl;
+    const remainingMl = Math.max(0, Math.round((totalPreparedMl - totalUsageMl) * 10000) / 10000);
+    const formulaLabel = chemMeta.formula || chemMeta.name;
+    const maxConcLabel = `${chemMeta.maxConcValue}${chemMeta.maxConcUnit}`;
+    const isSolidCabinet = String(chemMeta.type || '').toLowerCase() === 'solid';
+
+    const calcSoluteForVol = (volMl) => {
+      if (isSolidCabinet) {
+        if (chemMeta.maxConcUnit === 'M') {
+          const mm = Number(chemMeta.molarMass);
+          if (!Number.isFinite(mm) || mm <= 0) return { err: `Molar Mass required in Lab Inventory for solid "${chemMeta.name}".` };
+          return { val: mm * chemMeta.maxConcValue * (volMl / 1000) };
+        }
+        if (chemMeta.maxConcUnit === '% w/v') {
+          return { val: (chemMeta.maxConcValue / 100) * volMl };
+        }
+        return { err: `Unsupported solid Max Conc. Unit "${chemMeta.maxConcUnit}".` };
+      }
+      const stockVal = Number(chemMeta.stockConcValue);
+      const stockUnit = normalizeClientConcUnit(chemMeta.stockConcUnit);
+      if (!Number.isFinite(stockVal) || stockVal <= 0 || !stockUnit) {
+        return { err: `Stock Conc. Value & Unit required in Lab Inventory for liquid "${chemMeta.name}".` };
+      }
+      const maxInStock = convertClientConc(chemMeta.maxConcValue, chemMeta.maxConcUnit, stockUnit, chemMeta.molarMass);
+      if (!Number.isFinite(maxInStock)) {
+        return { err: `Molar Mass required in Lab Inventory to convert ${chemMeta.maxConcUnit} to cabinet stock (${stockUnit}).` };
+      }
+      if (maxInStock > stockVal + 1e-9) {
+        return { err: `CLEAPSS max conc (${maxConcLabel}) exceeds cabinet stock (${stockVal}${stockUnit}).` };
+      }
+      return { val: (maxInStock * volMl) / stockVal };
+    };
+
+    const totalSoluteRes = calcSoluteForVol(totalPreparedMl);
+    if (totalSoluteRes.err) return { ok: false, error: totalSoluteRes.err, totalUsageMl: totalUsageMl, flaskSplitLabel: split.flaskSplitLabel, totalPreparedMl: totalPreparedMl };
+
+    const totalSolute = Math.round(totalSoluteRes.val * 10000) / 10000;
+    const soluteUnit = isSolidCabinet ? 'g' : 'mL';
+    const stockTag = isSolidCabinet ? '' : ` (from ${chemMeta.stockConcValue}${chemMeta.stockConcUnit} stock)`;
+    const flaskPhrase = split.flasks.length > 1
+      ? `${split.flaskSplitLabel} flasks (${totalPreparedMl}mL total)`
+      : `${totalPreparedMl}mL flask`;
+    const perFlaskBreakdown = split.flasks.map(fVol => {
+      const fRes = calcSoluteForVol(fVol);
+      return `${formatCompactClientNum(fRes.val)}${soluteUnit} in ${fVol}mL`;
+    });
+    const soluteUsedText = `${formatCompactClientNum(totalSolute)}${soluteUnit} ${formulaLabel}${stockTag}`;
+    const prepNote =
+      `${soluteUsedText} in ${flaskPhrase} (=${maxConcLabel} ${formulaLabel}, max conc). ` +
+      `Actual usage = ${formatCompactClientNum(totalUsageMl)}mL | Remaining = ${formatCompactClientNum(remainingMl)}mL` +
+      (split.flasks.length > 1 ? ` [${perFlaskBreakdown.join(' + ')}]` : '');
+
+    return {
+      ok: true,
+      chemicalName: chemMeta.name,
+      formula: formulaLabel,
+      cabinetType: isSolidCabinet ? 'Solid' : 'Liquid',
+      maxConcLabel: maxConcLabel,
+      stockConcLabel: isSolidCabinet ? '-' : `${chemMeta.stockConcValue}${chemMeta.stockConcUnit}`,
+      totalUsageMl: totalUsageMl,
+      flasks: split.flasks,
+      flaskSplitLabel: split.flaskSplitLabel,
+      totalPreparedMl: totalPreparedMl,
+      remainingMl: remainingMl,
+      soluteAmount: totalSolute,
+      soluteUnit: soluteUnit,
+      soluteUsedText: soluteUsedText,
+      perFlaskBreakdown: perFlaskBreakdown,
+      prepNote: prepNote,
+      resolvedItems: resolvedItems
+    };
+  }
+
+  function renderChemicalPrep() {
+    const container = document.getElementById('chemPrepContainer');
+    const summaryEl = document.getElementById('chemPrepSummaryBanner');
+    const badgeEl = document.getElementById('chemPrepCountBadge');
+    if (!container) return;
+    if (!effectiveIsTalt() || isObserverView()) {
+      container.innerHTML = '';
+      if (summaryEl) summaryEl.innerHTML = '';
+      if (badgeEl) badgeEl.innerText = '0';
+      return;
+    }
+
+    const showPendingEl = document.getElementById('chemPrepShowPendingCheck');
+    const showPending = Boolean(showPendingEl && showPendingEl.checked);
+    const searchEl = document.getElementById('chemPrepSearchInput');
+    const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+
+    const groupsMap = {};
+    const ensureGroup = (chemName, metaObj) => {
+      const key = String(chemName || '').toLowerCase().trim();
+      if (!groupsMap[key]) {
+        const meta = metaObj || findClientChemMeta(chemName) || {
+          name: chemName,
+          formula: '',
+          type: 'Solid',
+          maxConcValue: null,
+          maxConcUnit: ''
+        };
+        groupsMap[key] = {
+          chemKey: key,
+          chemicalName: meta.name || chemName,
+          meta: meta,
+          activeItems: [],
+          pendingItems: [],
+          lockedBatches: []
+        };
+      }
+      return groupsMap[key];
+    };
+
+    let totalActiveRequests = 0;
+    let totalPendingRequests = 0;
+
+    (APP_DATA.allQueueRecords || []).forEach(rec => {
+      if (!rec || !rec.bookingId || String(rec.bookingId).startsWith('BLK-')) return;
+      if (rec.status === 'REJECTED' || rec.status === 'UNAVAILABLE (Lab Class)') return;
+      const chems = Array.isArray(rec.chemicals) ? rec.chemicals : [];
+      chems.forEach((ch, chemIdx) => {
+        if (!ch || !isClientLabRequest(ch.fromLab)) return;
+        const meta = findClientChemMeta(ch.name);
+        if (!meta || meta.maxConcValue == null || !meta.maxConcUnit) return;
+        if (ch.prepBatchId) return;
+
+        const g = ensureGroup(meta.name, meta);
+        const itemKey = `${rec.rowNum}:${chemIdx}`;
+        const parsed = parseClientItemConcAndVol(ch, meta.maxConcUnit);
+        const conv = (Number.isFinite(parsed.val) && parsed.val > 0)
+          ? convertClientConc(parsed.val, parsed.unit || meta.maxConcUnit, meta.maxConcUnit, meta.molarMass)
+          : NaN;
+        const maxEqVolMl = (Number.isFinite(conv) && Number.isFinite(parsed.qty) && parsed.qty > 0)
+          ? Math.round(((parsed.qty * conv) / meta.maxConcValue) * 10000) / 10000
+          : 0;
+
+        const entry = {
+          rowNum: Number(rec.rowNum),
+          chemIdx: chemIdx,
+          itemKey: itemKey,
+          bookingId: rec.bookingId,
+          projectName: rec.projectName,
+          grade: rec.grade,
+          date: rec.date,
+          period: rec.period,
+          labRoom: rec.labRoom,
+          status: rec.status,
+          name: ch.name,
+          qty: ch.qty,
+          unit: ch.unit || 'mL',
+          concentration: parsed.val > 0 ? `${parsed.val} ${parsed.unit}` : (ch.concentration || ''),
+          desiredConcValue: parsed.val > 0 ? parsed.val : ch.desiredConcValue,
+          desiredConcUnit: parsed.unit || ch.desiredConcUnit,
+          maxEqVolMl: maxEqVolMl
+        };
+
+        if (rec.status === 'APPROVED' && ch.approval === 'Approved') {
+          g.activeItems.push(entry);
+          totalActiveRequests++;
+          const seenToken = `${g.chemKey}|${itemKey}`;
+          if (!CHEM_PREP_SELECTION[g.chemKey]) CHEM_PREP_SELECTION[g.chemKey] = new Set();
+          if (!CHEM_PREP_SEEN_KEYS.has(seenToken)) {
+            CHEM_PREP_SEEN_KEYS.add(seenToken);
+            CHEM_PREP_SELECTION[g.chemKey].add(itemKey);
+          }
+        } else if ((rec.status === 'PENDING' || rec.status === 'NEEDS CLARIFICATION') && ch.approval !== 'Declined' && ch.approval !== 'Bring own') {
+          totalPendingRequests++;
+          if (showPending) g.pendingItems.push(entry);
+        }
+      });
+    });
+
+    (APP_DATA.chemicalPrepLogs || []).forEach(log => {
+      if (!log || !log.chemicalName) return;
+      const g = ensureGroup(log.chemicalName, null);
+      g.lockedBatches.push(log);
+    });
+
+    if (badgeEl) badgeEl.innerText = String(totalActiveRequests);
+
+    const allGroups = Object.values(groupsMap).filter(g => {
+      if (g.activeItems.length === 0 && g.pendingItems.length === 0 && g.lockedBatches.length === 0) return false;
+      if (!q) return true;
+      const hay = [
+        g.chemicalName,
+        g.meta && g.meta.formula,
+        ...g.activeItems.map(i => `${i.bookingId} ${i.projectName}`),
+        ...g.pendingItems.map(i => `${i.bookingId} ${i.projectName}`),
+        ...g.lockedBatches.map(b => `${b.batchId} ${b.prepNote}`)
+      ].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+
+    allGroups.sort((a, b) => {
+      const aHas = a.activeItems.length > 0 ? 0 : 1;
+      const bHas = b.activeItems.length > 0 ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+      return a.chemicalName.localeCompare(b.chemicalName, undefined, { sensitivity: 'base' });
+    });
+
+    CHEM_PREP_GROUPS = allGroups;
+
+    if (summaryEl) {
+      const activeChems = Object.values(groupsMap).filter(g => g.activeItems.length > 0).length;
+      const lockedTotal = (APP_DATA.chemicalPrepLogs || []).length;
+      summaryEl.innerHTML =
+        `<span class="status-pill-btn">🧪 Chemicals to Prepare: <b>${activeChems}</b></span>` +
+        `<span class="status-pill-btn">✅ Approved Unprepped Requests: <b>${totalActiveRequests}</b></span>` +
+        `<span class="status-pill-btn">⏳ Pending Requests (Unapproved): <b>${totalPendingRequests}</b></span>` +
+        `<span class="status-pill-btn">🔒 Logged Prep Batches: <b>${lockedTotal}</b></span>`;
+    }
+
+    if (allGroups.length === 0) {
+      container.innerHTML = '<div class="review-section-card" style="text-align:center; padding:24px; color:#64748b;">No approved hazardous chemical requests awaiting preparation or matching logged batches.</div>';
+      return;
+    }
+
+    container.innerHTML = allGroups.map((g, gIdx) => renderSingleChemPrepCardHtml(g, gIdx)).join('');
+  }
+
+  function renderSingleChemPrepCardHtml(g, gIdx) {
+    const meta = g.meta || {};
+    const formulaBadge = meta.formula ? ` <span class="badge-chip">${escapeHtml(meta.formula)}</span>` : '';
+    const cabinetType = String(meta.type || '').toLowerCase() === 'liquid' ? 'Liquid' : 'Solid';
+    const cabinetBadge = cabinetType === 'Liquid'
+      ? `Cabinet: Liquid${meta.stockConcValue ? ` (${escapeHtml(String(meta.stockConcValue))}${escapeHtml(meta.stockConcUnit || '')} stock)` : ''}`
+      : 'Cabinet: Solid';
+
+    let maxDisplay = meta.maxConcValue != null && meta.maxConcUnit ? `${meta.maxConcValue}${meta.maxConcUnit}` : '-';
+    if (meta.maxConcValue != null && meta.molarMass && (meta.maxConcUnit === 'M' || meta.maxConcUnit === '% w/v')) {
+      const altUnit = meta.maxConcUnit === 'M' ? '% w/v' : 'M';
+      const altVal = convertClientConc(meta.maxConcValue, meta.maxConcUnit, altUnit, meta.molarMass);
+      if (Number.isFinite(altVal)) maxDisplay += ` / ${formatCompactClientNum(altVal)}${altUnit}`;
+    }
+
+    const selSet = CHEM_PREP_SELECTION[g.chemKey] || new Set();
+    const selectedActive = g.activeItems.filter(it => selSet.has(it.itemKey));
+    const batchCalc = selectedActive.length > 0 ? calculateClientChemBatch(meta, selectedActive) : null;
+
+    let lockedHtml = '';
+    if (g.lockedBatches.length > 0) {
+      lockedHtml = `<div class="chem-prep-block-title">Prepared &amp; Locked Batches (${g.lockedBatches.length})</div>` +
+        g.lockedBatches.map(b => {
+          const reqs = Array.isArray(b.includedRequests) ? b.includedRequests : [];
+          const reqRows = reqs.map(rq => `
+            <li class="chem-prep-item-row locked">
+              <div class="chem-prep-item-left">
+                <input type="checkbox" checked disabled title="Locked in ${escapeHtml(b.batchId)}">
+                <div>
+                  <button type="button" class="chem-prep-receipt-link" onclick="openChemPrepReceiptModalById('${escapeHtml(rq.bookingId)}', ${Number(rq.rowNum || 0)})">${escapeHtml(rq.bookingId)} &bull; ${escapeHtml(rq.projectName || '-')}</button>
+                  <span style="color:#64748b; font-size:11.5px;">(${escapeHtml(formatFrontendDate(rq.date || ''))} ${escapeHtml(rq.period || '')})</span>
+                </div>
+              </div>
+              <div style="font-size:12px;">
+                Requested <b>${escapeHtml(String(rq.reqVolMl || 0))}mL</b> of <b>${escapeHtml(String(rq.reqConc || ''))}${escapeHtml(rq.reqUnit || '')}</b>
+                &rarr; <b>${escapeHtml(formatCompactClientNum(rq.maxEqVolMl || 0))}mL</b> max conc
+              </div>
+            </li>
+          `).join('');
+          return `
+            <div class="chem-prep-locked-batch">
+              <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px;">
+                <div><span class="status-tag st-APPROVED">✓ ${escapeHtml(b.batchId)}</span> <b>${escapeHtml(b.soluteUsedText || '')}</b> in <b>${escapeHtml(b.flaskSplit || '')}</b></div>
+                <div style="color:#64748b;">Prepared ${escapeHtml(b.preparedAt || '')} by ${escapeHtml(b.preparedBy || '')}</div>
+              </div>
+              <div style="font-size:11.5px; color:#334155; margin-bottom:6px;">${escapeHtml(b.prepNote || '')}</div>
+              <ul class="chem-prep-list">${reqRows}</ul>
+            </div>
+          `;
+        }).join('');
+    }
+
+    let activeHtml = '';
+    if (g.activeItems.length > 0) {
+      let recipeBoxHtml = '';
+      if (selectedActive.length === 0) {
+        recipeBoxHtml = `<div class="chem-prep-recipe-box" style="background:#f8fafc; border-color:#cbd5e1; color:#64748b;">Select one or more approved requests below to calculate volumetric flask split and TALT solute amount.</div>`;
+      } else if (!batchCalc || !batchCalc.ok) {
+        recipeBoxHtml = `<div class="chem-prep-recipe-box" style="background:#fef3c7; border-color:#fcd34d; color:#92400e;"><strong>Configuration Note:</strong> ${escapeHtml((batchCalc && batchCalc.error) || 'Unable to compute batch calculation')}</div>`;
+      } else {
+        const splitExtra = batchCalc.perFlaskBreakdown.length > 1
+          ? `<div style="margin-top:4px; font-size:12px;"><b>Per-Flask Breakdown:</b> ${escapeHtml(batchCalc.perFlaskBreakdown.join('  +  '))}</div>`
+          : '';
+        recipeBoxHtml = `
+          <div class="chem-prep-recipe-box">
+            <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <div><b>Prepared Solution Target:</b> ${escapeHtml(batchCalc.flaskSplitLabel)} flask${batchCalc.flasks.length > 1 ? 's' : ''} (= ${escapeHtml(batchCalc.maxConcLabel)} ${escapeHtml(batchCalc.formula)})</div>
+              <div><b>Total Actual Usage:</b> ${escapeHtml(formatCompactClientNum(batchCalc.totalUsageMl))} mL &nbsp;|&nbsp; <b>Remaining:</b> ${escapeHtml(formatCompactClientNum(batchCalc.remainingMl))} mL</div>
+            </div>
+            <div style="margin-top:4px;"><b>TALT Measure:</b> <span style="font-size:13.5px; font-weight:800; color:#0f3d68;">${escapeHtml(batchCalc.soluteUsedText)}</span></div>
+            ${splitExtra}
+            <div style="margin-top:4px; font-size:11.5px; color:#334155;"><i>Note: ${escapeHtml(batchCalc.prepNote)}</i></div>
+          </div>
+        `;
+      }
+
+      const activeRowsHtml = g.activeItems.map(it => {
+        const checkedAttr = selSet.has(it.itemKey) ? 'checked' : '';
+        return `
+          <li class="chem-prep-item-row">
+            <div class="chem-prep-item-left">
+              <input type="checkbox" class="chem-prep-check" ${checkedAttr} onchange="onChemPrepSelectionChange(${gIdx}, '${escapeHtml(it.itemKey)}', this.checked)">
+              <div>
+                <button type="button" class="chem-prep-receipt-link" onclick="openChemPrepReceiptModal(${it.rowNum})">${escapeHtml(it.bookingId)} &bull; ${escapeHtml(it.projectName)}</button>
+                <div style="font-size:11.5px; color:#64748b;">${escapeHtml(formatFrontendDate(it.date))} (${escapeHtml(it.period)}) &bull; ${escapeHtml(it.labRoom || 'Room TBD')}</div>
+              </div>
+            </div>
+            <div style="text-align:right; font-size:12px;">
+              <div>Requested: <b>${escapeHtml(String(it.qty))} ${escapeHtml(it.unit)}</b> @ <b>${escapeHtml(it.concentration)}</b></div>
+              <div style="color:#0369a1; font-weight:700;">Usage: ${escapeHtml(formatCompactClientNum(it.maxEqVolMl))} mL of ${escapeHtml(String(meta.maxConcValue))}${escapeHtml(meta.maxConcUnit)}</div>
+            </div>
+          </li>
+        `;
+      }).join('');
+
+      const canLock = Boolean(batchCalc && batchCalc.ok && selectedActive.length > 0);
+      activeHtml = `
+        <div class="chem-prep-block-title">New Unprepared Approved Requests (${g.activeItems.length})</div>
+        ${recipeBoxHtml}
+        <ul class="chem-prep-list">${activeRowsHtml}</ul>
+        <div class="chem-prep-card-footer">
+          <span style="font-size:12px; color:#475569;">Checked requests will be locked with batch ID &amp; logged to <code>Backend!ChemicalPrepLog</code>.</span>
+          <button type="button" class="btn btn-primary" ${canLock ? '' : 'disabled'} onclick="submitChemicalPrepBatchFor(${gIdx})">✓ Mark Prepared &amp; Lock Selected (${selectedActive.length})</button>
+        </div>
+      `;
+    }
+
+    let pendingHtml = '';
+    if (g.pendingItems.length > 0) {
+      const pendingUsage = Math.round(g.pendingItems.reduce((s, it) => s + (Number(it.maxEqVolMl) || 0), 0) * 10000) / 10000;
+      const approvedUsage = batchCalc ? batchCalc.totalUsageMl : 0;
+      const forecastSplit = splitClientVolumetricFlasks(approvedUsage + pendingUsage);
+      const pendingRowsHtml = g.pendingItems.map(it => `
+        <li class="chem-prep-item-row" style="opacity:0.78; background:#fffbeb; border-color:#fde68a;">
+          <div class="chem-prep-item-left">
+            <input type="checkbox" disabled title="Approve booking first before locking prep batch">
+            <div>
+              <button type="button" class="chem-prep-receipt-link" onclick="openChemPrepReceiptModal(${it.rowNum})">${escapeHtml(it.bookingId)} &bull; ${escapeHtml(it.projectName)}</button>
+              <div style="font-size:11.5px; color:#92400e;">${escapeHtml(it.status)} &bull; ${escapeHtml(formatFrontendDate(it.date))} (${escapeHtml(it.period)})</div>
+            </div>
+          </div>
+          <div style="text-align:right; font-size:12px;">
+            <div>${escapeHtml(String(it.qty))} ${escapeHtml(it.unit)} @ ${escapeHtml(it.concentration)}</div>
+            <div style="color:#b45309; font-weight:700;">Forecast: +${escapeHtml(formatCompactClientNum(it.maxEqVolMl))} mL</div>
+          </div>
+        </li>
+      `).join('');
+      pendingHtml = `
+        <div class="chem-prep-block-title" style="color:#b45309;">Unapproved Forecast — PENDING / Clarification (${g.pendingItems.length}) &bull; Combined Forecast Flask: ${escapeHtml(forecastSplit.flaskSplitLabel)} (${escapeHtml(formatCompactClientNum(approvedUsage + pendingUsage))} mL)</div>
+        <ul class="chem-prep-list">${pendingRowsHtml}</ul>
+      `;
+    }
+
+    return `
+      <div class="chem-prep-card" data-chem-key="${escapeHtml(g.chemKey)}">
+        <div class="chem-prep-card-header">
+          <div>
+            <div style="font-size:15.5px; font-weight:800; color:#0f3d68;">${escapeHtml(g.chemicalName)}${formulaBadge}</div>
+            <div style="font-size:12px; color:#475569; margin-top:2px;">${cabinetBadge} &bull; CLEAPSS Max Conc: <b>${escapeHtml(maxDisplay)}</b></div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span class="status-tag st-APPROVED">${g.activeItems.length} Unprepped</span>
+            <span class="status-tag st-PENDING">${g.lockedBatches.length} Logged Batch${g.lockedBatches.length === 1 ? '' : 'es'}</span>
+          </div>
+        </div>
+        ${lockedHtml}
+        ${activeHtml}
+        ${pendingHtml}
+      </div>
+    `;
+  }
+
+  function onChemPrepSelectionChange(groupIdx, itemKey, isChecked) {
+    const g = CHEM_PREP_GROUPS[Number(groupIdx)];
+    if (!g) return;
+    if (!CHEM_PREP_SELECTION[g.chemKey]) CHEM_PREP_SELECTION[g.chemKey] = new Set();
+    if (isChecked) CHEM_PREP_SELECTION[g.chemKey].add(itemKey);
+    else CHEM_PREP_SELECTION[g.chemKey].delete(itemKey);
+    renderChemicalPrep();
+  }
+
+  function submitChemicalPrepBatchFor(groupIdx) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const g = CHEM_PREP_GROUPS[Number(groupIdx)];
+    if (!g) return;
+    const selSet = CHEM_PREP_SELECTION[g.chemKey] || new Set();
+    const selectedActive = g.activeItems.filter(it => selSet.has(it.itemKey));
+    if (selectedActive.length === 0) {
+      showAlertModal('No Requests Selected', 'Check at least one approved request before marking prepared.', 'warn');
+      return;
+    }
+    const batchCalc = calculateClientChemBatch(g.meta, selectedActive);
+    if (!batchCalc || !batchCalc.ok) {
+      showAlertModal('Calculation Blocked', (batchCalc && batchCalc.error) || 'Invalid chemical metadata.', 'error');
+      return;
+    }
+
+    const summaryMsg =
+      `Mark batch prepared & lock ${selectedActive.length} request(s) for ${g.chemicalName}?\n\n` +
+      `• Solute / Stock: ${batchCalc.soluteUsedText}\n` +
+      `• Volumetric Flask(s): ${batchCalc.flaskSplitLabel} (${batchCalc.totalPreparedMl}mL)\n` +
+      `• Actual Usage: ${formatCompactClientNum(batchCalc.totalUsageMl)}mL\n` +
+      `• Remaining Surplus: ${formatCompactClientNum(batchCalc.remainingMl)}mL`;
+
+    showConfirmModal('Confirm Chemical Preparation Batch', summaryMsg, {
+      isConfirm: true,
+      tone: 'info',
+      okText: 'Mark Prepared & Lock'
+    }).then(confirmed => {
+      if (!confirmed) return;
+      showGlobalSpinner('Recording Chemical Prep Batch...', `Locking ${selectedActive.length} request(s) for ${g.chemicalName}...`);
+      callServer('apiSubmitChemicalPrepBatch', {
+        chemicalName: g.chemicalName,
+        requests: selectedActive.map(it => ({ rowNum: it.rowNum, chemIdx: it.chemIdx }))
+      })
+        .then(res => {
+          hideGlobalSpinner();
+          if (res && res.ok) {
+            showToast(res.message || 'Chemical prep batch recorded.', 'success', 9000);
+            loadInitialData();
+          } else {
+            showAlertModal('Batch Lock Failed', (res && res.message) || 'Failed to record prep batch.', 'error');
+          }
+        })
+        .catch(err => {
+          hideGlobalSpinner();
+          showAlertModal('Server Error', (err && err.message) || 'Failed to submit prep batch.', 'error');
+        });
+    });
+  }
+
+  function openChemPrepReceiptModalById(bookingId, fallbackRowNum) {
+    const all = APP_DATA.allQueueRecords || [];
+    const rec = all.find(r => r.bookingId === bookingId) ||
+      (fallbackRowNum ? all.find(r => Number(r.rowNum) === Number(fallbackRowNum)) : null);
+    if (rec) {
+      openChemPrepReceiptModal(rec.rowNum);
+      return;
+    }
+    showAlertModal('Receipt Archived', `Booking ${bookingId} is no longer in the active Queue.`, 'info');
+  }
+
+  function openChemPrepReceiptModal(rowNum) {
+    const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum));
+    if (!rec) {
+      showAlertModal('Booking Not Found', 'Booking receipt could not be located in current app state.', 'warn');
+      return;
+    }
+    const titleEl = document.getElementById('prepReceiptTitle');
+    const subEl = document.getElementById('prepReceiptSub');
+    const docBtn = document.getElementById('prepReceiptDocLink');
+    const bodyEl = document.getElementById('prepReceiptBody');
+
+    if (titleEl) titleEl.innerText = `🧾 Receipt: ${rec.bookingId} — ${rec.projectName}`;
+    if (subEl) subEl.innerText = `${formatFrontendDate(rec.date)} (${rec.period}) • Room: ${rec.labRoom || 'TBD'} • Supervisor: ${getSupervisorDisplayName(rec.supervisor) || 'TBD'}`;
+
+    const sUrl = safeDocUrl(rec.docUrl);
+    if (docBtn) {
+      if (rec.docUrl && sUrl !== '#') {
+        docBtn.href = sUrl;
+        if (docBtn.classList) docBtn.classList.remove('hidden');
+      } else if (docBtn.classList) {
+        docBtn.classList.add('hidden');
+      }
+    }
+
+    const eqRows = (rec.equipment || []).map(eq =>
+      `<li><b>${escapeHtml(eq.name)}</b> &times; ${escapeHtml(String(eq.qty))} — <i>${isClientLabRequest(eq.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(eq.approval || 'Pending')})${eq.remark ? ` — ${escapeHtml(eq.remark)}` : ''}</li>`
+    ).join('') || '<li style="color:#64748b;">None</li>';
+
+    const chRows = (rec.chemicals || []).map(ch => {
+      const concStr = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
+      const lockStr = ch.prepBatchId ? ` <span class="status-tag st-APPROVED">Locked: ${escapeHtml(ch.prepBatchId)}</span>` : '';
+      const badgeHtml = computeClientRevChemTaltBadgeHtml(ch);
+      return `<li><b>${escapeHtml(ch.name)}</b> (${escapeHtml(String(ch.qty))} ${escapeHtml(ch.unit || '')}${concStr ? ` @ ${escapeHtml(concStr)}` : ''}) — <i>${isClientLabRequest(ch.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(ch.approval || 'Pending')})${lockStr}${badgeHtml}</li>`;
+    }).join('') || '<li style="color:#64748b;">None</li>';
+
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="review-meta-grid">
+          <div><div class="meta-label">Project / Grade</div><div class="meta-val">${escapeHtml(rec.projectId)} (${escapeHtml(rec.grade || '-')})</div></div>
+          <div><div class="meta-label">Teacher / Advisor</div><div class="meta-val">${escapeHtml(rec.teacher || '-')}</div></div>
+          <div><div class="meta-label">Students</div><div class="meta-val">${escapeHtml(rec.members || '-')}</div></div>
+          <div><div class="meta-label">Status</div><div class="meta-val"><span class="status-tag ${getStatusTagClass(rec.status)}">${escapeHtml(rec.status)}</span></div></div>
+        </div>
+        <div class="review-section-card" style="margin-bottom:8px;">
+          <div class="review-sec-title">Equipment</div>
+          <ul style="margin:4px 0 0 18px; padding:0;">${eqRows}</ul>
+        </div>
+        <div class="review-section-card" style="margin-bottom:8px;">
+          <div class="review-sec-title">Chemicals</div>
+          <ul style="margin:4px 0 0 18px; padding:0;">${chRows}</ul>
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="review-section-card"><div class="review-sec-title">Procedure</div><div class="review-sec-body">${escapeHtml(rec.procedure || '-')}</div></div>
+          <div class="review-section-card"><div class="review-sec-title">Waste Disposal &amp; Notes</div><div class="review-sec-body">${escapeHtml(rec.wasteDisposal || '-')}${rec.notes ? `\nNotes: ${escapeHtml(rec.notes)}` : ''}</div></div>
+        </div>
+      `;
+    }
+
+    const modal = document.getElementById('chemPrepReceiptModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeChemPrepReceiptModal() {
+    const modal = document.getElementById('chemPrepReceiptModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function renderChemPrepStatsPanel() {
+    const box = document.getElementById('chemPrepStatsBox');
+    if (!box) return;
+    const logs = Array.isArray(APP_DATA && APP_DATA.chemicalPrepLogs) ? APP_DATA.chemicalPrepLogs : [];
+    if (logs.length === 0) {
+      box.innerHTML = '<div style="color:#64748b; font-size:13px;">No chemical preparation batches logged yet.</div>';
+      return;
+    }
+    const totalPrepared = logs.reduce((s, b) => s + (Number(b.totalPreparedMl) || 0), 0);
+    const totalUsed = logs.reduce((s, b) => s + (Number(b.totalUsageMl) || 0), 0);
+    const totalRem = logs.reduce((s, b) => s + (Number(b.remainingMl) || 0), 0);
+
+    const kpiHtml = `
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <span class="day-meta-tag">Prep Batches: <b>${logs.length}</b></span>
+        <span class="day-meta-tag">Total Prepared: <b>${escapeHtml(formatCompactClientNum(totalPrepared))} mL</b></span>
+        <span class="day-meta-tag">Student Actual Usage: <b>${escapeHtml(formatCompactClientNum(totalUsed))} mL</b></span>
+        <span class="day-meta-tag">Remaining Surplus: <b>${escapeHtml(formatCompactClientNum(totalRem))} mL</b></span>
+      </div>
+    `;
+    const rowsHtml = logs.slice(0, 20).map(b => `
+      <tr>
+        <td style="white-space:nowrap;"><b>${escapeHtml(b.batchId)}</b><br><span style="font-size:11px; color:#64748b;">${escapeHtml(b.preparedAt)}</span></td>
+        <td>${escapeHtml(b.chemicalName)} ${b.formula ? `(${escapeHtml(b.formula)})` : ''}</td>
+        <td>${escapeHtml(b.targetMaxConc)}</td>
+        <td>${escapeHtml(b.flaskSplit)}</td>
+        <td>${escapeHtml(b.soluteUsedText)}</td>
+        <td>${escapeHtml(formatCompactClientNum(b.totalUsageMl))} mL / ${escapeHtml(formatCompactClientNum(b.remainingMl))} mL</td>
+      </tr>
+    `).join('');
+
+    box.innerHTML = kpiHtml + `
+      <div class="table-responsive">
+        <table>
+          <thead><tr><th>Batch ID</th><th>Chemical</th><th>Max Conc</th><th>Flask(s)</th><th>Solute / Stock</th><th>Usage / Remaining</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
   }
 </script>

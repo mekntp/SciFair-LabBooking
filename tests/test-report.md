@@ -1,48 +1,96 @@
-# Verification & Test Report — Science Fair Lab Booking Portal (`v3.3.0c`)
+# QA Report — Science Fair Lab Booking Portal (`v3.3.1a`, Post FIX-1 & FIX-2) — 2026-11-28
 
-**Branch:** `feat/v3.3` (verified at commit `810538909c8c63e608016c9f14359fa8456b12ff`)  
-**Target Version (`00_Config.js` -> `APP_VERSION`):** `v3.3.0c`  
-**Production Baseline (`/exec`, `@5`):** `v3.2.5`  
-**Database Boundary:** Strictly internal between Student View Workbook (`STUDENT_SHEET_ID`) and TALT Backend Workbook (`BACKEND_SHEET_ID`).
+**Mode:** Half QA Cycle (Offline Only) · **Target:** Branch `feat/v3.3` (`3a9d91f354f4dfbe8c8ba871eea2032d327bfa3c` + `v3.3.1a` + `FIX-1` + `FIX-2`; no `/browser` URL opened)
+**Verdict (one line):** Pass (Offline Only — E2E Skipped) — manifest cases executed offline: `53` (`65/65` runtime assertions passed), failed: `0`, blocked: `0`, skipped (`SKIPPED_OFFLINE`): `14` *(plain-language summary is in Section 6)*
 
----
-
-## 1. Automated Verification Summary (Offline Node VM + Static Hygiene)
-
-| Check / Suite | Command | Scope | Result | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **Core Security & Allowlist** | `node test/run_tests.js` -> [core-security.test.js](core-security.test.js) | Fail-closed auth, exact `@domain` matching, RBAC, `ScriptLock`, formula sanitization, XSS, ScriptProperties & Stealth PIN, public allowlist | **14 / 14 passed** | Exit `0` |
-| **Core Booking Workflow** | `node tests/gas-unit.test.js` ([booking-workflow.test.js](booking-workflow.test.js)) | `TC-BOOK-01..05` (`Dummy: Test` Thu P6/P8, Fri P6, per-slot stock, lead-time lock, Simulator period restrictions) | **5 / 5 passed** | Exit `0` |
-| **`v3.1.0a` Features** | `node tests/gas-unit.test.js` ([v310-features.test.js](v310-features.test.js)) | `HoD` Teacher clearance boundary, template table cloning, Wed `P8 (30min)` tab title, Docs/email formatting, `resetProductionDatabase()` preserving Lab Class blocks | **4 / 4 passed** | Exit `0` |
-| **`v3.1.1a` Features** | `node tests/gas-unit.test.js` ([v311-features.test.js](v311-features.test.js)) | Supervisor `Title` formatting (`Mr.Mek`), `Thu, Nov-27` UI dates, Daily navigators, `tabId` IDs, Gmail alias sending, Dummy tab cleanup | **5 / 5 passed** | Exit `0` |
-| **`v3.1.2a` -> `v3.2.0a` Features** | `node tests/gas-unit.test.js` ([v312-features.test.js](v312-features.test.js)) | OAuth scopes (`mail.google.com` + `gmail.send`), plain-text table sync & restore, 5-col Queue sorting, Logs filters/diff email, Student Clarification, iPad opener | **6 / 6 passed** | Exit `0` |
-| **`v3.2.0a` – `v3.3.0a` Features** | `node tests/gas-unit.test.js` ([v320-features.test.js](v320-features.test.js)) | Gmail digest, Docs REST skip + `{{Supervisor}}` preserve, `#reviewBookingModal` `(N)` counts, `P8` Autoclave `[Prep]`/`[Clean up]`, GChat cards, `Unlimited` stock, Student Edit, `?bookingId=` deep-link, `TC-V330A-01..02` Tutorial engine | **10 / 10 passed** | Exit `0` |
-| **Workflows E2E Simulation** | `node tests/gas-unit.test.js` ([workflows-e2e.test.js](workflows-e2e.test.js)) | `WF-01..WF-08` (submit, Autoclave rules, Approve, Clarify round-trip, Reject, Silent vs Diff Log Edit, Block Slots, Stealth PIN + Flush) | **8 / 8 passed** | Exit `0` |
-| **Manifest OAuth Scope Parity** | `node tests/gas-unit.test.js` (`TC-OAUTH-009`) | Validates `appsscript.json` scopes against Spreadsheet, Document, Drive, Mail, ScriptApp & UrlFetch usage | **1 / 1 passed** | Exit `0` |
-| **`v3.3.0b` Features & Refactor** | `node tests/gas-unit.test.js` ([v330-features.test.js](v330-features.test.js)) | `TC-V330B-01..06`: Observer RBAC (`Teacher`/`HoD`), UI Observer read-only + Teacher tour, Project Pill hidden in Staff/Observer & clickable in Student/Simulator, zero native `alert()`/`confirm()`, `showToast >= 7500ms` + `callServer` + `withButtonLock`, Book Again Date/Period clear, Auto-Save Draft, Weekly Today/Your Team, Filter Count Pills, Room Util Stats, `apiRunInternalSheetAudit` | **6 / 6 passed** | Exit `0` |
-| **Playwright E2E Syntax** | `node -c tests/e2e-ui.spec.js` | Syntax verification covering `TC-ONLINE-01..10` and opt-in `TC-BOOK-E2E-01..03` | **Syntax valid** | Exit `0` (`@playwright/test` CLI is not installed in workspace) |
-| **Static Hygiene & Links** | `JSON.parse` + `git grep` + link checks | Valid `test-manifest.json` (`60` unique cases), zero `ApiClient` refs, zero local file-URI links, zero executable `alert()`/`confirm()` in `.html`, zero raw IDs/PINs in `docs/` & `README.md`, zero CSS `uppercase` on acronym | **Clean** | Exit `0` |
-
-**Total Offline Assertions Executed (`node tests/gas-unit.test.js`):** **59 / 59 passed (0 failures, 0 skipped)**.
+> **Report order (fixed):** technical evidence first (Sections 1–5), then **Section 6 — Executive summary for the Owner** (second-to-last), then **Section 7 — Instructions for the programming agent** (very last). In chat, print Sections 6 and 7 **last, in that order**, after one line saying where `tests/test-report.md` is saved.
 
 ---
 
-## 2. Live `/dev` Browser Verification (`@HEAD`, commit `8105389`)
+## 1. Snapshot & Scope
 
-Executed interactively via the non-Turbo browser QA session against `/dev` (`v3.3.0c`) under the Staff Admin / Simulator session using **`Dummy: Test`** only (**0 console errors**, **0 native OS `alert()`/`confirm()` popups**):
-- **Staff Admin & Onboarding (`UAT-01`, `UAT-07`, `UAT-08`, `UAT-11`, `UAT-21`, `UAT-26`, `UAT-28`, `UAT-37`, `UAT-42`):** Verified `v3.3.0c` header/footer badges, 8 tabs, hidden Project Pill (`#activeProjectBanner`), 5-day Weekly View with `Today` highlight, Daily Room View 3-room matrix & `<`/`Today`/`>` navigators, 5-column Approval Queue, Booking Logs 6 status count pills, Stats 4 KPIs + Room Utilization + Top 5 Gear, Staff 7-step Onboarding tour, Stealth wrong-PIN error via `#appDialogModal`, PIN unlock + Reset Tutorial toast rendered visibly above Step 1 overlay (`z-index: 3200`), and **Run Internal Sheet Audit** (`Workbook Health: HEALTHY` — 9 tabs, 33 active projects, 41 dates, 208 inventory rows, 0 errors, 0 warnings).
-- **Student Simulator, Interactive Project Pill & Mobile (`UAT-02`, `UAT-12`):** Verified `#studentSimBanner`, `#activeProjectBanner` + clickable 33-team `#activeProjectDropdown`, `?` Student Guide switch, `390x844` 2-row non-clipped header, and Simulator Exit restoring Admin view.
-- **Sandbox `Dummy: Test` Full Lifecycle (`UAT-14..UAT-18`, `UAT-27`, `UAT-34`, `UAT-39..UAT-41`):** Verified Chemical `Solid` (`g`) vs `Liquid` (`mL` + conc), Autoclave P8 `#appDialogModal` block, Wed `P8 (30min)` `#wedP8ConfirmModal`, Auto-Save Draft persistence across reload & Clear Draft toast, submission `t.48km2p6yu3yr`, My Bookings 5 count pills, **Book Again** resetting `#dateSelect` / `#periodSelect` to `""` (`-- Select Date --` / `-- Select Period --`) and routing empty submit through `#appDialogModal` (`"Select Date & Period"`), Two-Step Clarify -> Student Resubmit -> Approve (`Chem Lab 2 · Mr.Mek`), and Student Cancel to `REJECTED` (releasing `Tue, Dec-01 P4`).
+| Item | Value |
+|---|---|
+| Manifest tested | `tests/test-manifest.json` (`67` total cases: `44` `unit-gas`, `8` `integration-ui`, `1` `integration-api`, `14` `e2e-ui`) |
+| Test harnesses | `tests/gas-unit.test.js` (`core-security`, `booking-workflow`, `v310`, `v311`, `v312`, `v320`, `v330`, `workflows-e2e`, `v331-features`, `TC-OAUTH-009`), `tests/e2e-ui.spec.js` (syntax check only after `FIX-2`) |
+| Runners detected | Node.js `v24.18.0` offline VM + DOM harness (`tests/helpers/gas-sandbox.js`); Playwright CLI (`@playwright/test`) not bundled (`node -c` syntax check only) |
+| Live browser E2E (`/browser`) | **Skipped (`SKIPPED_OFFLINE` — Half QA Cycle / offline-only mode)** |
+| App source modified during QA | **None (strictly read-only)** |
 
-### Unexecuted / Pending Live Checks Before `/exec` Promotion
-1. **Separate Real-Account Logins:** Live `Teacher`/`HoD` (`UAT-04`, `UAT-09` Observer matrix, `UAT-36` Teacher tour), separate real `Student` account (`UAT-05`), external personal Gmail whitelist staging deployment (`UAT-03`), and disallowed/unregistered account (`UAT-06`) require separate Google logins (`unit`-verified offline).
-2. **Manual Interactive / Device Checks:** Desktop keyboard `Esc` inside the Apps Script subframe (`UAT-38` — blocked in Playwright by cross-origin frame boundary), iPadOS `googledocs://` smart opener (`UAT-10`), live Google Doc tab visual inspection (`UAT-20`), live `authorizeGmailAliasOnce()` / `sendDailyTaltDigest()` Editor checks (`UAT-24`), and intentionally skipped destructive Config/RoomBlocker/SoftCap/Chat-Ping live writes (`UAT-13`, `UAT-22`, `UAT-23`, `UAT-25`).
-3. **Standalone Playwright CLI:** `@playwright/test` is not installed in this repo (`package.json` absent). If running externally against `/dev`:
-   ```powershell
-   $env:WEBAPP_DEV_URL = "<WEBAPP_DEV_URL>"
-   $env:RUN_BOOKING_E2E = "1"   # Opt-in only; uses Dummy: Test + TEST_DOC_ID
-   npx playwright test tests/e2e-ui.spec.js
-   ```
-4. **Pre-Cutover Cleanup:** Run `prepareDummyTestEnvironment()` or `resetProductionDatabase()` (which preserves Lab Class `BLK-` blocks) from the Apps Script Editor to remove the 4 `Dummy: Test` sandbox rows prior to `/exec` release.
+## 2. Summary Metrics
 
-Complete [UAT_Checklist.md](../docs/UAT_Checklist.md) (`UAT-01..UAT-42`) before merging `feat/v3.3` into `main` or promoting Apps Script deployment `/exec`.
+| Total (Manifest) | Passed (Offline Manifest / Assertions) | Failed | Blocked / Auth | Skipped (`SKIPPED_OFFLINE`) | Duration |
+|---:|---:|---:|---:|---:|---:|
+| `67` | `53` manifest cases (`65 / 65` executable offline assertions) | `0` | `0` | `14` (`TC-ONLINE-01..11`, `TC-BOOK-E2E-01..03`) | `1886 ms` |
+
+## 3. OAuth Scope & Environment Validation
+
+| Workspace Service Detected | Required OAuth Scope | Declared in `appsscript.json`? | Status |
+|---|---|---|---|
+| `SpreadsheetApp` | `https://www.googleapis.com/auth/spreadsheets` | Yes | `OK` |
+| `DocumentApp` | `https://www.googleapis.com/auth/documents` | Yes | `OK` |
+| `DriveApp` | `https://www.googleapis.com/auth/drive` | Yes | `OK` |
+| `GmailApp` | `https://mail.google.com/` + `https://www.googleapis.com/auth/gmail.send` | Yes | `OK` |
+| `MailApp` | `https://www.googleapis.com/auth/script.send_mail` | Yes | `OK` |
+| `Session` | `https://www.googleapis.com/auth/userinfo.email` | Yes | `OK` |
+| `ScriptApp` | `https://www.googleapis.com/auth/script.scriptapp` | Yes | `OK` |
+| `UrlFetchApp` | `https://www.googleapis.com/auth/script.external_request` | Yes | `OK` |
+
+## 4. Failed & Blocked Test Cases
+
+**Failed offline assertions:** `0` (`65 / 65` passed across `core-security`, `booking-workflow`, `v310`, `v311`, `v312`, `v320`, `v330`, `workflows-e2e`, `TC-OAUTH-009`, and `v331-features`). Prior static advisory (`tests/e2e-ui.spec.js` `.ch-conc-num` + `TC-ONLINE-11`) was resolved in `FIX-2`.
+
+**Blocked / Auth (`ENV_AUTH_REQUIRED`):** `0`.
+
+**Skipped Live Browser Cases (`SKIPPED_OFFLINE` — `14` manifest cases):**
+- `TC-ONLINE-01..11` (`11` read-only staging smoke checks, including `#chemPrepTab` role gating) and `TC-BOOK-E2E-01..03` (`3` opt-in live `Dummy: Test` workflow cases) — **"Not executed — Half QA Cycle / offline-only mode"**.
+
+## 5. Execution Log & Browser Console Details
+
+| # | Command / Check | Exit Code | Key Output |
+|---|---|---:|---|
+| 1 | `node tests/gas-unit.test.js` | `0` | `14/14` core-security, `5/5` booking-workflow, `4/4` v310, `5/5` v311, `6/6` v312, `10/10` v320, `6/6` v330b, `8/8` E2E sim, `1/1` OAuth parity, `6/6` `v331a` (`65/65` total passed; `0` failed; `1886 ms`) |
+| 2 | `node -c tests/e2e-ui.spec.js` | `0` | Valid JavaScript syntax (post-`FIX-2`) |
+| 3 | OAuth Service-to-Scope Check (`App_Script/*.js` vs `appsscript.json`) | `0` | `8/8` Google Workspace services (`SpreadsheetApp`, `DocumentApp`, `DriveApp`, `GmailApp`, `MailApp`, `Session`, `ScriptApp`, `UrlFetchApp`) verified used and declared |
+
+### Browser Console Highlights (`console.log` / `console.warn` / `console.error`)
+```text
+Skipped — Half QA Cycle (Offline Only)
+```
+
+---
+
+## 6. Executive summary for the Owner (plain language — read this before using Section 7)
+
+**What was tested:** Re-ran a **Half QA Cycle (Offline Only)** after **FIX-1** and **FIX-2**, verifying all `v3.3.1a` server logic, CLEAPSS concentration calculations, permissions, OAuth scopes (Google Sheet/Doc/Drive/Gmail access permissions in `appsscript.json`), and updated Playwright E2E test syntax while skipping live browser clicks (`e2e-ui`).
+**Verdict:** **Offline checks passed (`65/65`, `0` defects), live screen clicks not tested yet** — all offline server/client tests, OAuth permission checks, and Playwright syntax checks passed cleanly after FIX-1 and FIX-2. Live browser clicks remain `SKIPPED_OFFLINE` until pushed to `/dev` and tested in the browser.
+
+**The things that matter most:**
+1. **No offline defects remain:** The previous E2E test selector gap (`tests/e2e-ui.spec.js` waiting on hidden `.ch-conc`) is resolved in FIX-2, and all `65` offline checks pass.
+2. **Live `/dev` staging verification still pending (expected in Half QA Cycle):** `14` browser UI tests (`TC-ONLINE-01..11` and `TC-BOOK-E2E-01..03`) are marked `SKIPPED_OFFLINE` and still need live verification on `/dev` after `clasp push` and `Lab Inventory` setup.
+
+**What works well / passed:**
+- All `65` offline automated checks passed across security/RBAC, legacy workflows (`v3.1`–`v3.3.0b`), and `v3.3.1a` CLEAPSS limits, volumetric flask batching, `"Does the lab have?"` review pills, **Chemical Prep** batch locking, and apparatus warnings.
+- `8/8` Google Workspace services in `App_Script/*.js` match declared scopes in `appsscript.json`.
+
+**Blocked by login or environment setup:**
+- None (`14` live browser tests are `SKIPPED_OFFLINE` due to offline mode).
+
+**Decisions I need from you:**
+
+| # | Question | Blocking? | Recommended default | Where it appears in Section 7 |
+|---|---|---|---|---|
+| 1 | None — all offline code, docs, and E2E scripts are ready for `/dev` staging push and UAT. | No | Proceed to `clasp push` & `/dev` UAT | Section 7 (no fix prompt needed) |
+
+**Recommended order of actions:**
+1. Commit branch `feat/v3.3` changes when ready.
+2. Push `App_Script/` to `/dev` (`clasp push --force`), run **Setup Lab Inventory Columns (CLEAPSS)** from the Spreadsheet menu, fill columns G–M (`Lab Inventory`) + Digital Balance & Volumetric Flask rows, and run live `/dev` UAT (`UAT-01..UAT-50`).
+3. Optionally run full online Playwright / `/browser` QA against `/dev` to clear all `14` `SKIPPED_OFFLINE` cases.
+
+**How to use Section 7:** No code/test repair prompt is required right now because `0` failures or blocking findings remain.
+
+---
+
+## 7. Instructions for the programming agent (very last section — copy only what is between the markers)
+
+**Order and dependencies:** None (`0` offline failures remaining after `FIX-1` and `FIX-2`). When the Owner proceeds to staging verification, push to `@HEAD` (`/dev`) and run live `/browser` or Playwright QA against `/dev`.

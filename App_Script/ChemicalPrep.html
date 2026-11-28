@@ -1,0 +1,21 @@
+<!-- ChemicalPrep.html: Staff Chemical Preparation Tally, Volumetric Flask Splitter & Batch Locker (v3.3.1a) -->
+<div id="chemPrepTab" class="hidden">
+  <div class="chem-prep-toolbar">
+    <div>
+      <h3 style="margin:0; color:#0f3d68; font-size:16px;">🧪 Chemical Preparation &amp; Volumetric Flask Tally</h3>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">
+        TALT prepares solutions at each chemical's CLEAPSS max concentration across flasks (10, 100, 250, 500, 1000 mL; volumes &gt; 1000 mL split automatically).
+      </div>
+    </div>
+    <div class="chem-prep-filters">
+      <label class="confirm-check-row" style="padding:6px 10px; font-size:12px; margin:0; background:#f8fafc;">
+        <input type="checkbox" id="chemPrepShowPendingCheck" onchange="renderChemicalPrep()">
+        <span>Show Unapproved (PENDING) Forecast</span>
+      </label>
+      <input type="text" id="chemPrepSearchInput" placeholder="Filter chemical or project..." oninput="renderChemicalPrep()" style="min-width:190px;">
+    </div>
+  </div>
+
+  <div id="chemPrepSummaryBanner" class="chem-prep-summary-bar"></div>
+  <div id="chemPrepContainer"></div>
+</div>

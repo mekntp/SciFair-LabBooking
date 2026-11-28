@@ -51,9 +51,11 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 
 | Menu Item | Backing Function | When to Run |
 | :--- | :--- | :--- |
-| **Initialize / Refresh Config & Stats Sheets** | `menuInitializeConfigSheet()` | After version bumps (`APP_VERSION`), ensuring `Config`, `Stats`, and `TutorialStatus` exist and stay synced. |
-| **Restructure Sheets & Migrate Headers** | `menuRestructureSheets()` | Schema upgrades (ensures 21-col `Queue A–U`, 12-col `Logs`, clears `Student!Schedule` G:H validations). |
+| **Initialize / Refresh Config & Stats Sheets** | `menuInitializeConfigSheet()` | After version bumps (`APP_VERSION`), ensuring `Config`, `Stats`, `TutorialStatus`, and `ChemicalPrepLog` exist and stay synced. |
+| **Restructure Sheets & Migrate Headers** | `menuRestructureSheets()` | Schema upgrades (ensures 21-col `Queue A–U`, 12-col `Logs`, clears `Student!Schedule` G:H validations, and runs `setupLabInventoryColumns_()`). |
+| **Setup Lab Inventory Columns (CLEAPSS)** | `menuSetupLabInventoryColumns()` | Before `v3.3.1a` UAT: non-destructively appends `Lab Inventory` cols G–M, backfills `-`, adds `M`/`% w/v`/`% v/v`/`-` and `10`/`11`/`12`/`TT`/`-` dropdowns, and ensures `Backend!ChemicalPrepLog`. |
 | **Re-Populate Schedule from Temp** | `menuPopulateSchedule()` | After editing `Student!Temp` dates (creates manual Drive backup of both workbooks first). Re-registers `onBackendEdit`, `hidePastWeekRows` (Sat 8 AM), and `sendDailyTaltDigest` (Day A–E 7 AM). |
+| **Re-Apply Data Validations** | `menuApplyValidations()` | Repairs dropdown validations on `Queue` & `Schedule` while keeping `Schedule` G:H unvalidated. |
 | **Flush RAM Cache** | `menuFlushAndSync()` | Immediately after manual `Config`, `TutorialStatus`, or `Projects` adjustments. |
 
 ---
@@ -67,10 +69,11 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
   Set-Location ..
   ```
 - **Pre-Promotion UAT & Audit:**
-  1. Open `/dev` across Staff Admin, Viewing-as-Student Simulator, Teacher/HoD Read-Only Observer, and Student accounts.
-  2. Open Stealth Admin Gateway (`Ctrl + Shift + Q`) -> run **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
-  3. Complete [UAT_Checklist.md](UAT_Checklist.md) (`UAT-01..UAT-42`).
-  4. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2` and `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true` for live cutover.
+  1. Run **Setup Lab Inventory Columns (CLEAPSS)** (`menuSetupLabInventoryColumns()`) from **⚙️ Lab Oops OS**, then populate CLEAPSS chemical metadata (`Formula`, `Molar Mass`, `Max Conc. Value/Unit`, `Stock Conc. Value/Unit`, `Min Grade` across `10`/`11`/`12`/`TT`) plus Digital Balance & Volumetric Flask (`10, 100, 250, 500, 1000 mL`) inventory items in `Student!Lab Inventory` before opening student bookings.
+  2. Open `/dev` across Staff Admin, Viewing-as-Student Simulator, Teacher/HoD Read-Only Observer, and Student accounts.
+  3. Open Stealth Admin Gateway (`Ctrl + Shift + Q`) -> run **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
+  4. Complete [UAT_Checklist.md](UAT_Checklist.md) (`UAT-01..UAT-50`).
+  5. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2` and `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true` for live cutover.
 - **Production Promotion:**
   1. Merge `feat/v3.3` -> `main` (`git merge --no-ff feat/v3.3`) and stamp release tag.
   2. Apps Script Editor -> **Deploy -> Manage deployments -> Edit `@5` -> New version** (`Execute as: Me`; `Access: Anyone within Mahidol University` matching `appsscript.json`).

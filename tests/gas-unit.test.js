@@ -63,3 +63,4 @@ for (const [svc, requiredScopes] of Object.entries(serviceScopeMap)) {
   }
 }
 console.log('PASS: TC-OAUTH-009 All Workspace services have matching OAuth scopes in appsscript.json');
+require(path.resolve(__dirname, 'v331-features.test.js'));

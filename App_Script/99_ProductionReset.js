@@ -230,6 +230,8 @@ function resetProductionDatabase() {
     }
 
     const clearedStats = clearSheetDataRows_(statsSheet);
+    const prepLogSheet = backendSS.getSheetByName('ChemicalPrepLog');
+    const clearedPrepLogs = prepLogSheet ? clearSheetDataRows_(prepLogSheet) : 0;
 
     let deletedDummyTabsCount = 0;
     if (testDocId && dummyTabUrls.length > 0) {
@@ -262,6 +264,7 @@ function resetProductionDatabase() {
       clearedLogRows: clearedLogs,
       preservedBlockLogRows: preservedBlockLogs.length,
       clearedStatRows: clearedStats,
+      clearedPrepLogRows: clearedPrepLogs,
       deletedDummyTabsCount: deletedDummyTabsCount,
       minAdvanceBookingDays: refreshedCfg.MIN_ADVANCE_BOOKING_DAYS,
       enableAdvanceLeadTimeLock: refreshedCfg.ENABLE_ADVANCE_LEAD_TIME_LOCK,

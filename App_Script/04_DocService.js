@@ -245,7 +245,22 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
 }
 
 /**
- * Sorts lab-borrowed items (fromLab === 'Yes') before bring-your-own items, then alphabetically by base name.
+ * Computes sort priority rank for equipment/chemical rows:
+ * 0 = Approved (Yes, use from lab -> always sorted to top),
+ * 1 = Ask the lab / Pending, 2 = Bring own, 3 = Declined.
+ * @param {Object} item
+ * @returns {number}
+ */
+function getItemDocSortRank_(item) {
+  const app = String((item && item.approval) || '').trim();
+  if (app === 'Approved') return 0;
+  if (app === 'Declined') return 3;
+  if (app === 'Bring own') return 2;
+  return isLabRequest_(item) ? 1 : 2;
+}
+
+/**
+ * Sorts Approved / Ask-the-lab items before Bring-own and Declined items, then alphabetically by base name.
  * Strips purpose prefix like [Prep] / [Clean up] for intuitive alphabetical order.
  * @param {Array<Object>} items
  * @returns {Array<Object>}
@@ -253,9 +268,8 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
 function sortLabItemsFirst_(items) {
   const cleanName = (n) => String(n || '').replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim();
   return [...items].sort((a, b) => {
-    const aLab = a.fromLab === 'Yes' ? 0 : 1;
-    const bLab = b.fromLab === 'Yes' ? 0 : 1;
-    if (aLab !== bLab) return aLab - bLab;
+    const rankDiff = getItemDocSortRank_(a) - getItemDocSortRank_(b);
+    if (rankDiff !== 0) return rankDiff;
     return cleanName(a.name).localeCompare(cleanName(b.name));
   });
 }
@@ -263,11 +277,11 @@ function sortLabItemsFirst_(items) {
 function getItemApprovalLabel_(item) {
   const raw = String((item && item.approval) || '').trim();
   if (raw) return raw;
-  return item && item.fromLab === 'Yes' ? 'Pending' : 'Bring own';
+  return isLabRequest_(item) ? 'Pending' : 'Bring own';
 }
 
 function fillEquipmentDocRow_(row, item, rowNum) {
-  const sourceText = item.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)';
+  const sourceText = isLabRequest_(item) ? 'Yes' : 'No (Bring own)';
   const nameText = String(item.name || '').trim();
   const qtyText = String(item.qty || '').trim();
   const approvalText = getItemApprovalLabel_(item);
@@ -281,10 +295,11 @@ function fillEquipmentDocRow_(row, item, rowNum) {
 }
 
 function fillChemicalDocRow_(row, chem, rowNum) {
-  const sourceText = chem.fromLab === 'Yes' ? 'Yes' : 'No (Bring own)';
+  const sourceText = isLabRequest_(chem) ? 'Yes' : 'No (Bring own)';
   const nameText = String(chem.name || '').trim();
-  const stateText = (chem.state === 'Liquid' && chem.concentration)
-    ? `${chem.state} (${chem.concentration})`
+  const concText = formatChemConcDisplay_(chem);
+  const stateText = (chem.state === 'Liquid' && concText)
+    ? `${chem.state} (${concText})`
     : String(chem.state || '');
   const qtyUnitText = `${chem.qty} ${chem.unit || ''}`.trim();
   const approvalText = getItemApprovalLabel_(chem);
@@ -378,10 +393,13 @@ function populateEquipmentAndChemicalTables_(body, sortedEquip, sortedChem) {
   const hasTablesApi = typeof body.getTables === 'function';
   if (!hasTablesApi) {
     const eqFallback = sortedEquip.length
-      ? sortedEquip.map((e, idx) => `${idx + 1}. [${e.fromLab === 'Yes' ? 'From Lab' : 'Bring Own'}] ${e.name} — Qty: ${e.qty}`).join('\n')
+      ? sortedEquip.map((e, idx) => `${idx + 1}. [${isLabRequest_(e) ? 'From Lab' : 'Bring Own'}] ${e.name} — Qty: ${e.qty}`).join('\n')
       : 'None requested';
     const chFallback = sortedChem.length
-      ? sortedChem.map((c, idx) => `${idx + 1}. [${c.fromLab === 'Yes' ? 'From Lab' : 'Bring Own'}] ${c.name} (${c.state}${c.concentration ? ', ' + c.concentration : ''}) — Qty: ${c.qty} ${c.unit || ''}`).join('\n')
+      ? sortedChem.map((c, idx) => {
+        const concText = formatChemConcDisplay_(c);
+        return `${idx + 1}. [${isLabRequest_(c) ? 'From Lab' : 'Bring Own'}] ${c.name} (${c.state}${concText ? ', ' + concText : ''}) — Qty: ${c.qty} ${c.unit || ''}`;
+      }).join('\n')
       : 'None requested';
     body.replaceText('\\{\\{Equipment_Table\\}\\}', escapeReplacementText_(eqFallback));
     body.replaceText('\\{\\{Chemicals_Table\\}\\}', escapeReplacementText_(chFallback));

@@ -1,6 +1,15 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.0c`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.1a`.
+
+---
+
+## 2026-11-28 — `v3.3.1a`: CLEAPSS Concentration Limits, Volumetric Flask Prep Tally & Deterministic Equipment Validation
+- **Schema Separation & Non-Destructive Setup (`Lab Inventory` G–M + `Backend!ChemicalPrepLog`):** Separated numeric `Max Conc. Value` / `Stock Conc. Value` from `Max Conc. Unit` / `Stock Conc. Unit` (`M`, `% w/v`, `% v/v`, `-`) so Google Sheets never coerces `15%` into `0.15`. Added `setupLabInventoryColumns_()` (menu + `restructureSheetsSchema_()`) to append missing columns non-destructively and backfill `'-'` defaults while maintaining the strict 5-check `apiRunInternalSheetAudit()` contract via `mapOptionalHeaders_()`.
+- **Universal `% w/v` Definition & Privacy Boundary:** Defined `%` uniformly as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$) for both solids and liquids alongside exact `% v/v` matching. Server `apiGetInitialAppData()` strips cabinet `stockConcValue`/`stockConcUnit` for non-staff, while Google Docs (`04_DocService.js`) and student modals never render TALT stock-prep math.
+- **TALT Prep Calculation, `[10, 100, 250, 500, 1000]` Flask Splitting & Batch Locking:** Implemented client preview (`Script_StaffWorkflows.html`) + authoritative server recomputation (`calculateChemicalPrepBatch_()` / `apiSubmitChemicalPrepBatch()`) under `withScriptLock_`. Totals `> 1000 mL` split into $N \times 1000\text{ mL}$ + rounded remainder flask; confirmed batches stamp `prepBatchId`/`preparedBy`/`preparedAt` into Queue Col N JSON and prevent double-prepping.
+- **Internal Storage vs. Display Compatibility:** `"From Lab?"` UI options switched to `"No, Bring your own"` / `"Ask the lab"`, normalizing lab requests to internal `fromLab: 'Yes'` in JSON and `'Yes'` in Google Doc tables (sorting `Approved` -> `Pending` -> `Bring own` -> `Declined`), with custom unlisted items admitted and `Declined`/`Bring own` items releasing held stock.
+- **Ephemeral `?` Section Help:** Added section-level `?` triggers (`startBookingSectionHelp()`) flagged `ephemeral: true` so quick field help inside Booking Form never calls `apiMarkTutorialStatus`.
 
 ---
 

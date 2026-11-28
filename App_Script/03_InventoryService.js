@@ -1,11 +1,395 @@
 /**
  * @file 03_InventoryService.js
- * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, and slot availability engine.
- * @exports parseInventoryStock_, getLabInventoryList_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
- * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 02_DatabaseService.js (mapHeaders_, parseJsonSafe_, formatCellDateIso_)
+ * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, CLEAPSS chemical concentration limits, unit conversion, and TALT prep batch math engine.
+ * @exports parseInventoryStock_, isLabRequest_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, calculateChemicalPrepBatch_, validateBookingChemicalRules_, getLabInventoryList_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 02_DatabaseService.js (mapHeaders_, mapOptionalHeaders_, parseJsonSafe_, formatCellDateIso_)
  * @sheets Student!Lab Inventory, Backend!Queue
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
+
+/**
+ * Returns true if an equipment or chemical entry requests borrowing/asking from the lab.
+ * Treats both legacy 'Yes' and new UI 'Ask the lab' values identically.
+ * @param {Object} item
+ * @returns {boolean}
+ */
+function isLabRequest_(item) {
+  const v = String((item && item.fromLab) || '').trim().toLowerCase();
+  return v === 'yes' || v === 'ask the lab';
+}
+
+/**
+ * Normalizes concentration unit strings ('%' / '%w/v' -> '% w/v', '%v/v' -> '% v/v', 'm' -> 'M').
+ * @param {*} rawUnit
+ * @returns {string}
+ */
+function normalizeConcUnit_(rawUnit) {
+  const raw = String(rawUnit == null ? '' : rawUnit).trim();
+  const lower = raw.toLowerCase().replace(/\s+/g, '');
+  if (!raw || lower === '-' || lower === 'n/a' || lower === 'none') return '';
+  if (lower === 'm' || lower === 'molar' || lower === 'mol/l' || lower === 'moldm-3') return 'M';
+  if (lower === '%' || lower === '%w/v' || lower === 'w/v%') return '% w/v';
+  if (lower === '%v/v' || lower === 'v/v%') return '% v/v';
+  return raw;
+}
+
+/**
+ * Parses numeric chemical metadata (Max Conc, Stock Conc, Molar Mass).
+ * Returns null for empty, '-', 'N/A', 'Unlimited', or 'Non-hazardous'.
+ * @param {*} rawVal
+ * @returns {number|null}
+ */
+function parseChemicalMetaNumber_(rawVal) {
+  const raw = String(rawVal == null ? '' : rawVal).trim();
+  const lower = raw.toLowerCase();
+  if (!raw || lower === '-' || lower === 'n/a' || lower === 'unlimited' || lower.includes('non-hazard') || lower.includes('no limit')) {
+    return null;
+  }
+  const cleaned = raw.replace(/(%?\s*w\/v|%?\s*v\/v|%|m|g\/mol)$/i, '').trim();
+  const num = Number(cleaned);
+  return (Number.isFinite(num) && num > 0) ? num : null;
+}
+
+/**
+ * Parses Min Grade column ('10', '11', '12', 'TT', or CLEAPSS strings like '(Y12)').
+ * @param {*} rawVal
+ * @returns {{ minGrade: number, isTtOnly: boolean }}
+ */
+function parseMinGradeMeta_(rawVal) {
+  const raw = String(rawVal == null ? '' : rawVal).trim().toUpperCase();
+  if (!raw || raw === '-' || raw === 'N/A') return { minGrade: 10, isTtOnly: false };
+  if (raw === 'TT' || raw === 'TRUE' || raw === 'STAFF') return { minGrade: 99, isTtOnly: true };
+  if (raw.includes('Y13') || raw === '12' || raw === 'G12') return { minGrade: 12, isTtOnly: false };
+  if (raw.includes('Y12') || raw === '11' || raw === 'G11') return { minGrade: 11, isTtOnly: false };
+  const num = Number(raw.replace(/^G/i, ''));
+  if (Number.isFinite(num) && num >= 10 && num <= 12) return { minGrade: Math.floor(num), isTtOnly: false };
+  return { minGrade: 10, isTtOnly: false };
+}
+
+/**
+ * Converts concentration between 'M' and '% w/v' using Molar Mass (C_%w/v = C_M * MM / 10).
+ * @param {number} value
+ * @param {string} fromUnit
+ * @param {string} toUnit
+ * @param {number|null} molarMass
+ * @returns {number}
+ */
+function convertConcentration_(value, fromUnit, toUnit, molarMass) {
+  const val = Number(value);
+  const uFrom = normalizeConcUnit_(fromUnit);
+  const uTo = normalizeConcUnit_(toUnit);
+  if (!Number.isFinite(val) || val <= 0) {
+    throw new Error('VALIDATION_ERROR: Concentration must be a positive number');
+  }
+  if (!uFrom || !uTo || uFrom === uTo) return val;
+
+  const mm = Number(molarMass);
+  if (!Number.isFinite(mm) || mm <= 0) {
+    throw new Error(`VALIDATION_ERROR: Cannot convert between ${uFrom} and ${uTo} without a valid Molar Mass`);
+  }
+  if (uFrom === 'M' && uTo === '% w/v') return (val * mm) / 10;
+  if (uFrom === '% w/v' && uTo === 'M') return (val * 10) / mm;
+  throw new Error(`VALIDATION_ERROR: Incompatible concentration units (${uFrom} -> ${uTo})`);
+}
+
+/**
+ * Formats a booking chemical's concentration cleanly from structured or legacy fields.
+ * @param {Object} chem
+ * @returns {string}
+ */
+function formatChemConcDisplay_(chem) {
+  if (!chem || typeof chem !== 'object') return '';
+  if (chem.desiredConcValue !== undefined && chem.desiredConcValue !== null && chem.desiredConcValue !== '') {
+    const u = normalizeConcUnit_(chem.desiredConcUnit);
+    return u ? `${chem.desiredConcValue} ${u}` : String(chem.desiredConcValue);
+  }
+  return String(chem.concentration || '').trim();
+}
+
+/**
+ * Parses a chemical's requested concentration value and unit from either structured or legacy fields.
+ * @param {Object} chem
+ * @param {string} [fallbackUnit]
+ * @returns {{ value: number|null, unit: string }}
+ */
+function parseRequestedChemConc_(chem, fallbackUnit) {
+  if (chem && chem.desiredConcValue !== undefined && chem.desiredConcValue !== null && chem.desiredConcValue !== '') {
+    const val = Number(chem.desiredConcValue);
+    const unit = normalizeConcUnit_(chem.desiredConcUnit || fallbackUnit);
+    return { value: Number.isFinite(val) ? val : null, unit: unit };
+  }
+  const raw = String((chem && chem.concentration) || '').trim();
+  if (!raw) return { value: null, unit: normalizeConcUnit_(fallbackUnit) };
+  const m = raw.match(/^([0-9]+(?:\.[0-9]+)?)\s*(.*)$/);
+  if (!m) return { value: null, unit: normalizeConcUnit_(fallbackUnit) };
+  const val = Number(m[1]);
+  const unit = normalizeConcUnit_(m[2] || fallbackUnit);
+  return { value: Number.isFinite(val) ? val : null, unit: unit };
+}
+
+/**
+ * Splits a required solution volume across available volumetric flasks [10, 100, 250, 500, 1000] mL.
+ * Volumes > 1000 mL use N x 1000 mL flasks plus the remainder rounded up to the nearest flask size.
+ * @param {number} vNeededMl
+ * @returns {{ flasks: Array<number>, totalFlaskVolMl: number, flaskSplitLabel: string }}
+ */
+function splitVolumetricFlasks_(vNeededMl) {
+  const sizes = (ECOSYSTEM_CONFIG && ECOSYSTEM_CONFIG.VOLUMETRIC_FLASK_SIZES) || [10, 100, 250, 500, 1000];
+  const maxFlask = sizes[sizes.length - 1];
+  const eps = 1e-9;
+  const needed = Number(vNeededMl);
+  if (!Number.isFinite(needed) || needed <= 0) {
+    return { flasks: [], totalFlaskVolMl: 0, flaskSplitLabel: '0 mL' };
+  }
+
+  const flasks = [];
+  let rem = needed;
+  while (rem - maxFlask > eps) {
+    flasks.push(maxFlask);
+    rem -= maxFlask;
+  }
+  if (rem > eps) {
+    const chosen = sizes.find(s => s + eps >= rem) || maxFlask;
+    flasks.push(chosen);
+  }
+
+  const counts = new Map();
+  flasks.forEach(f => counts.set(f, (counts.get(f) || 0) + 1));
+  const labelParts = [];
+  counts.forEach((cnt, size) => {
+    labelParts.push(cnt > 1 ? `${cnt} x ${size}mL` : `${size}mL`);
+  });
+
+  return {
+    flasks: flasks,
+    totalFlaskVolMl: flasks.reduce((sum, f) => sum + f, 0),
+    flaskSplitLabel: labelParts.join(' + ')
+  };
+}
+
+/**
+ * Computes equivalent volume of Max Conc. stock solution for a single chemical request.
+ * Enforces 0 < desiredConc <= maxConc (with M <-> % w/v conversion when Molar Mass exists).
+ * @param {Object} chemMeta
+ * @param {number} desiredConcVal
+ * @param {string} desiredConcUnit
+ * @param {number} requestedVolMl
+ * @returns {{ convertedConc: number, maxEqVolMl: number }}
+ */
+function computeRequestMaxEquivVolume_(chemMeta, desiredConcVal, desiredConcUnit, requestedVolMl) {
+  if (!chemMeta || chemMeta.maxConcValue == null || !chemMeta.maxConcUnit) {
+    throw new Error(`VALIDATION_ERROR: "${chemMeta ? chemMeta.name : 'Chemical'}" does not define a CLEAPSS concentration limit`);
+  }
+  const reqVol = Number(requestedVolMl);
+  if (!Number.isFinite(reqVol) || reqVol <= 0) {
+    throw new Error(`VALIDATION_ERROR: Invalid volume for "${chemMeta.name}"`);
+  }
+  const reqUnit = normalizeConcUnit_(desiredConcUnit || chemMeta.maxConcUnit);
+  const convertedConc = convertConcentration_(desiredConcVal, reqUnit, chemMeta.maxConcUnit, chemMeta.molarMass);
+  if (convertedConc > chemMeta.maxConcValue + 1e-9) {
+    throw new Error(`VALIDATION_ERROR: Desired concentration (${desiredConcVal} ${reqUnit}) exceeds CLEAPSS limit (${chemMeta.maxConcValue} ${chemMeta.maxConcUnit}) for "${chemMeta.name}"`);
+  }
+  const maxEqVolMl = (reqVol * convertedConc) / chemMeta.maxConcValue;
+  return {
+    convertedConc: Math.round(convertedConc * 1000000) / 1000000,
+    maxEqVolMl: Math.round(maxEqVolMl * 10000) / 10000
+  };
+}
+
+/**
+ * Formats compact numeric amounts cleanly (e.g. 8 -> "8", 1.5 -> "1.5", 20.1234 -> "20.12").
+ * @param {number} val
+ * @returns {string}
+ */
+function formatPrepNum_(val) {
+  const n = Math.round(Number(val) * 100) / 100;
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+}
+
+/**
+ * Computes the complete TALT stock preparation batch recipe for a single chemical across selected requests.
+ * Supports Solid-Dissolution (M or % w/v) and Liquid-Dilution (M or % w/v or matching % v/v), plus >1000mL flask splitting.
+ * @param {Object} chemMeta
+ * @param {Array<Object>} requestItems
+ * @returns {Object}
+ */
+function calculateChemicalPrepBatch_(chemMeta, requestItems) {
+  if (!chemMeta || chemMeta.maxConcValue == null || !chemMeta.maxConcUnit) {
+    throw new Error(`VALIDATION_ERROR: "${chemMeta ? chemMeta.name : 'Chemical'}" has no CLEAPSS max concentration for prep calculations`);
+  }
+  const items = Array.isArray(requestItems) ? requestItems : [];
+  if (items.length === 0) {
+    throw new Error('VALIDATION_ERROR: Select at least one chemical request to calculate batch preparation');
+  }
+
+  let totalUsageMl = 0;
+  const resolvedItems = items.map(it => {
+    const parsedConc = parseRequestedChemConc_(it, chemMeta.maxConcUnit);
+    if (parsedConc.value == null || parsedConc.value <= 0) {
+      throw new Error(`VALIDATION_ERROR: Missing concentration for "${chemMeta.name}" (${it.bookingId || 'request'})`);
+    }
+    const eq = computeRequestMaxEquivVolume_(chemMeta, parsedConc.value, parsedConc.unit || chemMeta.maxConcUnit, Number(it.qty));
+    totalUsageMl += eq.maxEqVolMl;
+    return Object.assign({}, it, {
+      reqConcValue: parsedConc.value,
+      reqConcUnit: parsedConc.unit || chemMeta.maxConcUnit,
+      maxEqVolMl: eq.maxEqVolMl
+    });
+  });
+
+  totalUsageMl = Math.round(totalUsageMl * 10000) / 10000;
+  const split = splitVolumetricFlasks_(totalUsageMl);
+  const totalPreparedMl = split.totalFlaskVolMl;
+  const remainingMl = Math.max(0, Math.round((totalPreparedMl - totalUsageMl) * 10000) / 10000);
+  const formulaLabel = chemMeta.formula || chemMeta.name;
+  const maxConcLabel = `${chemMeta.maxConcValue}${chemMeta.maxConcUnit}`;
+  const isSolidCabinet = String(chemMeta.type || '').toLowerCase() === 'solid';
+
+  const calcSoluteForVol = (volMl) => {
+    if (isSolidCabinet) {
+      if (chemMeta.maxConcUnit === 'M') {
+        const mm = Number(chemMeta.molarMass);
+        if (!Number.isFinite(mm) || mm <= 0) {
+          throw new Error(`VALIDATION_ERROR: Molar Mass required in Lab Inventory for solid "${chemMeta.name}"`);
+        }
+        return mm * chemMeta.maxConcValue * (volMl / 1000);
+      }
+      if (chemMeta.maxConcUnit === '% w/v') {
+        return (chemMeta.maxConcValue / 100) * volMl;
+      }
+      throw new Error(`VALIDATION_ERROR: Unsupported solid Max Conc. Unit "${chemMeta.maxConcUnit}" for "${chemMeta.name}"`);
+    }
+    const stockVal = Number(chemMeta.stockConcValue);
+    const stockUnit = normalizeConcUnit_(chemMeta.stockConcUnit);
+    if (!Number.isFinite(stockVal) || stockVal <= 0 || !stockUnit) {
+      throw new Error(`VALIDATION_ERROR: Stock Concentration required in Lab Inventory for liquid "${chemMeta.name}"`);
+    }
+    const maxInStockUnit = convertConcentration_(chemMeta.maxConcValue, chemMeta.maxConcUnit, stockUnit, chemMeta.molarMass);
+    if (maxInStockUnit > stockVal + 1e-9) {
+      throw new Error(`VALIDATION_ERROR: Max Conc (${maxConcLabel}) exceeds cabinet Stock Conc (${stockVal}${stockUnit}) for "${chemMeta.name}"`);
+    }
+    return (maxInStockUnit * volMl) / stockVal;
+  };
+
+  const totalSolute = Math.round(calcSoluteForVol(totalPreparedMl) * 10000) / 10000;
+  const soluteUnit = isSolidCabinet ? 'g' : 'mL';
+  const stockTag = isSolidCabinet ? '' : ` (from ${chemMeta.stockConcValue}${chemMeta.stockConcUnit} stock)`;
+  const flaskPhrase = split.flasks.length > 1
+    ? `${split.flaskSplitLabel} flasks (${totalPreparedMl}mL total)`
+    : `${totalPreparedMl}mL flask`;
+  const perFlaskBreakdown = split.flasks.map(fVol => {
+    const fSolute = formatPrepNum_(calcSoluteForVol(fVol));
+    return `${fSolute}${soluteUnit} in ${fVol}mL`;
+  });
+
+  const soluteUsedText = `${formatPrepNum_(totalSolute)}${soluteUnit} ${formulaLabel}${stockTag}`;
+  const prepNote =
+    `${soluteUsedText} in ${flaskPhrase} (=${maxConcLabel} ${formulaLabel}, max conc). ` +
+    `Actual usage = ${formatPrepNum_(totalUsageMl)}mL | Remaining = ${formatPrepNum_(remainingMl)}mL` +
+    (split.flasks.length > 1 ? ` [${perFlaskBreakdown.join(' + ')}]` : '');
+
+  return {
+    chemicalName: chemMeta.name,
+    formula: formulaLabel,
+    cabinetType: isSolidCabinet ? 'Solid' : 'Liquid',
+    maxConcValue: chemMeta.maxConcValue,
+    maxConcUnit: chemMeta.maxConcUnit,
+    maxConcLabel: maxConcLabel,
+    stockConcLabel: isSolidCabinet ? '-' : `${chemMeta.stockConcValue}${chemMeta.stockConcUnit}`,
+    totalUsageMl: totalUsageMl,
+    flasks: split.flasks,
+    flaskSplitLabel: split.flaskSplitLabel,
+    totalPreparedMl: totalPreparedMl,
+    remainingMl: remainingMl,
+    soluteAmount: totalSolute,
+    soluteUnit: soluteUnit,
+    soluteUsedText: soluteUsedText,
+    perFlaskBreakdown: perFlaskBreakdown,
+    prepNote: prepNote,
+    items: resolvedItems
+  };
+}
+
+/**
+ * Matches a chemical entry in Lab Inventory case-insensitively by exact name or "Name (Formula)".
+ * @param {Array<Object>} inventoryList
+ * @param {string} rawName
+ * @returns {Object|null}
+ */
+function findChemicalInventoryMeta_(inventoryList, rawName) {
+  const clean = String(rawName || '').trim().toLowerCase();
+  if (!clean) return null;
+  const chems = (inventoryList || []).filter(i => String(i.category || '').toLowerCase() === 'chemical');
+  return chems.find(i => {
+    const n = String(i.name || '').trim().toLowerCase();
+    const f = String(i.formula || '').trim().toLowerCase();
+    return n === clean || (f && `${n} (${f})` === clean);
+  }) || null;
+}
+
+/**
+ * Validates booking chemical rows against CLEAPSS limits, grade restrictions, and physical state rules.
+ * Attaches normalized desiredConcValue, desiredConcUnit, and calcMaxEqVolMl when matched in Lab Inventory.
+ * @param {Array<Object>} chemicals
+ * @param {string} gradeLabel
+ * @param {boolean} isStaff
+ * @returns {Array<Object>}
+ */
+function validateBookingChemicalRules_(chemicals, gradeLabel, isStaff) {
+  const list = Array.isArray(chemicals) ? chemicals : [];
+  if (list.length === 0) return list;
+
+  const inventory = getLabInventoryList_();
+  const gradeMatch = String(gradeLabel || '').match(/\d+/);
+  const teamGradeNum = gradeMatch ? Number(gradeMatch[0]) : 10;
+
+  return list.map(ch => {
+    const copy = Object.assign({}, ch);
+    const qty = Number(copy.qty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new Error(`VALIDATION_ERROR: Chemical quantity for "${copy.name}" must be greater than 0`);
+    }
+
+    const meta = findChemicalInventoryMeta_(inventory, copy.name);
+    if (!meta) return copy;
+
+    if (!isStaff) {
+      if (meta.isTtOnly) {
+        throw new Error(`VALIDATION_ERROR: "${meta.name}" is restricted to Teacher/Technician (TT) use only`);
+      }
+      if (Number(meta.minGrade || 10) > teamGradeNum) {
+        throw new Error(`VALIDATION_ERROR: "${meta.name}" requires Grade ${meta.minGrade}+ under CLEAPSS rules`);
+      }
+    }
+
+    if (meta.maxConcValue != null && meta.maxConcUnit) {
+      copy.state = 'Liquid';
+      copy.unit = 'mL';
+      const parsedConc = parseRequestedChemConc_(copy, meta.maxConcUnit);
+      if (parsedConc.value == null || parsedConc.value <= 0) {
+        throw new Error(`VALIDATION_ERROR: Please enter a valid desired concentration (${meta.maxConcUnit}) for "${meta.name}"`);
+      }
+      const eq = computeRequestMaxEquivVolume_(meta, parsedConc.value, parsedConc.unit || meta.maxConcUnit, qty);
+      copy.desiredConcValue = parsedConc.value;
+      copy.desiredConcUnit = parsedConc.unit || meta.maxConcUnit;
+      copy.concentration = `${copy.desiredConcValue} ${copy.desiredConcUnit}`;
+      copy.calcMaxEqVolMl = eq.maxEqVolMl;
+    } else if (String(meta.type || '').toLowerCase() === 'solid') {
+      copy.state = 'Solid';
+      copy.unit = 'g';
+      copy.concentration = '';
+      delete copy.desiredConcValue;
+      delete copy.desiredConcUnit;
+      delete copy.calcMaxEqVolMl;
+    } else if (String(meta.type || '').toLowerCase() === 'liquid') {
+      copy.state = 'Liquid';
+      copy.unit = 'mL';
+      delete copy.calcMaxEqVolMl;
+    }
+
+    return copy;
+  });
+}
 
 /**
  * Parses Lab Inventory Total Stock cell:
@@ -25,7 +409,8 @@ function parseInventoryStock_(rawVal) {
 }
 
 /**
- * Loads baseline inventory from Lab Inventory sheet using header mapping.
+ * Loads baseline inventory from Lab Inventory sheet using header mapping
+ * plus optional CLEAPSS chemical columns (Formula, Molar Mass, Max Conc, Stock Conc, Min Grade).
  * @returns {Array<Object>}
  */
 function getLabInventoryList_() {
@@ -45,8 +430,28 @@ function getLabInventoryList_() {
     notes: ['notes', 'note', 'remark']
   });
 
+  const opt = mapOptionalHeaders_(invValues[0], {
+    formula: ['formula'],
+    molarMass: ['molar mass', 'mm'],
+    maxConcVal: ['max conc. value', 'max conc value', 'limited concentration'],
+    maxConcUnit: ['max conc. unit', 'max conc unit'],
+    stockConcVal: ['stock conc. value', 'stock conc value'],
+    stockConcUnit: ['stock conc. unit', 'stock conc unit'],
+    minGrade: ['min grade', 'min_grade', 'eligible grade']
+  });
+
   return invValues.slice(1).map(r => {
     const stockInfo = parseInventoryStock_(r[col.totalStock]);
+    const isChem = String(r[col.category] || '').trim().toLowerCase() === 'chemical';
+    const maxConcVal = (isChem && opt.maxConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.maxConcVal]) : null;
+    const maxConcUnit = (isChem && opt.maxConcUnit >= 0 && maxConcVal != null) ? normalizeConcUnit_(r[opt.maxConcUnit]) : '';
+    const stockConcVal = (isChem && opt.stockConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.stockConcVal]) : null;
+    const stockConcUnit = (isChem && opt.stockConcUnit >= 0 && stockConcVal != null) ? normalizeConcUnit_(r[opt.stockConcUnit]) : '';
+    const molarMass = (isChem && opt.molarMass >= 0) ? parseChemicalMetaNumber_(r[opt.molarMass]) : null;
+    const formula = (isChem && opt.formula >= 0) ? String(r[opt.formula] || '').trim() : '';
+    const cleanFormula = (formula === '-' || formula.toLowerCase() === 'n/a') ? '' : formula;
+    const gradeMeta = (isChem && opt.minGrade >= 0) ? parseMinGradeMeta_(r[opt.minGrade]) : { minGrade: 10, isTtOnly: false };
+
     return {
       category: String(r[col.category] || '').trim(),
       name: String(r[col.name] || '').trim(),
@@ -54,7 +459,16 @@ function getLabInventoryList_() {
       isUnlimited: stockInfo.isUnlimited,
       totalStock: stockInfo.isUnlimited ? 'Unlimited' : stockInfo.qty,
       unit: String(r[col.unit] || '').trim(),
-      notes: String(r[col.notes] || '').trim()
+      notes: String(r[col.notes] || '').trim(),
+      formula: cleanFormula,
+      molarMass: molarMass,
+      maxConcValue: maxConcVal,
+      maxConcUnit: maxConcUnit,
+      stockConcValue: stockConcVal,
+      stockConcUnit: stockConcUnit,
+      minGrade: gradeMeta.minGrade,
+      isTtOnly: gradeMeta.isTtOnly,
+      isHazardous: Boolean(isChem && maxConcVal != null && maxConcUnit)
     };
   }).filter(i => i.name);
 }
@@ -120,7 +534,8 @@ function resolveStockKey_(stockMap, rawName) {
 
 /**
  * Calculates live remaining stock for a specific date and period.
- * Holds stock across PENDING, APPROVED, NEEDS CLARIFICATION, and UNAVAILABLE (Lab Class).
+ * Holds stock across PENDING, APPROVED, NEEDS CLARIFICATION, and UNAVAILABLE (Lab Class),
+ * excluding individual items marked Declined or Bring own.
  * @param {string} dateStr
  * @param {string} period
  * @returns {Object<string, number>}
@@ -163,7 +578,7 @@ function getAvailableStockForSlot_(dateStr, period) {
       if (rowDate === dateStr && rowBasePeriod === basePeriod && holdStatuses.includes(status)) {
         try {
           JSON.parse(row[12] || '[]').forEach(item => {
-            if (item.fromLab === 'Yes') {
+            if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
               const key = resolveStockKey_(stockMap, item.name);
               if (key && stockMap[key] !== 'Unlimited') {
                 stockMap[key] = Math.max(0, stockMap[key] - Number(item.qty));
@@ -171,7 +586,7 @@ function getAvailableStockForSlot_(dateStr, period) {
             }
           });
           JSON.parse(row[13] || '[]').forEach(chem => {
-            if (chem.fromLab === 'Yes') {
+            if (isLabRequest_(chem) && chem.approval !== 'Declined' && chem.approval !== 'Bring own') {
               const key = resolveStockKey_(stockMap, chem.name);
               if (key && stockMap[key] !== 'Unlimited') {
                 stockMap[key] = Math.max(0, stockMap[key] - Number(chem.qty));
@@ -199,12 +614,13 @@ function assertStockAvailable_(dateStr, period, equipment, chemicals) {
 
   for (const eq of equipment) {
     const qty = Number(eq.qty);
-    if (eq.fromLab === 'Yes') {
+    if (isLabRequest_(eq) && eq.approval !== 'Declined' && eq.approval !== 'Bring own') {
       if (!Number.isFinite(qty) || qty <= 0) {
         throw new Error(`VALIDATION_ERROR: Invalid equipment quantity for "${eq.name}"`);
       }
       const key = resolveStockKey_(currentStock, eq.name);
-      const avail = key ? currentStock[key] : 0;
+      if (!key) continue; // Custom/unlisted item -> reviewed via "Ask the lab"
+      const avail = currentStock[key];
       if (avail === 'Unlimited') continue;
       if (qty > (avail ?? 0)) {
         throw new Error(`สต็อกไม่เพียงพอสำหรับอุปกรณ์ "${eq.name}" ในรอบ ${dateStr} (${period}) คงเหลือเพียง ${avail} ชิ้น`);
@@ -214,12 +630,13 @@ function assertStockAvailable_(dateStr, period, equipment, chemicals) {
 
   for (const ch of chemicals) {
     const qty = Number(ch.qty);
-    if (ch.fromLab === 'Yes') {
+    if (isLabRequest_(ch) && ch.approval !== 'Declined' && ch.approval !== 'Bring own') {
       if (!Number.isFinite(qty) || qty <= 0) {
         throw new Error(`VALIDATION_ERROR: Invalid chemical quantity for "${ch.name}"`);
       }
       const key = resolveStockKey_(currentStock, ch.name);
-      const avail = key ? currentStock[key] : 0;
+      if (!key) continue; // Custom/unlisted chemical -> reviewed via "Ask the lab"
+      const avail = currentStock[key];
       if (avail === 'Unlimited') continue;
       if (qty > (avail ?? 0)) {
         throw new Error(`สต็อกไม่เพียงพอสำหรับสารเคมี "${ch.name}" คงเหลือเพียง ${avail} ${ch.unit || ''}`);

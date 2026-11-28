@@ -1,6 +1,6 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.0c)",
-  "generated_at": "2026-11-25T20:45:00+07:00",
+  "suite": "Science Fair Lab Booking System (v3.3.1a)",
+  "generated_at": "2026-11-28T07:33:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
     {
@@ -642,6 +642,69 @@
       "preconditions": "Live /dev deployment with Staff session",
       "steps": [{ "action": "press", "key": "Enter", "selector": "#stealthPinInput" }, { "action": "click", "selector": "#runAuditBtn" }],
       "expected": "Stealth Admin Gateway unlocks cleanly without native alert() boxes and renders live Internal Sheet Health Audit summary"
+    },
+    {
+      "id": "TC-ONLINE-11",
+      "layer": "e2e-ui",
+      "target_file": "App_Script/Header.html, ChemicalPrep.html, Script_State.html, Script_StaffWorkflows.html",
+      "target_function": "applyRoleUIState, toggleViewMode, renderChemicalPrep",
+      "preconditions": "Live /dev deployment with Staff Admin session toggled to Viewing as Student Simulator and back",
+      "steps": [{ "action": "click", "selector": "#navChemPrepBtn" }, { "action": "assert_visible", "selector": "#chemPrepTab" }, { "action": "click", "selector": "#userBadge" }, { "action": "assert_hidden", "selector": "#navChemPrepBtn" }, { "action": "click", "selector": "#userBadge" }, { "action": "assert_visible", "selector": "#navChemPrepBtn" }],
+      "expected": "Chemical Prep tab (#navChemPrepBtn / #chemPrepTab) is visible in Staff Admin mode, hidden in Viewing as Student Simulator, and restored on return"
+    },
+    {
+      "id": "TC-V331A-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js, 00_Config.js, 06_Router.js",
+      "target_function": "setupLabInventoryColumns_, ensureChemicalPrepLogSheet_, apiRunInternalSheetAudit",
+      "preconditions": "Legacy 6-col Lab Inventory + existing data rows + missing ChemicalPrepLog",
+      "steps": [{ "action": "call", "fn": "setupLabInventoryColumns_" }, { "action": "call", "fn": "apiRunInternalSheetAudit" }],
+      "expected": "Non-destructively appends 7 CLEAPSS cols, backfills '-', ensures 14-col ChemicalPrepLog, stays idempotent on 2nd run, keeps 5-check HEALTHY audit"
+    },
+    {
+      "id": "TC-V331A-02",
+      "layer": "unit-gas",
+      "target_file": "App_Script/03_InventoryService.js",
+      "target_function": "convertConcentration_, splitVolumetricFlasks_, calculateChemicalPrepBatch_",
+      "preconditions": "NaOH (Solid, MM=40, Max=2.0M) and HCl (Liquid, Max=6.0M, Stock=12M)",
+      "steps": [{ "action": "call", "fn": "calculateChemicalPrepBatch_" }],
+      "expected": "Matches M <-> % w/v conversion, solid-dissolution, liquid-dilution, multi-group NaOH tally (195mL -> 250mL, 20g, rem 55mL), and >1000mL flask splits"
+    },
+    {
+      "id": "TC-V331A-03",
+      "layer": "unit-gas",
+      "target_file": "App_Script/06_Router.js, 07_BookingMutations.js, 03_InventoryService.js",
+      "target_function": "apiGetInitialAppData, apiSubmitStudentBooking, apiProcessTaltDecision",
+      "preconditions": "G10 Student vs Staff Admin with Min Grade 11, TT-only, NaCl non-hazardous & Ask-the-lab custom items",
+      "steps": [{ "action": "call", "fn": "apiSubmitStudentBooking" }, { "action": "call", "fn": "apiProcessTaltDecision" }],
+      "expected": "Blocks G10 from Grade 11+/TT & >Max Conc; strips stockConc for non-staff; forces NaCl Solid/g; Ask-the-lab custom items pass & Bring own/Declined releases stock"
+    },
+    {
+      "id": "TC-V331A-04",
+      "layer": "unit-gas",
+      "target_file": "App_Script/04_DocService.js",
+      "target_function": "sortLabItemsFirst_, fillChemicalDocRow_",
+      "preconditions": "Mixed Approved/Pending/Bring own/Declined items + Staff dilution math on chemical object",
+      "steps": [{ "action": "call", "fn": "sortLabItemsFirst_" }, { "action": "call", "fn": "fillChemicalDocRow_" }],
+      "expected": "Sorts Approved first, then Pending(Ask lab), Bring own, Declined; outputs plain Yes & never leaks TALT prep notes"
+    },
+    {
+      "id": "TC-V331A-05",
+      "layer": "unit-gas",
+      "target_file": "App_Script/07_BookingMutations.js, 99_ProductionReset.js",
+      "target_function": "apiSubmitChemicalPrepBatch, resetProductionDatabase",
+      "preconditions": "2 APPROVED NaOH requests + Student vs Staff callers",
+      "steps": [{ "action": "call", "fn": "apiSubmitChemicalPrepBatch" }],
+      "expected": "Student denied; Staff recomputes batch under lock, stamps Queue Col N prepBatchId, logs ChemicalPrepLog & Stats, blocks duplicate prep; reset clears data rows"
+    },
+    {
+      "id": "TC-V331A-06",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Script_BookingForm.html, Script_StaffWorkflows.html, Script_Tutorial.html",
+      "target_function": "refreshChemicalPickerCatalogForProject, checkBookingEquipmentCompleteness, openReviewBookingModal, renderChemicalPrep, openChemPrepReceiptModal, startBookingSectionHelp",
+      "preconditions": "Client VM initialized with CLEAPSS inventory & ChemicalPrep logs",
+      "steps": [{ "action": "call", "fn": "onProjectChange" }, { "action": "call", "fn": "openReviewBookingModal" }, { "action": "call", "fn": "switchTab", "args": ["chemPrepTab"] }],
+      "expected": "Grade/TT datalist filters match role; deterministic apparatus check catches missing prep/dilution gear; TALT dilution badge & Yes/No pills sync; Chem Prep UI, Receipt & ? help behave cleanly"
     }
   ]
 }

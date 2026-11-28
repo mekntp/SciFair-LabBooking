@@ -1,10 +1,10 @@
 <script>
   /**
    * @file Script_Tutorial.html
-   * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff).
-   * @exports TUTORIAL_STEPS_BY_TRACK, TUTORIAL_STATE, getTutorialTrackKey, hasCompletedTutorial, resolveTutorialSteps, maybeAutoStartTutorial, startGuidedTutorial, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
+   * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff) plus non-persisting section ? help triggers on Booking Form.
+   * @exports TUTORIAL_STEPS_BY_TRACK, TUTORIAL_STATE, getTutorialTrackKey, hasCompletedTutorial, resolveTutorialSteps, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
    * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.1a)
    */
 
   const TUTORIAL_STEPS_BY_TRACK = {
@@ -30,9 +30,9 @@
         navBtnId: 'navBookBtn',
         targetSelector: '#bookingForm',
         requiresProject: true,
-        title: 'Lab Booking Form & Live Inventory',
-        description: 'Your Science Fair team, grade, and advisor auto-fill. Students may book their grade lunch period (G10→P6, G11→P4, G12→P5) or after-school P8.',
-        tip: 'Choose From Lab? = Yes for school stock (or Unlimited items). Note: Autoclave cannot be booked on P8, and Wednesday P8 runs 30 minutes.'
+        title: 'Lab Booking Form, Ask the Lab & Limits',
+        description: 'Pick "Ask the lab" to request lab stock or ask TALT about unlisted items (Approved = lab supplies; Bring own = lab lacks it; Declined = not allowed), or "No, Bring your own". Chemicals display CLEAPSS max concentration limits.',
+        tip: 'Non-hazardous solids lock to Solid (g). Hazardous chemicals lock to Liquid (mL) for dilution. Click the ? icon next to Equipment or Chemicals anytime!'
       },
       {
         tabId: 'myBookingsTab',
@@ -131,9 +131,9 @@
         tabId: 'approveTab',
         navBtnId: 'navApproveBtn',
         targetSelector: '#approveTab',
-        title: '5-Column Approval Queue & Review Modal',
-        description: 'Review untouched PENDING requests, check live (N) slot occupancy per room and supervisor, set item approvals/remarks, or send Two-Step Clarify questions.',
-        tip: 'Choosing Teacher auto-opens the sorted faculty dropdown; Teacher/HoD advisors receive automatic CC notifications.'
+        title: 'Approval Queue, Review & Chemical Prep',
+        description: 'Review PENDING requests, toggle "Does the lab have?" Yes/No pills (Approved / Bring own / Declined), inspect TALT dilution math checks, then batch-prepare max-conc solutions in Chemical Prep.',
+        tip: 'Chemical Prep splits >1000mL batches across 10/100/250/500/1000mL flasks and locks prepared requests cleanly.'
       },
       {
         tabId: 'taltTab',
@@ -174,9 +174,51 @@
     isActive: false,
     track: 'student',
     steps: [],
-    currentIndex: 0
+    currentIndex: 0,
+    ephemeral: false
   };
   var TUTORIAL_STATE = window.TUTORIAL_STATE;
+
+  const BOOKING_SECTION_HELP = {
+    equipment: {
+      tabId: 'studentTab',
+      navBtnId: 'navBookBtn',
+      targetSelector: '#equipSectionWrap',
+      title: 'Equipment: "Ask the lab" vs "No, Bring your own"',
+      description: 'Choose "Ask the lab" to borrow listed lab gear OR ask TALT whether an unlisted/custom item is available. TALT marks each item Approved (lab supplies it), Bring own (lab does not have it), or Declined (not permitted). Choose "No, Bring your own" when bringing your own.',
+      tip: 'Handling non-hazardous solids needs Digital Balance, Spatula & Weighing Paper; diluting max-conc solutions needs Pipette/Cylinder, Volumetric Flask, Beaker & Dropper.'
+    },
+    chemical: {
+      tabId: 'studentTab',
+      navBtnId: 'navBookBtn',
+      targetSelector: '#chemSectionWrap',
+      title: 'Chemicals: "Ask the lab" & CLEAPSS Max Limits',
+      description: 'Choose "Ask the lab" to request chemicals from the lab (including unlisted items for TALT to check) or "No, Bring your own". Enter your experiment\'s working concentration (in M or % w/v) up to the CLEAPSS ceiling and total solution volume (mL).',
+      tip: 'Non-hazardous solids (e.g., NaCl) hide concentration and lock to Solid (g). Hazardous solids & liquids lock to Liquid (mL) at or below CLEAPSS limits.'
+    }
+  };
+
+  function startBookingSectionHelp(sectionKey) {
+    const step = BOOKING_SECTION_HELP[sectionKey];
+    if (!step) return;
+    window.TUTORIAL_STATE.isActive = true;
+    window.TUTORIAL_STATE.track = 'student';
+    window.TUTORIAL_STATE.steps = [step];
+    window.TUTORIAL_STATE.currentIndex = 0;
+    window.TUTORIAL_STATE.ephemeral = true;
+
+    const overlay = document.getElementById('onboarding-tutorial-overlay');
+    if (overlay) overlay.classList.remove('hidden');
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', updateTutorialSpotlightPosition);
+      window.addEventListener('scroll', updateTutorialSpotlightPosition, true);
+    }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', handleTutorialKeydown);
+    }
+    renderTutorialStep(0);
+  }
 
   function getTutorialTrackKey() {
     const data = window.APP_DATA || {};
@@ -297,6 +339,7 @@
     window.TUTORIAL_STATE.track = track;
     window.TUTORIAL_STATE.steps = steps;
     window.TUTORIAL_STATE.currentIndex = 0;
+    window.TUTORIAL_STATE.ephemeral = false;
 
     const overlay = document.getElementById('onboarding-tutorial-overlay');
     if (overlay) overlay.classList.remove('hidden');
@@ -454,7 +497,9 @@
 
   function closeGuidedTutorial(markDone, action) {
     const activeTrack = window.TUTORIAL_STATE.track;
+    const isEphemeral = Boolean(window.TUTORIAL_STATE.ephemeral);
     window.TUTORIAL_STATE.isActive = false;
+    window.TUTORIAL_STATE.ephemeral = false;
 
     const overlay = document.getElementById('onboarding-tutorial-overlay');
     if (overlay) overlay.classList.add('hidden');
@@ -467,7 +512,7 @@
       document.removeEventListener('keydown', handleTutorialKeydown);
     }
 
-    if (markDone) {
+    if (markDone && !isEphemeral) {
       markTutorialDone(activeTrack, action || 'COMPLETED');
     }
   }

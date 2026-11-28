@@ -4,6 +4,15 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.3.1a] — 2026-11-28 *(On branch `feat/v3.3`, verified offline)*
+### CLEAPSS Chemical Limits, Deterministic Apparatus Checks & Chemical Preparation Workflow
+- **Non-Destructive Inventory Schema & `ChemicalPrepLog` (`00_Config.js`, `02_DatabaseService.js`):** Added `setupLabInventoryColumns_()` (`menuSetupLabInventoryColumns` + `restructureSheetsSchema_()`) appending optional CLEAPSS columns G–M (`Formula`, `Molar Mass`, `Max Conc. Value`, `Max Conc. Unit`, `Stock Conc. Value`, `Stock Conc. Unit`, `Min Grade`), backfilling `-` defaults, applying dropdown validations (`M`/`% w/v`/`% v/v`/`-`, `10`/`11`/`12`/`TT`/`-`), and initializing 14-col `Backend!ChemicalPrepLog` (also cleared cleanly on `resetProductionDatabase()`).
+- **CLEAPSS Math, Grade/TT Gating & Privacy Barrier (`03_InventoryService.js`, `06_Router.js`, `07_BookingMutations.js`):** Standardized `%` as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$), validated `0 < Desired Conc <= Max Conc` and Grade (`10`/`11`/`12`/`TT`), locked non-hazardous solids to `Solid` (`g`), admitted custom `"Ask the lab"` items while releasing `Declined`/`Bring own` holds, and stripped `stockConcValue`/`stockConcUnit` for non-staff callers.
+- **Booking Form UX, Apparatus Warnings & `?` Section Help (`BookingForm.html`, `Script_BookingForm.html`, `Script_Tutorial.html`):** Renamed `"From Lab?"` options to `"No, Bring your own"` and `"Ask the lab"` (stored internally as `'Yes'`), added reactive M / `% w/v` inputs with inline error locking on `#submitBtn`, non-blocking `#appDialogModal` apparatus checks (`Condition A` Prep Solids, `Condition B` Solution Dilution), and ephemeral section-level `?` triggers.
+- **TALT Review Modal, Doc Top-Sort & Staff `Chemical Prep` (`04_DocService.js`, `Modals.html`, `ChemicalPrep.html`, `Script_StaffWorkflows.html`, `StatsAndLogs.html`):** Sorted `Approved` items above `Pending`/`Bring own`/`Declined` in Google Docs without leaking TALT calculations; added `"Does the lab have?"` `Yes`/`No` pills synced with item approval and TALT dilution badges inside `#reviewBookingModal`; built `#chemPrepTab` with multi-group tallying, `[10, 100, 250, 500, 1000]` mL volumetric flask splitting (`>1000 mL` multi-flask split), `PENDING` forecast toggle, authoritative `apiSubmitChemicalPrepBatch()` batch locking, `#chemPrepReceiptModal`, and `#chemPrepStatsBox`.
+
+---
+
 ## [v3.3.0c] — 2026-11-27 *(On branch `feat/v3.3`, staging `/dev`)*
 ### Documentation, Manifest, Production Reset & Live `/dev` QA Fixes
 - Fixed **Book Again** & Reset Tutorial UX discovered during live `/dev` E2E verification (`de52d24`, `8105389`): `populateBookingDateDropdown(true)` + `duplicateBookingToForm()` reset `#dateSelect` and `#periodSelect` to empty defaults (`-- Select Date --` / `-- Select Period --`), removed HTML5 `required` on `#dateSelect`/`#periodSelect` so empty submissions route through `#appDialogModal` (`"Select Date & Period"`), and raised `.toast-container` `z-index` to `3200` with explicit toast feedback in `resetMyTutorialFromStealth()`.

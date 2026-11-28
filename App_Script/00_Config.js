@@ -69,7 +69,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.0c',
+  APP_VERSION: 'v3.3.1a',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -110,6 +110,17 @@ const ECOSYSTEM_CONFIG = {
   CACHE_KEY_CONFIG: 'CONFIG_MAP_V30',
   CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V330',
   CACHE_TTL_SECONDS: 21600, // 6 Hours
+  VOLUMETRIC_FLASK_SIZES: [10, 100, 250, 500, 1000],
+  LAB_INVENTORY_NEW_COLS: [
+    'Formula', 'Molar Mass', 'Max Conc. Value', 'Max Conc. Unit',
+    'Stock Conc. Value', 'Stock Conc. Unit', 'Min Grade'
+  ],
+  CHEMICAL_PREP_LOG_HEADERS: [
+    'Prep Batch ID', 'Prepared Timestamp', 'Prepared By', 'Chemical Name', 'Formula',
+    'Cabinet Type', 'Target Max Conc', 'Total Actual Usage (mL)', 'Flask Split',
+    'Total Prepared Vol (mL)', 'Solute / Stock Used', 'Remaining Vol (mL)',
+    'Prep Recipe Note', 'Included Requests JSON'
+  ],
   TUTORIAL_STATUS_HEADERS: [
     'ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted',
     'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion'
@@ -337,6 +348,35 @@ function ensureTutorialStatusSheet_(backendSS) {
 }
 
 /**
+ * Lazily creates Backend!ChemicalPrepLog with 14 canonical columns if missing.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureChemicalPrepLogSheet_(backendSS) {
+  let sheet = backendSS.getSheetByName('ChemicalPrepLog');
+  const headers = ECOSYSTEM_CONFIG.CHEMICAL_PREP_LOG_HEADERS;
+  if (!sheet) {
+    sheet = backendSS.insertSheet('ChemicalPrepLog');
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return sheet;
+}
+
+/**
  * Loads per-user tutorial completion flags from CacheService or Backend!TutorialStatus.
  * @param {boolean} [forceRefresh]
  * @returns {Object<string, { studentDone: boolean, teacherDone: boolean, staffDone: boolean }>}
@@ -468,6 +508,7 @@ function onOpen(e) {
       .addItem('Re-Populate Schedule from Temp', 'menuPopulateSchedule')
       .addItem('Re-Apply Data Validations', 'menuApplyValidations')
       .addItem('Restructure Sheets & Migrate Headers', 'menuRestructureSheets')
+      .addItem('Setup Lab Inventory Columns (CLEAPSS)', 'menuSetupLabInventoryColumns')
       .addItem('Flush RAM Cache', 'menuFlushAndSync')
       .addToUi();
   } catch (err) {
@@ -480,9 +521,20 @@ function menuInitializeConfigSheet() {
   createConfigSheetIfMissing_(backendSS);
   createStatsSheetIfMissing_(backendSS);
   ensureTutorialStatusSheet_(backendSS);
+  ensureChemicalPrepLogSheet_(backendSS);
   getConfigMap_(true);
   getTutorialStatusMap_(true);
-  SpreadsheetApp.getUi().alert('✅ Config, Stats & TutorialStatus sheets initialized/refreshed and RAM cache updated.');
+  SpreadsheetApp.getUi().alert('✅ Config, Stats, TutorialStatus & ChemicalPrepLog sheets initialized/refreshed and RAM cache updated.');
+}
+
+function menuSetupLabInventoryColumns() {
+  const res = setupLabInventoryColumns_();
+  SpreadsheetApp.getUi().alert(
+    `✅ Lab Inventory CLEAPSS Setup Complete:\n` +
+    `• Added ${res.addedColumns.length} column(s): ${res.addedColumns.join(', ') || 'None (already present)'}\n` +
+    `• Backfilled '-' defaults across ${res.rowsUpdated} row(s)\n` +
+    `• Ensured Backend!ChemicalPrepLog tab & dropdown validations`
+  );
 }
 
 function menuFlushAndSync() {

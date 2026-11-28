@@ -467,7 +467,7 @@ function runCoreSecurityTests() {
   // 10. Public GAS function allowlist audit
   test('No unintended public (non-underscored) helper functions remain in App_Script/*.js', () => {
     const allowlist = new Set([
-      'onOpen', 'menuInitializeConfigSheet', 'menuFlushAndSync',
+      'onOpen', 'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns',
       'onBackendEdit', 'hidePastWeekRows', 'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
       'sendDailyTaltDigest', 'resetProductionDatabase', 'prepareDummyTestEnvironment',
       'doGet', 'include',
@@ -475,7 +475,7 @@ function runCoreSecurityTests() {
       'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus',
       'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce',
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
-      'apiSubmitStudentClarification', 'apiCleanupDummyTestData'
+      'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiCleanupDummyTestData'
     ]);
     const files = fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.js'));
     const unexpected = [];

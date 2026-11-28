@@ -1,9 +1,9 @@
-# User Acceptance Testing (UAT) Checklist (`v3.3.0c`)
+# User Acceptance Testing (UAT) Checklist (`v3.3.1a`)
 
-Deduplicated UAT matrix (`UAT-01..UAT-42`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
+Deduplicated UAT matrix (`UAT-01..UAT-50`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
 
-*Verification Key:* `[x]` = verified via offline `unit` assertions (`59/59`) and/or live `/dev` browser E2E (`8105389`); `[ ]` = requires separate Google account login, iPad device check, or Apps Script Editor/live Config step not executed in the single-account Admin `/dev` session.
+*Verification Key:* `[x]` = verified via offline `unit` assertions (`65/65`) and/or live `/dev` browser E2E (`8105389`); `[ ]` = requires separate Google account login, iPad device check, or Apps Script Editor/live Config step not executed in the single-account Admin `/dev` session.
 
 ---
 
@@ -11,7 +11,7 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 
 | ID | Scenario | Steps | Expected Result | Evidence | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **UAT-01** | Staff Admin Login & Hidden Pill | Open Web App as `Admin` / `TA` / `LabTech`. | Top-right badge displays email + `(Admin ⇄)` / role; all 8 tabs visible; Project Pill (`#activeProjectBanner`) stays **hidden** in Staff Admin mode. | `unit` / `staging` | [x] Pass |
+| **UAT-01** | Staff Admin Login & Hidden Pill | Open Web App as `Admin` / `TA` / `LabTech`. | Top-right badge displays email + `(Admin ⇄)` / role; all 9 tabs visible (including Chemical Prep); Project Pill (`#activeProjectBanner`) stays **hidden** in Staff Admin mode. | `unit` / `staging` | [x] Pass |
 | **UAT-02** | Staff Simulator Toggle & Banner | Click `#userBadge` as Staff to enter `Viewing as Student ⇄`. | Amber exitable `#studentSimBanner` appears; staff tabs hide; Project Pill appears as clickable project dropdown; `?` switches to Student tour. | `unit` / `staging` | [x] Pass |
 | **UAT-03** | External Whitelist Staging | Open staging deploy (Google Account access) as `Config!WHITELIST_EMAILS` user in `Projects!H:H`. | Granted Student view privileges scoped to matched project (`"access": "DOMAIN"` remains on production). | `staging` | [ ] Pass *(staging + external email pending)* |
 | **UAT-04** | Teacher / HoD Read-Only Observer RBAC | Open Web App with a `Teacher` or `HoD` email listed in `Supervisors`. | Sees exactly **5 tabs** (`Weekly View`, `Daily View`, `Approval Queue`, `Booking Logs`, `Stats`). Form/My Bookings/Block/Project Pill hidden; **View Details** opens read-only modal; zero write/review/edit controls; Stealth signature ignored. | `unit` / `staging` | [ ] Pass *(unit verified; live Teacher login pending)* |
@@ -88,3 +88,18 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 | **UAT-40** | Long-Dwell Non-Blocking `showToast()` | Save booking / flush cache / clear draft / reset tutorial; hover over toast & inspect wrapping. | Toast stays >= `7500ms` (`9000ms` default), pauses timer on hover/tap, wraps long text cleanly without truncation, closes on `✕`. | `unit` / `staging` | [x] Pass |
 | **UAT-41** | Book Again + Auto-Save `localStorage` Draft | Click **Book Again** on past booking; type Procedure, reload, submit/clear draft. | Book Again copies Equipment/Chemicals/Procedure/Waste/Notes with cleared Date/Period (`-- Select Date --` / `-- Select Period --`); Draft auto-restores after reload (skipped in Edit mode) and clears after submit. | `unit` / `staging` | [x] Pass |
 | **UAT-42** | Stealth Internal Sheet Health Audit | Open Stealth Gateway (`Ctrl+Shift+Q`) and click **Run Internal Sheet Audit**. | Runs `apiRunInternalSheetAudit()` strictly on Student + Backend workbooks and displays schema/orphan/stock findings cleanly. | `unit` / `staging` | [x] Pass |
+
+---
+
+## 7. `v3.3.1a` CLEAPSS Chemical Limits, Prep Tally & Apparatus Checks (`UAT-43..UAT-50`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-43** | Non-Destructive Inventory Column Setup | Run `Setup Lab Inventory Columns (CLEAPSS)` from Sheets menu (legacy 6-col or partial sheet). | Appends `Formula`, `Molar Mass`, `Max Conc. Value`, `Max Conc. Unit`, `Stock Conc. Value`, `Stock Conc. Unit`, `Min Grade`, backfills `-`, adds M/`% w/v`/`% v/v`/`-` & 10/11/12/TT/- validations, ensures `Backend!ChemicalPrepLog`, keeps `HEALTHY` 5-check audit. | `unit` | [x] Pass *(offline unit verified; live menu run after sheet edit)* |
+| **UAT-44** | CLEAPSS Grade, TT & Ceiling Enforcement | Select G10 vs G11 project; attempt `KMnO4` (`Min Grade 11`), `HF` (`TT`), or `2.5M NaOH` (`Max 2.0M`). | Student dropdown hides `TT` & G11+ for G10; over-limit concentration shows inline error & blocks `#submitBtn`; server enforces identical limits on RPC submit (`VALIDATION_ERROR`). | `unit` | [x] Pass |
+| **UAT-45** | Non-Hazardous Solid & Liquid Privacy | Select `Sodium Chloride` (`Max = '-'`), then load Student `apiGetInitialAppData`. | Locks `State = Solid`, `Unit = g`, hides concentration; server strips `stockConcValue`/`stockConcUnit` for non-staff; `"Ask the lab"` maps internally to `'Yes'`. | `unit` | [x] Pass |
+| **UAT-46** | Deterministic Equipment Completeness Check | Submit chemical booking missing Digital Balance/Spatula/Weighing Paper (solid) or Cylinder/Volumetric Flask/Beaker/Dropper (dilution). | Non-blocking `#appDialogModal` warning lists missing items with Cancel/Proceed; complete apparatus triggers zero warnings. | `unit` | [x] Pass |
+| **UAT-47** | TALT Review Pills, Dilution Badge & Doc Sort | Open `#reviewBookingModal` as Staff, toggle `Yes`/`No` pills, decline/bring-own one item, approve booking. | `Yes`/`No` syncs `Approved`/`Bring own`; Staff sees TALT dilution badge (never in Doc or Student view); `Declined`/`Bring own` releases stock; Google Doc sorts `Approved` rows to top. | `unit` | [x] Pass |
+| **UAT-48** | Chemical Prep Multi-Group Tally & Flask Split | Open `#chemPrepTab` with two approved `NaOH` groups (`400mL @ 0.1M` + `700mL @ 2% w/v`) and test `>1000mL` request. | Live tally computes `195mL` -> `250mL` flask, `20g NaOH`, `55mL Remaining`; volumes `>1000mL` split across `[10, 100, 250, 500, 1000]` flasks; `PENDING` forecast checkbox stays disabled. | `unit` | [x] Pass |
+| **UAT-49** | Chemical Prep Batch Lock, Receipt & Stats | Confirm **Mark Prepared & Lock Selected**, open receipt link & check **Stats**. | Server recomputes under `ScriptLock`, writes `Backend!ChemicalPrepLog` + `CHEM_PREP_BATCH` in `Stats`, locks Queue Col N preventing double-prep; `#chemPrepReceiptModal` opens/closes cleanly over `#chemPrepTab`. | `unit` | [x] Pass |
+| **UAT-50** | Section `?` Contextual Help | Click circled `?` next to Equipment or Chemicals header on Booking Form. | Opens single-step HUD spotlight ephemerally (`0` calls to `apiMarkTutorialStatus`). | `unit` | [x] Pass |

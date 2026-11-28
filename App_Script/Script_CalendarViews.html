@@ -4,7 +4,7 @@
    * @purpose Weekly View (Today + Your Team highlights), Daily View (Student & Read-Only/Staff 3-Room Matrix), Slot Detail Modal, Student Clarification & Cancellation, Quick Actions, and My Bookings with Status Count Pills.
    * @exports getPeriodCapacitySummary, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings
    * @dependencies Script_State.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.1a)
    */
 
   function getPeriodCapacitySummary(dateStr, baseP) {
@@ -451,12 +451,17 @@
 
     window.SLOT_DETAIL_CURRENT = booking;
 
-    const eqRowsHtml = (booking.equipment || []).map(e =>
-      `<tr><td>${escapeHtml(e.fromLab === 'Yes' ? 'Yes' : 'No')}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td>${escapeHtml(e.approval || (e.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`
-    ).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No equipment requested</td></tr>';
-    const chRowsHtml = (booking.chemicals || []).map(c =>
-      `<tr><td>${escapeHtml(c.fromLab === 'Yes' ? 'Yes' : 'No')}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${c.concentration ? ' (' + escapeHtml(c.concentration) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td>${escapeHtml(c.approval || (c.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td></tr>`
-    ).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested</td></tr>';
+    const eqRowsHtml = (booking.equipment || []).map(e => {
+      const fromTxt = (e.fromLab === 'Yes' || String(e.fromLab || '').toLowerCase() === 'ask the lab') ? 'Ask the lab' : 'No, Bring own';
+      return `<tr><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td>${escapeHtml(e.approval || (e.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`;
+    }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No equipment requested</td></tr>';
+    const chRowsHtml = (booking.chemicals || []).map(c => {
+      const fromTxt = (c.fromLab === 'Yes' || String(c.fromLab || '').toLowerCase() === 'ask the lab') ? 'Ask the lab' : 'No, Bring own';
+      const concStr = (c.desiredConcValue !== undefined && c.desiredConcValue !== null && c.desiredConcValue !== '')
+        ? `${c.desiredConcValue} ${c.desiredConcUnit || ''}`.trim()
+        : (c.concentration || '');
+      return `<tr><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${concStr ? ' (' + escapeHtml(concStr) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td>${escapeHtml(c.approval || (c.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td></tr>`;
+    }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested</td></tr>';
 
     const recordedFormHtml = isBlk ? '' : `
       <div id="slotRecordedFormBox" class="hidden" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">

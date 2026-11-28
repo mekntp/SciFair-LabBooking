@@ -1,7 +1,7 @@
 /**
  * gworkspace-qa-suite: e2e-ui spec (tests/e2e-ui.spec.js)
- * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.0c).
- * Includes read-only smoke suite (TC-ONLINE-01..10), Wed P8 (30min) concise checkbox modal check,
+ * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.1a).
+ * Includes read-only smoke suite (TC-ONLINE-01..11), Wed P8 (30min) concise checkbox modal check,
  * and opt-in Dummy: Test booking workflow suite (TC-BOOK-E2E-01..03) with pre-test cleanup.
  */
 const fs = require('fs');
@@ -25,7 +25,7 @@ if (test) {
     return page.frameLocator('#sandboxFrame').frameLocator('#userHtmlFrame');
   }
 
-  test('TC-ONLINE-01..08: Read-only Online E2E Smoke & Onboarding Tutorial Suite', async ({ page }) => {
+  test('TC-ONLINE-01..11: Read-only Online E2E Smoke & Onboarding Tutorial Suite', async ({ page }) => {
     test.skip(!targetUrl, 'WEBAPP_DEV_URL env var not set');
     await page.goto(targetUrl, { waitUntil: 'networkidle' });
     const app = getAppFrame(page);
@@ -71,7 +71,7 @@ if (test) {
     expect(periodVals.some(t => t.includes('P5'))).toBeTruthy();
     expect(periodVals.some(t => t.includes('P6'))).toBeTruthy();
 
-    // TC-ONLINE-05: Admin Tabs (5-Col Approval Queue -> Review Modal, Booking Logs filters, Stats KPI cards)
+    // TC-ONLINE-05 & TC-ONLINE-11: Admin Tabs (5-Col Approval Queue -> Review Modal, Chemical Prep tab, Booking Logs filters, Stats KPI cards)
     await app.locator('#navApproveBtn').click();
     await expect(app.locator('#approveTab thead th')).toHaveCount(5);
     await expect(app.locator('#approveTab thead th').last()).toHaveText('Review & Action');
@@ -83,6 +83,9 @@ if (test) {
       expect(firstTeacherHeader).toBe('-- Select Teacher --');
       await app.locator('#reviewBookingModal button[onclick*="closeReviewBookingModal"]').first().click();
     }
+    await expect(app.locator('#navChemPrepBtn')).toBeVisible();
+    await app.locator('#navChemPrepBtn').click();
+    await expect(app.locator('#chemPrepTab')).toBeVisible();
     await app.locator('#navLogsBtn').click();
     await expect(app.locator('#logFilterProject')).toBeVisible();
     await expect(app.locator('#logFilterGrade')).toBeVisible();
@@ -95,12 +98,13 @@ if (test) {
     await expect(app.locator('#roomUtilChartBox')).toBeVisible();
     await expect(app.locator('#topGearChartBox')).toBeVisible();
 
-    // TC-ONLINE-06 & TC-ONLINE-09: Project Pill Hidden in Admin Mode -> Visible + Switchable in Viewing as Student Simulator
+    // TC-ONLINE-06, TC-ONLINE-09 & TC-ONLINE-11: Project Pill & Chemical Prep Role Visibility across Admin vs Viewing as Student Simulator
     await expect(app.locator('#activeProjectBanner')).toBeHidden();
     await expect(app.locator('#studentSimBanner')).toBeHidden();
     await app.locator('#userBadge').click();
     await expect(app.locator('#studentSimBanner')).toBeVisible();
     await expect(app.locator('#navApproveBtn')).toBeHidden();
+    await expect(app.locator('#navChemPrepBtn')).toBeHidden();
     await expect(app.locator('#navLogsBtn')).toBeHidden();
     await expect(app.locator('#activeProjectBanner')).toBeVisible();
     await app.locator('#activeProjectBanner').click();
@@ -120,6 +124,7 @@ if (test) {
     // Return to Staff Admin Mode
     await app.locator('#userBadge').click();
     await expect(app.locator('#navApproveBtn')).toBeVisible();
+    await expect(app.locator('#navChemPrepBtn')).toBeVisible();
     await expect(app.locator('#navLogsBtn')).toBeVisible();
     await expect(app.locator('#activeProjectBanner')).toBeHidden();
 
@@ -230,9 +235,18 @@ if (test) {
             chName = liveChemNames[0];
           }
           await row.locator('.ch-name').fill(chName);
-          await row.locator('.ch-state').selectOption(ch.state);
+          if (await row.locator('.ch-state').isEnabled().catch(() => false)) {
+            await row.locator('.ch-state').selectOption(ch.state);
+          }
           if (ch.state === 'Liquid') {
-            await row.locator('.ch-conc').fill(ch.concentration || '1M');
+            const structConcNum = row.locator('.ch-conc-num');
+            const textConc = row.locator('.ch-conc');
+            if (await structConcNum.isVisible().catch(() => false)) {
+              const concNumMatch = String(ch.concentration || '').match(/(\d+(?:\.\d+)?)/);
+              await structConcNum.fill(concNumMatch ? concNumMatch[1] : '0.1');
+            } else if (await textConc.isVisible().catch(() => false)) {
+              await textConc.fill(ch.concentration || '1M');
+            }
           }
           await row.locator('.ch-qty').fill(String(ch.qty));
         }

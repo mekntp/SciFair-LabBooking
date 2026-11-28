@@ -1253,4 +1253,213 @@
   .app-toast.toast-error .toast-progress-fill { background: #ef4444; }
   .app-toast.toast-warn .toast-progress-fill { background: #f59e0b; }
   .app-toast.toast-info .toast-progress-fill { background: #38bdf8; }
+
+  /* v3.3.1a: CLEAPSS Concentration Limits, Section Help, Review "Does the lab have?" Pills & Chemical Prep */
+  .section-help-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    margin-bottom: 6px;
+  }
+  .section-help-btn {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    font-size: 13px;
+  }
+  .chem-conc-wrap {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+    align-items: center;
+  }
+  .chem-conc-wrap .ch-conc-num {
+    flex: 1;
+    min-width: 72px;
+  }
+  .chem-conc-wrap .ch-conc-unit {
+    width: auto;
+    min-width: 76px;
+    flex-shrink: 0;
+  }
+  .chem-conc-note {
+    font-size: 11px;
+    color: #0369a1;
+    margin-top: 3px;
+    line-height: 1.3;
+  }
+  .chem-conc-error {
+    font-size: 11px;
+    color: #b91c1c;
+    font-weight: 700;
+    margin-top: 3px;
+    line-height: 1.3;
+  }
+  .rev-lab-pills {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+  }
+  .rev-lab-pill {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 9999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    min-height: 28px;
+    line-height: 1;
+  }
+  .rev-lab-pill.active-yes {
+    background: #dcfce7;
+    color: #166534;
+    border-color: #86efac;
+  }
+  .rev-lab-pill.active-no {
+    background: #fef3c7;
+    color: #92400e;
+    border-color: #fcd34d;
+  }
+  .rev-calc-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .chem-prep-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .chem-prep-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .chem-prep-summary-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .chem-prep-card {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-left: 5px solid #0f3d68;
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  }
+  .chem-prep-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+  .chem-prep-recipe-box {
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    color: #0c4a6e;
+    line-height: 1.5;
+  }
+  .chem-prep-block-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #475569;
+    margin: 10px 0 6px 0;
+  }
+  .chem-prep-list {
+    margin: 0;
+    padding-left: 14px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .chem-prep-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafc;
+    font-size: 12.5px;
+  }
+  .chem-prep-item-row.locked {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #475569;
+  }
+  .chem-prep-item-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 240px;
+  }
+  .chem-prep-item-left input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .chem-prep-receipt-link {
+    color: #0f3d68;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+    text-align: left;
+  }
+  .chem-prep-receipt-link:hover {
+    color: #0284c7;
+  }
+  .chem-prep-locked-batch {
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background: #f8fafc;
+  }
+  .chem-prep-card-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+  }
 </style>

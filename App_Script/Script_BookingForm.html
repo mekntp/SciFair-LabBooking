@@ -1,14 +1,85 @@
 <script>
   /**
    * @file Script_BookingForm.html
-   * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, Autoclave rules, Wed P8 confirm, Auto-Save Draft (localStorage), Book Again / Duplicate prefill, and booking submit/edit handlers.
-   * @exports onProjectChange, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, addEquipRow, addEditEquipRow, addChemRow, addEditChemRow, duplicateBookingToForm, clearFormDraft, initBookingDraftListeners, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit
+   * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, CLEAPSS concentration limits & grade gating, deterministic apparatus warnings, Autoclave rules, Wed P8 confirm, Auto-Save Draft, Book Again prefill, and submit/edit handlers.
+   * @exports isClientLabRequest, normalizeClientConcUnit, convertClientConc, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, onProjectChange, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, addEquipRow, addEditEquipRow, addChemRow, addEditChemRow, checkBookingEquipmentCompleteness, duplicateBookingToForm, clearFormDraft, initBookingDraftListeners, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit
    * @dependencies Script_State.html, Script_CalendarViews.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.1a)
    */
 
   let DRAFT_SAVE_TIMER = null;
   let DRAFT_LISTENERS_ATTACHED = false;
+
+  function isClientLabRequest(rawVal) {
+    const v = String(rawVal || '').trim().toLowerCase();
+    return v === 'yes' || v === 'ask the lab';
+  }
+
+  function normalizeClientConcUnit(rawUnit) {
+    const raw = String(rawUnit == null ? '' : rawUnit).trim();
+    const lower = raw.toLowerCase().replace(/\s+/g, '');
+    if (!raw || lower === '-' || lower === 'n/a' || lower === 'none') return '';
+    if (lower === 'm' || lower === 'molar' || lower === 'mol/l' || lower === 'moldm-3') return 'M';
+    if (lower === '%' || lower === '%w/v' || lower === 'w/v%') return '% w/v';
+    if (lower === '%v/v' || lower === 'v/v%') return '% v/v';
+    return raw;
+  }
+
+  function convertClientConc(value, fromUnit, toUnit, molarMass) {
+    const val = Number(value);
+    const uFrom = normalizeClientConcUnit(fromUnit);
+    const uTo = normalizeClientConcUnit(toUnit);
+    if (!Number.isFinite(val) || val <= 0) return NaN;
+    if (!uFrom || !uTo || uFrom === uTo) return val;
+    const mm = Number(molarMass);
+    if (!Number.isFinite(mm) || mm <= 0) return NaN;
+    if (uFrom === 'M' && uTo === '% w/v') return (val * mm) / 10;
+    if (uFrom === '% w/v' && uTo === 'M') return (val * 10) / mm;
+    return NaN;
+  }
+
+  function formatCompactClientNum(val) {
+    const n = Math.round(Number(val) * 100) / 100;
+    return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+  }
+
+  function findClientChemMeta(rawName) {
+    const clean = String(rawName || '').trim().toLowerCase();
+    if (!clean) return null;
+    const inv = (APP_DATA && Array.isArray(APP_DATA.inventory)) ? APP_DATA.inventory : [];
+    return inv.find(i => {
+      if (String(i.category || '').toLowerCase() !== 'chemical') return false;
+      const n = String(i.name || '').trim().toLowerCase();
+      const f = String(i.formula || '').trim().toLowerCase();
+      return n === clean || (f && `${n} (${f})` === clean);
+    }) || null;
+  }
+
+  function getActiveProjectGradeNum() {
+    const projSel = document.getElementById('projectSelect');
+    const idx = projSel ? projSel.value : '';
+    const proj = (APP_DATA && APP_DATA.projects && idx !== '') ? APP_DATA.projects[idx] : null;
+    const gStr = proj ? String(proj.grade || '') : '';
+    const m = gStr.match(/\d+/);
+    return m ? Number(m[0]) : 10;
+  }
+
+  function formatClientChemOptionLabel(item) {
+    if (!item) return '';
+    const namePart = item.formula ? `${item.name} (${item.formula})` : item.name;
+    if (item.maxConcValue != null && item.maxConcUnit) {
+      let maxLabel = `${item.maxConcValue}${item.maxConcUnit}`;
+      if (item.molarMass && Number(item.molarMass) > 0 && (item.maxConcUnit === 'M' || item.maxConcUnit === '% w/v')) {
+        const altUnit = item.maxConcUnit === 'M' ? '% w/v' : 'M';
+        const altVal = convertClientConc(item.maxConcValue, item.maxConcUnit, altUnit, item.molarMass);
+        if (Number.isFinite(altVal)) {
+          maxLabel += ` / ${formatCompactClientNum(altVal)}${altUnit}`;
+        }
+      }
+      return `${namePart} — Liquid, max conc = ${maxLabel} for further dilution`;
+    }
+    return `${namePart} (no concentration limit)`;
+  }
 
   function getBookingDraftStorageKey() {
     const email = String((APP_DATA && APP_DATA.userEmail) || '').toLowerCase().trim();
@@ -89,6 +160,7 @@
       if (notesEl) notesEl.value = '';
       if (eqBody) { eqBody.innerHTML = ''; addEquipRow(); }
       if (chBody) { chBody.innerHTML = ''; addChemRow(); }
+      validateAllChemRowsInForm();
       showToast('Saved booking draft cleared.', 'info', 7500);
     }
   }
@@ -178,6 +250,26 @@
     }
   }
 
+  function refreshChemicalPickerCatalogForProject() {
+    const chList = document.getElementById('chemDatalist');
+    const gradeNum = getActiveProjectGradeNum();
+    const filterByGrade = !effectiveIsTalt();
+    if (chList) {
+      chList.innerHTML = '';
+      (APP_DATA.inventory || []).forEach(item => {
+        if (item.category !== 'Chemical') return;
+        if (filterByGrade && (item.isTtOnly || Number(item.minGrade || 10) > gradeNum)) return;
+        chList.appendChild(new Option(item.name));
+      });
+    }
+    document.querySelectorAll('#chemBody .ch-quick-pick').forEach(picker => {
+      const cur = picker.value;
+      picker.innerHTML = buildInventoryPickerOptions('Chemical');
+      if (cur) picker.value = cur;
+    });
+    document.querySelectorAll('#chemBody tr').forEach(tr => validateChemRowUI(tr));
+  }
+
   function onProjectChange() {
     const projSel = document.getElementById('projectSelect');
     const idx = projSel ? projSel.value : '';
@@ -190,6 +282,7 @@
     if (mEl) mEl.value = proj.members;
     if (tEl) tEl.value = proj.teacher;
     updateProjectBanner();
+    refreshChemicalPickerCatalogForProject();
     onBookingDateChange();
     restoreFormDraftIfAvailable();
     if (typeof renderWeekCalendar === 'function') renderWeekCalendar();
@@ -275,9 +368,18 @@
   }
 
   function buildInventoryPickerOptions(category) {
-    const items = (APP_DATA.inventory || []).filter(i => i.category === category);
+    const gradeNum = getActiveProjectGradeNum();
+    const filterChemByGrade = category === 'Chemical' && !effectiveIsTalt();
+    const items = (APP_DATA.inventory || []).filter(i => {
+      if (i.category !== category) return false;
+      if (filterChemByGrade && (i.isTtOnly || Number(i.minGrade || 10) > gradeNum)) return false;
+      return true;
+    });
     return ['<option value="">-- Tap to pick from Lab Inventory --</option>']
       .concat(items.map(i => {
+        if (category === 'Chemical') {
+          return `<option value="${escapeHtml(i.name)}">${escapeHtml(formatClientChemOptionLabel(i))}</option>`;
+        }
         const isUnlim = i.isUnlimited || String(i.totalStock || '').trim().toLowerCase() === 'unlimited';
         const stockTag = isUnlim
           ? 'Unlimited'
@@ -327,13 +429,13 @@
     tr.innerHTML = `
       <td>
         <select class="eq-from" onchange="toggleEquipInput(this)">
-          <option value="No. Bring your own" selected>No. Bring your own</option>
-          <option value="Yes">Yes</option>
+          <option value="No, Bring your own" selected>No, Bring your own</option>
+          <option value="Yes">Ask the lab</option>
         </select>
       </td>
       <td>
         <select class="eq-quick-pick inv-quick-pick hidden" onchange="onQuickPickEquip(this)">${buildInventoryPickerOptions('Equipment')}</select>
-        <input type="text" class="eq-name" placeholder="Enter item name (bring own)" oninput="updateRowStockHint(this)">
+        <input type="text" class="eq-name" placeholder="Enter item name (bring your own)" oninput="updateRowStockHint(this)">
         <div class="autoclave-purpose-box hidden">
           <div style="font-weight:700; color:#0f3d68; margin-bottom:5px;">Autoclave Purpose (Required — not allowed on P8):</div>
           <div class="autoclave-purpose-row">
@@ -364,7 +466,7 @@
     if (item && typeof item === 'object' && tr.querySelector) {
       const fromSel = tr.querySelector('.eq-from');
       if (fromSel) {
-        fromSel.value = item.fromLab === 'Yes' ? 'Yes' : 'No. Bring your own';
+        fromSel.value = isClientLabRequest(item.fromLab) ? 'Yes' : 'No, Bring your own';
         toggleEquipInput(fromSel);
       }
       const nameInp = tr.querySelector('.eq-name');
@@ -415,14 +517,14 @@
     const hint = tr.querySelector('.stock-hint');
     if (sel.value === 'Yes') {
       if (typeof nameInput.setAttribute === 'function') nameInput.setAttribute('list', 'equipDatalist');
-      nameInput.placeholder = 'Type or pick from lab inventory...';
+      nameInput.placeholder = 'Pick from inventory or type custom item to ask the lab...';
       if (picker) {
         picker.innerHTML = buildInventoryPickerOptions('Equipment');
         if (picker.classList) picker.classList.remove('hidden');
       }
     } else {
       if (typeof nameInput.removeAttribute === 'function') nameInput.removeAttribute('list');
-      nameInput.placeholder = 'Enter item name (bring own)';
+      nameInput.placeholder = 'Enter item name (bring your own)';
       if (picker && picker.classList) picker.classList.add('hidden');
       if (hint) hint.innerText = '';
     }
@@ -449,18 +551,27 @@
         qtyInput.max = avail;
       }
     } else {
-      hint.innerText = '';
+      hint.innerText = (fromLab === 'Yes' && String(input.value || '').trim())
+        ? 'Custom/unlisted item — TALT will confirm availability during review'
+        : '';
       if (typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
     }
   }
 
   function createChemRowElement(item) {
     const tr = document.createElement('tr');
+    if (!tr.dataset) tr.dataset = {};
+    tr.dataset.approval = (item && item.approval) ? String(item.approval) : '';
+    tr.dataset.remark = (item && item.remark) ? String(item.remark) : '';
+    tr.dataset.prepBatchId = (item && item.prepBatchId) ? String(item.prepBatchId) : '';
+    tr.dataset.preparedBy = (item && item.preparedBy) ? String(item.preparedBy) : '';
+    tr.dataset.preparedAt = (item && item.preparedAt) ? String(item.preparedAt) : '';
+
     tr.innerHTML = `
       <td>
         <select class="ch-from" onchange="toggleChemInput(this)">
-          <option value="No. Bring your own" selected>No. Bring your own</option>
-          <option value="Yes">Yes</option>
+          <option value="No, Bring your own" selected>No, Bring your own</option>
+          <option value="Yes">Ask the lab</option>
         </select>
       </td>
       <td>
@@ -472,16 +583,25 @@
           <option value="Solid">Solid</option>
           <option value="Liquid">Liquid</option>
         </select>
-        <input type="text" class="ch-conc hidden" placeholder="Concentration (e.g., 1M)" style="margin-top:4px;">
+        <div class="chem-conc-wrap ch-conc-struct-wrap hidden">
+          <input type="number" class="ch-conc-num" min="0.0001" step="any" placeholder="Desired conc." oninput="validateChemRowUI(this)">
+          <select class="ch-conc-unit" onchange="validateChemRowUI(this)">
+            <option value="M">M</option>
+            <option value="% w/v">% w/v</option>
+          </select>
+        </div>
+        <input type="text" class="ch-conc hidden" placeholder="Concentration (e.g., 1M)" style="margin-top:4px;" oninput="validateChemRowUI(this)">
+        <div class="chem-conc-note ch-conc-note hidden"></div>
+        <div class="chem-conc-error ch-conc-error hidden"></div>
       </td>
-      <td><input type="number" class="ch-qty" min="0.1" step="any"></td>
+      <td><input type="number" class="ch-qty" min="0.1" step="any" oninput="validateChemRowUI(this)"></td>
       <td><input type="text" class="ch-unit" value="g" readonly></td>
-      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove(); scheduleFormDraftSave();">X</button></td>
+      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove(); validateAllChemRowsInForm(); scheduleFormDraftSave();">X</button></td>
     `;
     if (item && typeof item === 'object' && tr.querySelector) {
       const fromSel = tr.querySelector('.ch-from');
       if (fromSel) {
-        fromSel.value = item.fromLab === 'Yes' ? 'Yes' : 'No. Bring your own';
+        fromSel.value = isClientLabRequest(item.fromLab) ? 'Yes' : 'No, Bring your own';
         toggleChemInput(fromSel);
       }
       const nameInp = tr.querySelector('.ch-name');
@@ -495,12 +615,30 @@
         stateSel.value = item.state === 'Liquid' ? 'Liquid' : 'Solid';
         onChemStateChange(stateSel);
       }
+      if (nameInp) autoDetectChemState(nameInp);
       const concInp = tr.querySelector('.ch-conc');
+      const concNumInp = tr.querySelector('.ch-conc-num');
+      const concUnitSel = tr.querySelector('.ch-conc-unit');
       const qtyInp = tr.querySelector('.ch-qty');
       const unitInp = tr.querySelector('.ch-unit');
+
+      let preNum = item.desiredConcValue != null && item.desiredConcValue !== '' ? String(item.desiredConcValue) : '';
+      let preUnit = item.desiredConcUnit ? normalizeClientConcUnit(item.desiredConcUnit) : '';
+      if (!preNum && item.concentration) {
+        const m = String(item.concentration).trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(.*)$/);
+        if (m) {
+          preNum = m[1];
+          preUnit = normalizeClientConcUnit(m[2]);
+        }
+      }
+      if (concNumInp && preNum) concNumInp.value = preNum;
+      if (concUnitSel && preUnit && concUnitSel.options && Array.from(concUnitSel.options).some(o => o.value === preUnit)) {
+        concUnitSel.value = preUnit;
+      }
       if (concInp) concInp.value = String(item.concentration || '');
       if (qtyInp) qtyInp.value = item.qty != null ? String(item.qty) : '';
-      if (item.unit && unitInp) unitInp.value = String(item.unit);
+      if (item.unit && unitInp && !findClientChemMeta(item.name)) unitInp.value = String(item.unit);
+      validateChemRowUI(tr);
     }
     return tr;
   }
@@ -520,7 +658,7 @@
     const nameInput = tr.querySelector('.ch-name');
     if (picker.value) {
       nameInput.value = picker.value;
-      autoDetectChemState(nameInput);
+      autoDetectChemState(nameInput, true);
       scheduleFormDraftSave();
     }
   }
@@ -531,7 +669,7 @@
     const picker = tr.querySelector('.ch-quick-pick');
     if (sel.value === 'Yes') {
       if (typeof nameInput.setAttribute === 'function') nameInput.setAttribute('list', 'chemDatalist');
-      nameInput.placeholder = 'Search or pick lab chemicals...';
+      nameInput.placeholder = 'Pick or type custom chemical to ask the lab...';
       if (picker) {
         picker.innerHTML = buildInventoryPickerOptions('Chemical');
         if (picker.classList) picker.classList.remove('hidden');
@@ -546,7 +684,15 @@
   function onChemStateChange(sel) {
     const tr = sel.closest('tr');
     const conc = tr.querySelector('.ch-conc');
+    const structWrap = tr.querySelector('.ch-conc-struct-wrap');
     const unit = tr.querySelector('.ch-unit');
+    const nameInp = tr.querySelector('.ch-name');
+    const meta = findClientChemMeta(nameInp ? nameInp.value : '');
+    if (meta) {
+      syncChemRowWithMeta(tr, meta, false);
+      return;
+    }
+    if (structWrap && structWrap.classList) structWrap.classList.add('hidden');
     if (sel.value === 'Liquid') {
       if (conc && conc.classList) conc.classList.remove('hidden');
       if (unit) unit.value = 'mL';
@@ -555,15 +701,221 @@
       if (conc) conc.value = '';
       if (unit) unit.value = 'g';
     }
+    validateChemRowUI(tr);
   }
 
-  function autoDetectChemState(input) {
-    const match = (APP_DATA.inventory || []).find(i => i.category === 'Chemical' && i.name === input.value);
-    if (match && (match.type === 'Solid' || match.type === 'Liquid')) {
-      const stateSel = input.closest('tr').querySelector('.ch-state');
-      stateSel.value = match.type;
-      onChemStateChange(stateSel);
+  function syncChemRowWithMeta(tr, meta, resetConcValue) {
+    if (!tr || !tr.querySelector) return;
+    const stateSel = tr.querySelector('.ch-state');
+    const structWrap = tr.querySelector('.ch-conc-struct-wrap');
+    const concNumInp = tr.querySelector('.ch-conc-num');
+    const concUnitSel = tr.querySelector('.ch-conc-unit');
+    const concTextInp = tr.querySelector('.ch-conc');
+    const unitInp = tr.querySelector('.ch-unit');
+    const noteEl = tr.querySelector('.ch-conc-note');
+
+    if (!meta) {
+      if (stateSel) stateSel.disabled = false;
+      if (structWrap && structWrap.classList) structWrap.classList.add('hidden');
+      if (noteEl && noteEl.classList) noteEl.classList.add('hidden');
+      if (stateSel && stateSel.value === 'Liquid') {
+        if (concTextInp && concTextInp.classList) concTextInp.classList.remove('hidden');
+        if (unitInp) unitInp.value = 'mL';
+      } else {
+        if (concTextInp && concTextInp.classList) concTextInp.classList.add('hidden');
+        if (unitInp) unitInp.value = 'g';
+      }
+      validateChemRowUI(tr);
+      return;
     }
+
+    if (meta.maxConcValue != null && meta.maxConcUnit) {
+      if (stateSel) {
+        stateSel.value = 'Liquid';
+        stateSel.disabled = true;
+      }
+      if (unitInp) unitInp.value = 'mL';
+      if (concTextInp && concTextInp.classList) {
+        concTextInp.classList.add('hidden');
+        concTextInp.value = '';
+      }
+      if (structWrap && structWrap.classList) structWrap.classList.remove('hidden');
+      if (concUnitSel) {
+        concUnitSel.innerHTML = '';
+        if (meta.molarMass && Number(meta.molarMass) > 0 && (meta.maxConcUnit === 'M' || meta.maxConcUnit === '% w/v')) {
+          concUnitSel.add(new Option('M', 'M'));
+          concUnitSel.add(new Option('% w/v', '% w/v'));
+          concUnitSel.value = meta.maxConcUnit;
+          concUnitSel.disabled = false;
+        } else {
+          concUnitSel.add(new Option(meta.maxConcUnit, meta.maxConcUnit));
+          concUnitSel.value = meta.maxConcUnit;
+          concUnitSel.disabled = true;
+        }
+      }
+      if (resetConcValue && concNumInp) concNumInp.value = '';
+      if (noteEl) {
+        let hint = `CLEAPSS max: ${meta.maxConcValue} ${meta.maxConcUnit}`;
+        if (meta.molarMass && Number(meta.molarMass) > 0 && (meta.maxConcUnit === 'M' || meta.maxConcUnit === '% w/v')) {
+          const altU = meta.maxConcUnit === 'M' ? '% w/v' : 'M';
+          const altV = convertClientConc(meta.maxConcValue, meta.maxConcUnit, altU, meta.molarMass);
+          if (Number.isFinite(altV)) hint += ` (${formatCompactClientNum(altV)} ${altU})`;
+        }
+        noteEl.innerText = hint;
+        if (noteEl.classList) noteEl.classList.remove('hidden');
+      }
+    } else {
+      const isLiq = String(meta.type || '').toLowerCase() === 'liquid';
+      if (stateSel) {
+        stateSel.value = isLiq ? 'Liquid' : 'Solid';
+        stateSel.disabled = true;
+      }
+      if (unitInp) unitInp.value = isLiq ? 'mL' : 'g';
+      if (structWrap && structWrap.classList) structWrap.classList.add('hidden');
+      if (concTextInp && concTextInp.classList) {
+        concTextInp.classList.add('hidden');
+        concTextInp.value = '';
+      }
+      if (concNumInp) concNumInp.value = '';
+      if (noteEl) {
+        noteEl.innerText = isLiq
+          ? 'No concentration limit (Liquid in mL)'
+          : 'No concentration limit — solid weighed in g';
+        if (noteEl.classList) noteEl.classList.remove('hidden');
+      }
+    }
+    validateChemRowUI(tr);
+  }
+
+  function autoDetectChemState(input, resetConcValue) {
+    const tr = input && input.closest ? input.closest('tr') : null;
+    if (!tr) return;
+    const match = findClientChemMeta(input.value);
+    if (match) {
+      syncChemRowWithMeta(tr, match, Boolean(resetConcValue));
+    } else {
+      syncChemRowWithMeta(tr, null, false);
+    }
+  }
+
+  function validateChemRowUI(elOrTr) {
+    const tr = (elOrTr && elOrTr.tagName === 'TR') ? elOrTr : (elOrTr && elOrTr.closest ? elOrTr.closest('tr') : null);
+    if (!tr || !tr.querySelector) return null;
+    const nameInp = tr.querySelector('.ch-name');
+    const concNumInp = tr.querySelector('.ch-conc-num');
+    const concUnitSel = tr.querySelector('.ch-conc-unit');
+    const errEl = tr.querySelector('.ch-conc-error');
+    const meta = findClientChemMeta(nameInp ? nameInp.value : '');
+
+    let errMsg = '';
+    if (meta) {
+      const gradeNum = getActiveProjectGradeNum();
+      const isMainStudentForm = Boolean(tr.closest('#chemBody')) && !effectiveIsTalt();
+      if (isMainStudentForm && meta.isTtOnly) {
+        errMsg = `${meta.name} is restricted to Teacher/Technician (TT) use only.`;
+      } else if (isMainStudentForm && Number(meta.minGrade || 10) > gradeNum) {
+        errMsg = `${meta.name} requires Grade ${meta.minGrade}+ under CLEAPSS rules.`;
+      } else if (meta.maxConcValue != null && meta.maxConcUnit && concNumInp) {
+        const rawNumStr = String(concNumInp.value || '').trim();
+        if (rawNumStr !== '') {
+          const val = Number(rawNumStr);
+          const u = normalizeClientConcUnit((concUnitSel && concUnitSel.value) || meta.maxConcUnit);
+          if (!Number.isFinite(val) || val <= 0) {
+            errMsg = `Enter a valid concentration > 0 (${u}).`;
+          } else {
+            const conv = convertClientConc(val, u, meta.maxConcUnit, meta.molarMass);
+            if (!Number.isFinite(conv)) {
+              errMsg = `Unit ${u} cannot convert to ${meta.maxConcUnit}.`;
+            } else if (conv > Number(meta.maxConcValue) + 1e-9) {
+              errMsg = `Exceeds CLEAPSS max (${meta.maxConcValue} ${meta.maxConcUnit}).`;
+            }
+          }
+        }
+      }
+    }
+
+    if (errEl) {
+      errEl.innerText = errMsg;
+      if (errEl.classList) errEl.classList.toggle('hidden', !errMsg);
+    }
+    if (concNumInp && concNumInp.classList) {
+      concNumInp.classList.toggle('input-invalid', Boolean(errMsg));
+    }
+    validateAllChemRowsInForm();
+    return errMsg || null;
+  }
+
+  function validateAllChemRowsInForm() {
+    const rows = Array.from(document.querySelectorAll('#chemBody tr'));
+    let hasError = false;
+    for (const tr of rows) {
+      const errEl = tr.querySelector ? tr.querySelector('.ch-conc-error') : null;
+      if (errEl && errEl.innerText && (!errEl.classList || !errEl.classList.contains('hidden'))) {
+        hasError = true;
+        break;
+      }
+    }
+    const submitBtn = document.getElementById('submitBtn');
+    if (submitBtn && !APPROVAL_IN_FLIGHT) {
+      submitBtn.disabled = hasError;
+    }
+    return !hasError;
+  }
+
+  /**
+   * Deterministic (non-AI) apparatus warning check:
+   * - Condition A (Non-hazardous solid chemical): Digital Balance, Spatula, Weighing Paper
+   * - Condition B (Hazardous solution where Desired Conc < Max Conc): Pipette/Cylinder, Volumetric Flask, Beaker, Dropper
+   */
+  function checkBookingEquipmentCompleteness(equipment, chemicals) {
+    const eqNames = (equipment || []).map(e => String((e && e.name) || '').trim()).filter(Boolean);
+    const hasMatch = (re) => eqNames.some(n => re.test(n));
+    const warnings = [];
+
+    let needsSolidTools = false;
+    let solidNames = [];
+    let needsDilutionGlassware = false;
+    let dilutionNames = [];
+
+    (chemicals || []).forEach(ch => {
+      if (!ch || !ch.name) return;
+      const meta = findClientChemMeta(ch.name);
+      if (meta && meta.maxConcValue != null && meta.maxConcUnit) {
+        const val = Number(ch.desiredConcValue);
+        const unit = normalizeClientConcUnit(ch.desiredConcUnit || meta.maxConcUnit);
+        const conv = Number.isFinite(val) ? convertClientConc(val, unit, meta.maxConcUnit, meta.molarMass) : NaN;
+        if (Number.isFinite(conv) && conv < Number(meta.maxConcValue) - 1e-9) {
+          needsDilutionGlassware = true;
+          dilutionNames.push(meta.name);
+        }
+      } else if ((meta && String(meta.type || '').toLowerCase() === 'solid') || (!meta && ch.state === 'Solid')) {
+        needsSolidTools = true;
+        solidNames.push(ch.name);
+      }
+    });
+
+    if (needsSolidTools) {
+      const missingSolid = [];
+      if (!hasMatch(/balance/i)) missingSolid.push('Digital Balance');
+      if (!hasMatch(/spatula/i)) missingSolid.push('Spatula');
+      if (!hasMatch(/weighing\s*paper/i)) missingSolid.push('Weighing Paper');
+      if (missingSolid.length > 0) {
+        warnings.push(`Solid chemical handling (${solidNames.join(', ')}) normally requires:\n• Missing: ${missingSolid.join(', ')}`);
+      }
+    }
+
+    if (needsDilutionGlassware) {
+      const missingDil = [];
+      if (!hasMatch(/(pipette|micropipette|cylinder|buret)/i)) missingDil.push('Pipette or Measuring Cylinder');
+      if (!hasMatch(/volumetric\s*flask/i)) missingDil.push('Volumetric Flask (10/100/250/500/1000 mL)');
+      if (!hasMatch(/beaker/i)) missingDil.push('Beaker');
+      if (!hasMatch(/dropper/i)) missingDil.push('Dropper');
+      if (missingDil.length > 0) {
+        warnings.push(`Bench dilution (${dilutionNames.join(', ')}) from max-conc stock normally requires:\n• Missing: ${missingDil.join(', ')}`);
+      }
+    }
+
+    return warnings;
   }
 
   /**
@@ -613,7 +965,7 @@
     if (chBody) {
       chBody.innerHTML = '';
       const chList = Array.isArray(source.chemicals) && source.chemicals.length > 0
-        ? source.chemicals.map(ch => Object.assign({}, ch, { approval: '', remark: '' }))
+        ? source.chemicals.map(ch => Object.assign({}, ch, { approval: '', remark: '', prepBatchId: '', preparedBy: '', preparedAt: '' }))
         : [null];
       chList.forEach(ch => addChemRow(ch));
     }
@@ -741,15 +1093,97 @@
     return out;
   }
 
-  function collectChemRows(tbodySelector) {
-    return Array.from(document.querySelectorAll(`${tbodySelector} tr`)).map(tr => ({
-      fromLab: tr.querySelector('.ch-from').value,
-      name: tr.querySelector('.ch-name').value.trim(),
-      state: tr.querySelector('.ch-state').value,
-      concentration: tr.querySelector('.ch-conc').value.trim(),
-      qty: tr.querySelector('.ch-qty').value.trim(),
-      unit: tr.querySelector('.ch-unit').value
-    })).filter(ch => ch.name !== '' && ch.qty !== '' && Number(ch.qty) > 0 && (ch.state !== 'Liquid' || ch.concentration !== ''));
+  function collectChemRows(tbodySelector, strictValidate) {
+    const trs = Array.from(document.querySelectorAll(`${tbodySelector} tr`));
+    const out = [];
+    for (const tr of trs) {
+      const fromLab = tr.querySelector('.ch-from').value;
+      const name = tr.querySelector('.ch-name').value.trim();
+      const qty = tr.querySelector('.ch-qty').value.trim();
+      if (!name || !qty || Number(qty) <= 0) continue;
+
+      const meta = findClientChemMeta(name);
+      const stateSel = tr.querySelector('.ch-state');
+      const unitInp = tr.querySelector('.ch-unit');
+      const concNumEl = tr.querySelector('.ch-conc-num');
+      const concUnitEl = tr.querySelector('.ch-conc-unit');
+      const concTextEl = tr.querySelector('.ch-conc');
+
+      if (meta && meta.maxConcValue != null && meta.maxConcUnit) {
+        const rawNum = concNumEl ? String(concNumEl.value || '').trim() : '';
+        const unit = normalizeClientConcUnit((concUnitEl && concUnitEl.value) || meta.maxConcUnit);
+        const val = Number(rawNum);
+        if (strictValidate) {
+          const rowErr = validateChemRowUI(tr);
+          if (rowErr) {
+            showAlertModal('Invalid Chemical Concentration', `${meta.name}: ${rowErr}`, 'error');
+            return null;
+          }
+          if (!rawNum || !Number.isFinite(val) || val <= 0) {
+            showAlertModal('Concentration Required', `Please enter a valid Desired Concentration (${meta.maxConcUnit}) for ${meta.name}.`, 'warn');
+            return null;
+          }
+        } else if (!rawNum || !Number.isFinite(val) || val <= 0) {
+          continue;
+        }
+        const chObj = {
+          fromLab: fromLab,
+          name: meta.name,
+          state: 'Liquid',
+          desiredConcValue: val,
+          desiredConcUnit: unit || meta.maxConcUnit,
+          concentration: `${val} ${unit || meta.maxConcUnit}`,
+          qty: qty,
+          unit: 'mL'
+        };
+        if (tr.dataset && tr.dataset.approval) chObj.approval = tr.dataset.approval;
+        if (tr.dataset && tr.dataset.remark) chObj.remark = tr.dataset.remark;
+        if (tr.dataset && tr.dataset.prepBatchId) chObj.prepBatchId = tr.dataset.prepBatchId;
+        if (tr.dataset && tr.dataset.preparedBy) chObj.preparedBy = tr.dataset.preparedBy;
+        if (tr.dataset && tr.dataset.preparedAt) chObj.preparedAt = tr.dataset.preparedAt;
+        out.push(chObj);
+        continue;
+      }
+
+      if (meta) {
+        if (strictValidate) {
+          const rowErr = validateChemRowUI(tr);
+          if (rowErr) {
+            showAlertModal('Restricted Chemical', rowErr, 'error');
+            return null;
+          }
+        }
+        const isLiq = String(meta.type || '').toLowerCase() === 'liquid';
+        const chObj = {
+          fromLab: fromLab,
+          name: meta.name,
+          state: isLiq ? 'Liquid' : 'Solid',
+          concentration: '',
+          qty: qty,
+          unit: isLiq ? 'mL' : 'g'
+        };
+        if (tr.dataset && tr.dataset.approval) chObj.approval = tr.dataset.approval;
+        if (tr.dataset && tr.dataset.remark) chObj.remark = tr.dataset.remark;
+        out.push(chObj);
+        continue;
+      }
+
+      const state = stateSel ? stateSel.value : 'Solid';
+      const conc = concTextEl ? concTextEl.value.trim() : '';
+      const unit = unitInp ? unitInp.value : (state === 'Liquid' ? 'mL' : 'g');
+      if (state === 'Liquid' && !conc) {
+        if (strictValidate) {
+          showAlertModal('Concentration Required', `Please specify concentration for liquid chemical "${name}".`, 'warn');
+          return null;
+        }
+        continue;
+      }
+      const chObj = { fromLab, name, state, concentration: conc, qty, unit };
+      if (tr.dataset && tr.dataset.approval) chObj.approval = tr.dataset.approval;
+      if (tr.dataset && tr.dataset.remark) chObj.remark = tr.dataset.remark;
+      out.push(chObj);
+    }
+    return out;
   }
 
   function cancelStudentEditMode() {
@@ -791,7 +1225,8 @@
     }
     const equipment = collectEquipRows('#equipBody', true, reqPeriod);
     if (equipment === null) return;
-    const chemicals = collectChemRows('#chemBody');
+    const chemicals = collectChemRows('#chemBody', true);
+    if (chemicals === null) return;
 
     const payload = {
       projectId: proj.projectId,
@@ -810,40 +1245,56 @@
       notes: document.getElementById('notesField').value
     };
 
-    if (window.STUDENT_EDIT_ROW_NUM) {
-      const btn = document.getElementById('submitBtn');
-      setGlobalLoading(true, 'Saving Booking Changes...', 'Updating Queue, Doc & sending diff email');
-      withButtonLock(btn, 'Saving Changes...', () =>
-        callServer('apiStudentUpdateBooking', {
-          rowNum: Number(window.STUDENT_EDIT_ROW_NUM),
-          equipment: equipment,
-          chemicals: chemicals,
-          procedure: payload.procedure,
-          wasteDisposal: payload.wasteDisposal,
-          notes: payload.notes
-        })
-      ).then(res => {
-        setGlobalLoading(false);
-        if (!res || !res.ok) {
-          showAlertModal('Update Failed', (res && res.message) || 'Unable to update booking.', 'error');
-          return;
-        }
-        cancelStudentEditMode();
-        showToast(res.message || 'Booking updated successfully.', 'success', 9000);
-        loadInitialData();
-      }).catch(err => {
-        setGlobalLoading(false);
-        showAlertModal('Server Error', err.message || String(err), 'error');
+    const continueSubmission = function() {
+      if (window.STUDENT_EDIT_ROW_NUM) {
+        const btn = document.getElementById('submitBtn');
+        setGlobalLoading(true, 'Saving Booking Changes...', 'Updating Queue, Doc & sending diff email');
+        withButtonLock(btn, 'Saving Changes...', () =>
+          callServer('apiStudentUpdateBooking', {
+            rowNum: Number(window.STUDENT_EDIT_ROW_NUM),
+            equipment: equipment,
+            chemicals: chemicals,
+            procedure: payload.procedure,
+            wasteDisposal: payload.wasteDisposal,
+            notes: payload.notes
+          })
+        ).then(res => {
+          setGlobalLoading(false);
+          if (!res || !res.ok) {
+            showAlertModal('Update Failed', (res && res.message) || 'Unable to update booking.', 'error');
+            return;
+          }
+          cancelStudentEditMode();
+          showToast(res.message || 'Booking updated successfully.', 'success', 9000);
+          loadInitialData();
+        }).catch(err => {
+          setGlobalLoading(false);
+          showAlertModal('Server Error', err.message || String(err), 'error');
+        });
+        return;
+      }
+
+      if (isWednesdayShortP8Session(payload.date, payload.period)) {
+        openWedP8ConfirmModal(payload);
+        return;
+      }
+
+      executeStudentBookingSubmission(payload);
+    };
+
+    const equipWarnings = checkBookingEquipmentCompleteness(equipment, chemicals);
+    if (equipWarnings.length > 0) {
+      showConfirmModal(
+        'Missing Recommended Lab Apparatus',
+        equipWarnings.join('\n\n') + '\n\nClick "Go Back & Add Equipment" to add missing items, or "Proceed Anyway" to submit as-is.',
+        { isConfirm: true, okText: 'Proceed Anyway', cancelText: 'Go Back & Add Equipment', tone: 'warn' }
+      ).then(proceed => {
+        if (proceed) continueSubmission();
       });
       return;
     }
 
-    if (isWednesdayShortP8Session(payload.date, payload.period)) {
-      openWedP8ConfirmModal(payload);
-      return;
-    }
-
-    executeStudentBookingSubmission(payload);
+    continueSubmission();
   }
 
   function executeStudentBookingSubmission(payload) {
@@ -866,6 +1317,7 @@
         document.getElementById('chemBody').innerHTML = '';
         addEquipRow();
         addChemRow();
+        validateAllChemRowsInForm();
         showBookingResultModal(bookingId, tabTitle, docUrl);
         showToast(`Booking ${bookingId} submitted and added to your Google Doc.`, 'success', 9500);
         loadInitialData();

@@ -1,10 +1,10 @@
-<script>
+    <script>
   /**
    * @file Script_State.html
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
    * @exports APP_DATA, LIVE_STOCK, BLOCK_SLOTS, SIMULATE_STUDENT, isObserverView, effectiveIsTalt, getAllowedBookableDates, callServer, withButtonLock, showToast, showAlertModal, showConfirmModal, resolveAppDialog, toggleViewMode, toggleProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.0b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.1a)
    */
 
   let APP_DATA = {};
@@ -483,6 +483,8 @@
     if (!APP_DATA.isStaff && !APP_DATA.isTalt) return;
     SIMULATE_STUDENT = !SIMULATE_STUDENT;
     applyRoleUIState();
+    if (typeof refreshChemicalPickerCatalogForProject === 'function') refreshChemicalPickerCatalogForProject();
+    if (typeof onBookingDateChange === 'function') onBookingDateChange();
     if (typeof renderWeekCalendar === 'function') renderWeekCalendar();
     if (typeof renderCalendarGrid === 'function') renderCalendarGrid();
     if (typeof renderMyBookings === 'function') renderMyBookings();
@@ -555,6 +557,7 @@
     const navBookBtn = document.getElementById('navBookBtn');
     const navMyBookingsBtn = document.getElementById('navMyBookingsBtn');
     const navApproveBtn = document.getElementById('navApproveBtn');
+    const navChemPrepBtn = document.getElementById('navChemPrepBtn');
     const navBlockBtn = document.getElementById('navBlockBtn');
     const navLogsBtn = document.getElementById('navLogsBtn');
     const navStatsBtn = document.getElementById('navStatsBtn');
@@ -567,6 +570,7 @@
     if (navBookBtn && navBookBtn.classList) navBookBtn.classList.toggle('hidden', isObserver);
     if (navMyBookingsBtn && navMyBookingsBtn.classList) navMyBookingsBtn.classList.toggle('hidden', isObserver);
     if (navApproveBtn && navApproveBtn.classList) navApproveBtn.classList.toggle('hidden', !(showAdmin || isObserver));
+    if (navChemPrepBtn && navChemPrepBtn.classList) navChemPrepBtn.classList.toggle('hidden', !showAdmin);
     if (navBlockBtn && navBlockBtn.classList) navBlockBtn.classList.toggle('hidden', !showAdmin);
     if (navLogsBtn && navLogsBtn.classList) navLogsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navStatsBtn && navStatsBtn.classList) navStatsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
@@ -620,6 +624,7 @@
 
     const activeHiddenTab = (!showAdmin && (
       (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden')) ||
+      (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
       (!isObserver && (
         (document.getElementById('approveTab') && !document.getElementById('approveTab').classList.contains('hidden')) ||
         (document.getElementById('logsTab') && !document.getElementById('logsTab').classList.contains('hidden')) ||
@@ -628,6 +633,7 @@
     )) || (isObserver && (
       (document.getElementById('studentTab') && !document.getElementById('studentTab').classList.contains('hidden')) ||
       (document.getElementById('myBookingsTab') && !document.getElementById('myBookingsTab').classList.contains('hidden')) ||
+      (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
       (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden'))
     ));
 
@@ -658,7 +664,7 @@
     APP_DATA = data;
     window.APP_DATA = data;
 
-    const ver = data.appVersion || 'v3.3.0b';
+    const ver = data.appVersion || 'v3.3.1a';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });
@@ -716,6 +722,7 @@
       }
 
       if (typeof renderApprovalQueue === 'function') renderApprovalQueue();
+      if (typeof renderChemicalPrep === 'function') renderChemicalPrep();
       if (typeof renderAllBookingsLogTable === 'function') renderAllBookingsLogTable();
       if (typeof renderStatsAndLogs === 'function') renderStatsAndLogs();
     }
@@ -745,7 +752,7 @@
       chList.innerHTML = '';
       (data.inventory || []).forEach(item => {
         if (item.category === 'Equipment') eqList.appendChild(new Option(item.name));
-        if (item.category === 'Chemical') chList.appendChild(new Option(item.name));
+        if (item.category === 'Chemical' && !item.isTtOnly) chList.appendChild(new Option(item.name));
       });
     }
 
@@ -790,12 +797,13 @@
   }
 
   function switchTab(tabId, btn, opts) {
-    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'taltTab', 'logsTab', 'statsTab'].forEach(id => {
+    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab'].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.classList) el.classList.add('hidden');
     });
     const target = document.getElementById(tabId);
     if (target && target.classList) target.classList.remove('hidden');
+    if (tabId === 'chemPrepTab' && typeof renderChemicalPrep === 'function') renderChemicalPrep();
 
     document.querySelectorAll('.tab-btn').forEach(b => {
       if (b && b.classList) b.classList.remove('active');
@@ -828,6 +836,7 @@
         return;
       }
       const closeMap = [
+        ['chemPrepReceiptModal', typeof closeChemPrepReceiptModal === 'function' ? closeChemPrepReceiptModal : null],
         ['reviewBookingModal', typeof closeReviewBookingModal === 'function' ? closeReviewBookingModal : null],
         ['editBookingModal', typeof closeEditBookingModal === 'function' ? closeEditBookingModal : null],
         ['slotDetailModal', typeof closeSlotModal === 'function' ? closeSlotModal : null],

@@ -3,7 +3,7 @@
 **Ecosystem:** Lab Oops OS (Project 13) — MUIDS Science Department  
 **GitHub Repository:** `https://github.com/mekntp/SciFair-LabBooking` *(Private)*  
 **Live Stable Production (`/exec`, `@5`, `v3.2.5`):** `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`  
-**Active Development Branch (`feat/v3.3`):** `v3.3.0c` *(pushed to `@HEAD` `/dev`; awaiting UAT before merging to `main`)*
+**Active Development Branch (`feat/v3.3`):** `v3.3.1a` *(local offline QA passing; ready to `clasp push` to `@HEAD` `/dev` for UAT before merging to `main`)*
 
 > **Strict Database Isolation:** Data operates exclusively between Workbook A (**Student View**) and Workbook B (**TALT Backend**). Never wire external/Nexus databases into Project 13.
 
@@ -12,7 +12,7 @@
 ## Quick Start & Verification Commands
 
 ```powershell
-# Run complete offline QA unit & integration suite (59 assertions + OAuth scope check)
+# Run complete offline QA unit & integration suite (65 assertions + OAuth scope check)
 node tests/gas-unit.test.js
 
 # Syntax check online Playwright E2E spec
