@@ -356,7 +356,7 @@ function apiRunInternalSheetAudit() {
         molarMass: ['molar mass', 'mm'],
         maxConcVal: ['max conc. value', 'max conc value', 'limited concentration'],
         maxConcUnit: ['max conc. unit', 'max conc unit'],
-        stockConcVal: ['stock conc. value', 'stock conc value'],
+        stockConcVal: ['stock conc. value', 'stock conc value', 'stock concentration'],
         stockConcUnit: ['stock conc. unit', 'stock conc unit']
       });
       for (let i = 1; i < invRows.length; i++) {

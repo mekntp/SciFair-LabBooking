@@ -745,10 +745,11 @@ function indexToColumnLetter_(colOneBased) {
 }
 
 /**
- * Non-destructively appends new CLEAPSS chemical columns (Formula, Molar Mass, Max Conc. Value/Unit,
- * Stock Conc. Value/Unit, Min Grade) to Student!Lab Inventory, backfills '-' on blank cells,
- * applies dropdown validations, and ensures Backend!ChemicalPrepLog exists.
- * @returns {{ addedColumns: Array<string>, rowsUpdated: number }}
+ * Non-destructively standardizes CLEAPSS chemical columns on Student!Lab Inventory into canonical
+ * columns G–M (Formula, Molar Mass, Max Conc. Value, Max Conc. Unit, Stock Conc. Value, Stock Conc. Unit, Min Grade),
+ * merges legacy aliases (e.g. Limited Concentration / duplicate Stock Concentration) without losing data,
+ * backfills '-' on blank cells, re-applies dropdown validations cleanly, and ensures Backend!ChemicalPrepLog exists.
+ * @returns {{ addedColumns: Array<string>, cleanedColumns: Array<string>, rowsUpdated: number }}
  */
 function setupLabInventoryColumns_() {
   const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
@@ -760,100 +761,195 @@ function setupLabInventoryColumns_() {
     throw new Error('ไม่พบแท็บ Lab Inventory ใน Student Workbook');
   }
 
-  const defaultHeaders = [
+  const canonicalSpecs = [
+    { key: 'formula', name: 'Formula', aliases: ['formula'] },
+    { key: 'molarMass', name: 'Molar Mass', aliases: ['molar mass', 'mm'] },
+    { key: 'maxConcVal', name: 'Max Conc. Value', aliases: ['max conc. value', 'max conc value', 'limited concentration'] },
+    { key: 'maxConcUnit', name: 'Max Conc. Unit', aliases: ['max conc. unit', 'max conc unit'] },
+    { key: 'stockConcVal', name: 'Stock Conc. Value', aliases: ['stock conc. value', 'stock conc value', 'stock concentration'] },
+    { key: 'stockConcUnit', name: 'Stock Conc. Unit', aliases: ['stock conc. unit', 'stock conc unit'] },
+    { key: 'minGrade', name: 'Min Grade', aliases: ['min grade', 'min_grade', 'eligible grade'] }
+  ];
+
+  const baseDefaultHeaders = [
     'Category', 'Item / Chemical Name', 'Type (Solid/Liquid)', 'Total Stock', 'Unit', 'Notes'
-  ].concat(ECOSYSTEM_CONFIG.LAB_INVENTORY_NEW_COLS);
+  ];
+  const defaultHeaders = baseDefaultHeaders.concat(canonicalSpecs.map(s => s.name));
 
   if (invSheet.getLastRow() === 0) {
     invSheet.getRange(1, 1, 1, defaultHeaders.length).setValues([defaultHeaders]).setFontWeight('bold');
     invSheet.setFrozenRows(1);
+    const emptyMaxRow = 500;
+    const unitRule0 = SpreadsheetApp.newDataValidation().requireValueInList(['M', '% w/v', '% v/v', '-'], true).setAllowInvalid(true).build();
+    const gradeRule0 = SpreadsheetApp.newDataValidation().requireValueInList(['10', '11', '12', 'TT', '-'], true).setAllowInvalid(true).build();
+    invSheet.getRange(`J2:J${emptyMaxRow}`).setDataValidation(unitRule0);
+    invSheet.getRange(`L2:L${emptyMaxRow}`).setDataValidation(unitRule0);
+    invSheet.getRange(`M2:M${emptyMaxRow}`).setDataValidation(gradeRule0);
     SpreadsheetApp.flush();
-    return { addedColumns: ECOSYSTEM_CONFIG.LAB_INVENTORY_NEW_COLS.slice(), rowsUpdated: 0 };
+    return { addedColumns: canonicalSpecs.map(s => s.name), cleanedColumns: [], rowsUpdated: 0 };
   }
 
   const values = invSheet.getDataRange().getValues();
-  const headerRow = values[0].map(h => String(h || '').trim());
-  const normSet = new Set(headerRow.map(h => h.toLowerCase()));
-  const addedColumns = [];
+  const lastRow = values.length;
+  const oldHeaders = values[0].map(h => String(h || '').trim());
+  const oldColCount = oldHeaders.length;
 
-  const targetSpecs = [
-    { name: 'Formula', aliases: ['formula'] },
-    { name: 'Molar Mass', aliases: ['molar mass', 'mm'] },
-    { name: 'Max Conc. Value', aliases: ['max conc. value', 'max conc value', 'limited concentration'] },
-    { name: 'Max Conc. Unit', aliases: ['max conc. unit', 'max conc unit'] },
-    { name: 'Stock Conc. Value', aliases: ['stock conc. value', 'stock conc value'] },
-    { name: 'Stock Conc. Unit', aliases: ['stock conc. unit', 'stock conc unit'] },
-    { name: 'Min Grade', aliases: ['min grade', 'min_grade', 'eligible grade'] }
-  ];
+  const matchedIndicesByKey = {};
+  canonicalSpecs.forEach(s => { matchedIndicesByKey[s.key] = []; });
+  const isCleapssCol = new Array(oldColCount).fill(false);
 
-  targetSpecs.forEach(spec => {
-    const exists = spec.aliases.some(a => normSet.has(a));
-    if (!exists) {
-      headerRow.push(spec.name);
-      normSet.add(spec.name.toLowerCase());
-      addedColumns.push(spec.name);
+  for (let c = 0; c < oldColCount; c++) {
+    const norm = oldHeaders[c].toLowerCase();
+    if (!norm) continue;
+    for (let sIdx = 0; sIdx < canonicalSpecs.length; sIdx++) {
+      const spec = canonicalSpecs[sIdx];
+      if (spec.aliases.includes(norm)) {
+        matchedIndicesByKey[spec.key].push(c);
+        isCleapssCol[c] = true;
+        break;
+      }
     }
-  });
-
-  if (addedColumns.length > 0) {
-    invSheet.getRange(1, 1, 1, headerRow.length).setValues([headerRow]).setFontWeight('bold');
   }
 
-  const optCols = mapOptionalHeaders_(headerRow, {
-    formula: ['formula'],
-    molarMass: ['molar mass', 'mm'],
-    maxConcVal: ['max conc. value', 'max conc value', 'limited concentration'],
-    maxConcUnit: ['max conc. unit', 'max conc unit'],
-    stockConcVal: ['stock conc. value', 'stock conc value'],
-    stockConcUnit: ['stock conc. unit', 'stock conc unit'],
-    minGrade: ['min grade', 'min_grade', 'eligible grade']
+  // Order matching indices by alias priority (e.g. 'Stock Conc. Value' before 'Stock Concentration')
+  canonicalSpecs.forEach(spec => {
+    matchedIndicesByKey[spec.key].sort((a, b) => {
+      const pa = spec.aliases.indexOf(oldHeaders[a].toLowerCase());
+      const pb = spec.aliases.indexOf(oldHeaders[b].toLowerCase());
+      return pa - pb;
+    });
   });
 
-  const newColIndices = Object.values(optCols).filter(idx => idx >= 0);
-  let rowsUpdated = 0;
-  if (values.length > 1 && newColIndices.length > 0) {
-    const colStart = Math.min(...newColIndices);
-    const colEnd = Math.max(...newColIndices);
-    const width = colEnd - colStart + 1;
-    const patchGrid = [];
-    for (let r = 1; r < values.length; r++) {
-      const rowArr = [];
-      let rowDirty = false;
-      for (let c = colStart; c <= colEnd; c++) {
-        const existingVal = values[r][c];
-        if (newColIndices.includes(c) && (existingVal === '' || existingVal === null || existingVal === undefined)) {
-          rowArr.push('-');
-          rowDirty = true;
+  // Preserve A–F / non-CLEAPSS non-empty header columns before CLEAPSS columns, and trailing unrecognized non-empty columns after
+  const firstCleapssCol = isCleapssCol.indexOf(true);
+  const splitBoundary = firstCleapssCol >= 0 ? firstCleapssCol : oldColCount;
+  const baseIndices = [];
+  const extraTrailingIndices = [];
+
+  for (let c = 0; c < oldColCount; c++) {
+    if (isCleapssCol[c]) continue;
+    const hasHeader = oldHeaders[c] !== '';
+    const hasData = values.slice(1).some(r => String(r[c] == null ? '' : r[c]).trim() !== '');
+    if (!hasHeader && !hasData) continue;
+    if (c < splitBoundary) {
+      baseIndices.push(c);
+    } else {
+      extraTrailingIndices.push(c);
+    }
+  }
+
+  const addedColumns = [];
+  const cleanedColumns = [];
+  let layoutChanged = false;
+  const cleapssStartIdx = baseIndices.length;
+
+  canonicalSpecs.forEach((spec, k) => {
+    const srcs = matchedIndicesByKey[spec.key];
+    if (srcs.length === 0) {
+      addedColumns.push(spec.name);
+      layoutChanged = true;
+    } else {
+      const targetPos = cleapssStartIdx + k;
+      if (srcs.length > 1 || oldHeaders[srcs[0]] !== spec.name || srcs[0] !== targetPos) {
+        layoutChanged = true;
+        if (srcs.length > 1 || oldHeaders[srcs[0]] !== spec.name) {
+          cleanedColumns.push(`${srcs.map(i => oldHeaders[i]).join(' + ')} -> ${spec.name}`);
         } else {
-          rowArr.push(existingVal === undefined ? '' : existingVal);
+          cleanedColumns.push(`Reordered ${spec.name}`);
         }
       }
-      if (rowDirty) rowsUpdated++;
-      patchGrid.push(rowArr);
     }
-    if (rowsUpdated > 0 && patchGrid.length > 0) {
-      invSheet.getRange(2, colStart + 1, patchGrid.length, width).setValues(patchGrid);
+  });
+
+  const targetColCount = baseIndices.length + canonicalSpecs.length + extraTrailingIndices.length;
+  if (extraTrailingIndices.length > 0 || oldColCount !== targetColCount) {
+    layoutChanged = true;
+  }
+
+  // Build normalized trailing block from cleapssStartIdx onward (headers + row values)
+  const tailSpecs = canonicalSpecs.map(s => ({ type: 'canonical', spec: s }))
+    .concat(extraTrailingIndices.map(idx => ({ type: 'extra', origIdx: idx, name: oldHeaders[idx] })));
+
+  const tailGrid = [];
+  const tailHeaders = tailSpecs.map(t => t.type === 'canonical' ? t.spec.name : t.name);
+  tailGrid.push(tailHeaders);
+
+  let rowsUpdated = 0;
+  for (let r = 1; r < lastRow; r++) {
+    const newTailRow = [];
+    let rowDataChanged = false;
+    for (let tIdx = 0; tIdx < tailSpecs.length; tIdx++) {
+      const entry = tailSpecs[tIdx];
+      let val = '';
+      if (entry.type === 'canonical') {
+        const srcs = matchedIndicesByKey[entry.spec.key];
+        let picked = '';
+        for (let s = 0; s < srcs.length; s++) {
+          const candidate = values[r][srcs[s]];
+          const strCand = String(candidate == null ? '' : candidate).trim();
+          if (strCand !== '' && strCand !== '-') {
+            picked = candidate;
+            break;
+          }
+        }
+        val = (picked !== '' && picked != null) ? picked : '-';
+      } else {
+        val = values[r][entry.origIdx] === undefined ? '' : values[r][entry.origIdx];
+      }
+      newTailRow.push(val);
+
+      const targetColAbs = cleapssStartIdx + tIdx;
+      const oldAtPos = targetColAbs < oldColCount ? values[r][targetColAbs] : undefined;
+      if (String(oldAtPos == null ? '' : oldAtPos) !== String(val == null ? '' : val)) {
+        rowDataChanged = true;
+      }
+    }
+    if (rowDataChanged) rowsUpdated++;
+    tailGrid.push(newTailRow);
+  }
+
+  const maxRow = Math.max(500, lastRow + 200);
+  const startColOneBased = cleapssStartIdx + 1;
+  const maxWidthToClean = Math.max(tailSpecs.length, oldColCount - cleapssStartIdx);
+
+  if (layoutChanged || rowsUpdated > 0) {
+    if (maxWidthToClean > 0) {
+      const clearEndLetter = indexToColumnLetter_(cleapssStartIdx + maxWidthToClean);
+      const startLetter = indexToColumnLetter_(startColOneBased);
+      invSheet.getRange(`${startLetter}1:${clearEndLetter}${maxRow}`).clearDataValidations();
+    }
+
+    if (tailSpecs.length > 0) {
+      invSheet.getRange(1, startColOneBased, lastRow, tailSpecs.length).setValues(tailGrid);
+      invSheet.getRange(1, startColOneBased, 1, tailSpecs.length).setFontWeight('bold');
+    }
+
+    if (oldColCount > targetColCount) {
+      const excessCount = oldColCount - targetColCount;
+      if (typeof invSheet.deleteColumns === 'function') {
+        invSheet.deleteColumns(targetColCount + 1, excessCount);
+      } else if (typeof invSheet.deleteColumn === 'function') {
+        for (let dc = oldColCount; dc > targetColCount; dc--) {
+          invSheet.deleteColumn(dc);
+        }
+      } else {
+        const cleanGrid = Array.from({ length: lastRow }, () => Array(excessCount).fill(''));
+        invSheet.getRange(1, targetColCount + 1, lastRow, excessCount).setValues(cleanGrid);
+      }
     }
   }
 
-  const maxRow = Math.max(500, invSheet.getLastRow() + 200);
   const unitRule = SpreadsheetApp.newDataValidation().requireValueInList(['M', '% w/v', '% v/v', '-'], true).setAllowInvalid(true).build();
   const gradeRule = SpreadsheetApp.newDataValidation().requireValueInList(['10', '11', '12', 'TT', '-'], true).setAllowInvalid(true).build();
-  if (optCols.maxConcUnit >= 0) {
-    const colLet = indexToColumnLetter_(optCols.maxConcUnit + 1);
-    invSheet.getRange(`${colLet}2:${colLet}${maxRow}`).setDataValidation(unitRule);
-  }
-  if (optCols.stockConcUnit >= 0) {
-    const colLet = indexToColumnLetter_(optCols.stockConcUnit + 1);
-    invSheet.getRange(`${colLet}2:${colLet}${maxRow}`).setDataValidation(unitRule);
-  }
-  if (optCols.minGrade >= 0) {
-    const colLet = indexToColumnLetter_(optCols.minGrade + 1);
-    invSheet.getRange(`${colLet}2:${colLet}${maxRow}`).setDataValidation(gradeRule);
-  }
+  const maxUnitColLet = indexToColumnLetter_(cleapssStartIdx + 4);
+  const stockUnitColLet = indexToColumnLetter_(cleapssStartIdx + 6);
+  const minGradeColLet = indexToColumnLetter_(cleapssStartIdx + 7);
+  invSheet.getRange(`${maxUnitColLet}2:${maxUnitColLet}${maxRow}`).setDataValidation(unitRule);
+  invSheet.getRange(`${stockUnitColLet}2:${stockUnitColLet}${maxRow}`).setDataValidation(unitRule);
+  invSheet.getRange(`${minGradeColLet}2:${minGradeColLet}${maxRow}`).setDataValidation(gradeRule);
 
   SpreadsheetApp.flush();
-  return { addedColumns: addedColumns, rowsUpdated: rowsUpdated };
+  return { addedColumns: addedColumns, cleanedColumns: cleanedColumns, rowsUpdated: rowsUpdated };
 }
 
 /**

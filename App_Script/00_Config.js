@@ -531,8 +531,10 @@ function menuSetupLabInventoryColumns() {
   const res = setupLabInventoryColumns_();
   SpreadsheetApp.getUi().alert(
     `✅ Lab Inventory CLEAPSS Setup Complete:\n` +
-    `• Added ${res.addedColumns.length} column(s): ${res.addedColumns.join(', ') || 'None (already present)'}\n` +
-    `• Backfilled '-' defaults across ${res.rowsUpdated} row(s)\n` +
+    `• Canonical Columns G–M: Formula, Molar Mass, Max Conc. Value, Max Conc. Unit, Stock Conc. Value, Stock Conc. Unit, Min Grade\n` +
+    `• Added ${res.addedColumns.length} column(s): ${res.addedColumns.join(', ') || 'None'}\n` +
+    `• Consolidated/Cleaned: ${(res.cleanedColumns || []).join('; ') || 'None'}\n` +
+    `• Updated/Backfilled '-' across ${res.rowsUpdated} row(s)\n` +
     `• Ensured Backend!ChemicalPrepLog tab & dropdown validations`
   );
 }

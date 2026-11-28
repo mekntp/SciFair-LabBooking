@@ -70,6 +70,8 @@ function makeSheet(name, initialRows = []) {
     getLastColumn: () => (rows[0] ? rows[0].length : 1),
     clear: () => { rows.length = 0; sheet._cleared = true; },
     deleteRow: (rIdx) => { rows.splice(rIdx - 1, 1); },
+    deleteColumn: (cIdx) => { rows.forEach(r => r.splice(cIdx - 1, 1)); },
+    deleteColumns: (cStart, count) => { rows.forEach(r => r.splice(cStart - 1, count)); },
     setFrozenRows: () => sheet,
     autoResizeColumns: () => sheet,
     appendRow: (row) => { rows.push([...row]); return sheet; },

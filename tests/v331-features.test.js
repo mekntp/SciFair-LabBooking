@@ -280,7 +280,41 @@ function runV331Tests() {
 
     const second = sandbox.setupLabInventoryColumns_();
     assert.strictEqual(second.addedColumns.length, 0, 'Second run must be idempotent');
+    assert.strictEqual(second.cleanedColumns.length, 0, 'Second run must report 0 cleaned columns');
     assert.strictEqual(second.rowsUpdated, 0, 'Second run must not re-overwrite rows');
+
+    // Also test exact live 14-column malformed layout (G: Limited Concentration, H: Stock Concentration, I..N scrambled)
+    const malformedEnv = createV331Env({
+      inventoryRows: [
+        [
+          'Category', 'Item / Chemical Name', 'Type (Solid/Liquid)', 'Total Stock', 'Unit', 'Notes',
+          'Limited Concentration', 'Stock Concentration', 'Formula', 'Molar Mass',
+          'Max Conc. Unit', 'Stock Conc. Value', 'Stock Conc. Unit', 'Min Grade'
+        ],
+        ['Equipment', 'Hotplate stirrer', 'Equipment', 8, 'pcs', '', '-', '', '-', '-', '-', '-', '-', '-'],
+        ['Chemical', 'Hydrochloric Acid', 'Liquid', 1000, 'mL', 'CLEAPSS Y9', 6.0, 12, 'HCl', 36.46, 'M', '-', 'M', '10']
+      ]
+    });
+    const normRes = malformedEnv.sandbox.setupLabInventoryColumns_();
+    assert.strictEqual(normRes.addedColumns.length, 0);
+    assert(normRes.cleanedColumns.some(c => c.includes('Stock Conc. Value + Stock Concentration -> Stock Conc. Value')), normRes.cleanedColumns.join('; '));
+    assert(normRes.cleanedColumns.some(c => c.includes('Limited Concentration -> Max Conc. Value')), normRes.cleanedColumns.join('; '));
+    const fixedRows = malformedEnv.studentSheets['Lab Inventory']._rows;
+    assert.strictEqual(fixedRows[0].length, 13, 'Duplicate column must be removed leaving 13 canonical columns A-M');
+    assert.deepStrictEqual(Array.from(fixedRows[0].slice(6)), [
+      'Formula', 'Molar Mass', 'Max Conc. Value', 'Max Conc. Unit', 'Stock Conc. Value', 'Stock Conc. Unit', 'Min Grade'
+    ]);
+    assert.strictEqual(fixedRows[2][6], 'HCl');
+    assert.strictEqual(fixedRows[2][7], 36.46);
+    assert.strictEqual(fixedRows[2][8], 6.0, 'Limited Concentration value merged cleanly to Max Conc. Value');
+    assert.strictEqual(fixedRows[2][9], 'M');
+    assert.strictEqual(fixedRows[2][10], 12, 'Stock Concentration value merged cleanly when Stock Conc. Value was -');
+    assert.strictEqual(fixedRows[2][11], 'M');
+    assert.strictEqual(fixedRows[2][12], '10');
+    const idemNorm = malformedEnv.sandbox.setupLabInventoryColumns_();
+    assert.strictEqual(idemNorm.addedColumns.length, 0);
+    assert.strictEqual(idemNorm.cleanedColumns.length, 0);
+    assert.strictEqual(idemNorm.rowsUpdated, 0);
 
     const audit = sandbox.apiRunInternalSheetAudit();
     assert.strictEqual(audit.ok, true);
