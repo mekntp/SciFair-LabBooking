@@ -1,8 +1,8 @@
 /**
  * @file 03_InventoryService.js
  * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, CLEAPSS chemical concentration limits, unit conversion, and TALT prep batch math engine.
- * @exports parseInventoryStock_, isLabRequest_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, calculateChemicalPrepBatch_, validateBookingChemicalRules_, getLabInventoryList_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
- * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 02_DatabaseService.js (mapHeaders_, mapOptionalHeaders_, parseJsonSafe_, formatCellDateIso_)
+ * @exports parseInventoryStock_, isLabRequest_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, extractRichTextUrl_, getLabInventoryList_, stripEquipmentPurposePrefix_, isAutoclaveItemName_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getStudentSS_, getBackendSS_), 02_DatabaseService.js (mapHeaders_, mapOptionalHeaders_, parseJsonSafe_, formatCellDateIso_)
  * @sheets Student!Lab Inventory, Backend!Queue
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
@@ -442,7 +442,7 @@ function extractRichTextUrl_(richTextVal) {
  * @returns {Array<Object>}
  */
 function getLabInventoryList_(optStudentSS) {
-  const studentSS = optStudentSS || SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const studentSS = optStudentSS || getStudentSS_();
   const invSheet = studentSS.getSheetByName('Lab Inventory');
   if (!invSheet) return [];
 
@@ -575,6 +575,43 @@ function resolveStockKey_(stockMap, rawName) {
   return Object.keys(stockMap).find(k => k.toLowerCase() === baseLower) || null;
 }
 
+function deductSlotItemsFromMap_(stockMap, rawJson) {
+  JSON.parse(rawJson || '[]').forEach(item => {
+    if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
+      const key = resolveStockKey_(stockMap, item.name);
+      if (key && stockMap[key] !== 'Unlimited') {
+        stockMap[key] = Math.max(0, stockMap[key] - Number(item.qty));
+      }
+    }
+  });
+}
+
+/**
+ * Validates requested Equipment or Chemical rows against live slot stock.
+ * Skips Unlimited / unlisted ("Ask the lab") items while failing closed on insufficient stock.
+ * @param {Array<Object>} items
+ * @param {Object<string, number|string>} currentStock
+ * @param {string} nounLabel
+ * @param {Function} insufficientMsgFn
+ */
+function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientMsgFn) {
+  for (const item of items) {
+    const qty = Number(item.qty);
+    if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new Error(`VALIDATION_ERROR: Invalid ${nounLabel} quantity for "${item.name}"`);
+      }
+      const key = resolveStockKey_(currentStock, item.name);
+      if (!key) continue; // Custom/unlisted item -> reviewed via "Ask the lab"
+      const avail = currentStock[key];
+      if (avail === 'Unlimited') continue;
+      if (qty > (avail ?? 0)) {
+        throw new Error(insufficientMsgFn(item, avail));
+      }
+    }
+  }
+}
+
 /**
  * Calculates live remaining stock for a specific date and period.
  * Holds stock across PENDING, APPROVED, NEEDS CLARIFICATION, and UNAVAILABLE (Lab Class),
@@ -585,8 +622,8 @@ function resolveStockKey_(stockMap, rawName) {
  */
 function getAvailableStockForSlot_(dateStr, period) {
   const basePeriod = period.startsWith('P8') ? 'P8' : period;
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const studentSS = getStudentSS_();
+  const backendSS = getBackendSS_();
 
   const invSheet = studentSS.getSheetByName('Lab Inventory');
   const stockMap = {};
@@ -613,29 +650,15 @@ function getAvailableStockForSlot_(dateStr, period) {
     const holdStatuses = ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'UNAVAILABLE (Lab Class)'];
 
     queueData.forEach(row => {
-      const rowDate = row[2] instanceof Date ? Utilities.formatDate(row[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(row[2]).trim();
+      const rowDate = formatCellDateIso_(row[2]);
       const rowPeriod = String(row[3]).trim();
       const rowBasePeriod = rowPeriod.startsWith('P8') ? 'P8' : rowPeriod;
       const status = String(row[11]).trim();
 
       if (rowDate === dateStr && rowBasePeriod === basePeriod && holdStatuses.includes(status)) {
         try {
-          JSON.parse(row[12] || '[]').forEach(item => {
-            if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
-              const key = resolveStockKey_(stockMap, item.name);
-              if (key && stockMap[key] !== 'Unlimited') {
-                stockMap[key] = Math.max(0, stockMap[key] - Number(item.qty));
-              }
-            }
-          });
-          JSON.parse(row[13] || '[]').forEach(chem => {
-            if (isLabRequest_(chem) && chem.approval !== 'Declined' && chem.approval !== 'Bring own') {
-              const key = resolveStockKey_(stockMap, chem.name);
-              if (key && stockMap[key] !== 'Unlimited') {
-                stockMap[key] = Math.max(0, stockMap[key] - Number(chem.qty));
-              }
-            }
-          });
+          deductSlotItemsFromMap_(stockMap, row[12]);
+          deductSlotItemsFromMap_(stockMap, row[13]);
         } catch (e) {}
       }
     });
@@ -654,36 +677,10 @@ function getAvailableStockForSlot_(dateStr, period) {
  */
 function assertStockAvailable_(dateStr, period, equipment, chemicals) {
   const currentStock = getAvailableStockForSlot_(dateStr, period);
-
-  for (const eq of equipment) {
-    const qty = Number(eq.qty);
-    if (isLabRequest_(eq) && eq.approval !== 'Declined' && eq.approval !== 'Bring own') {
-      if (!Number.isFinite(qty) || qty <= 0) {
-        throw new Error(`VALIDATION_ERROR: Invalid equipment quantity for "${eq.name}"`);
-      }
-      const key = resolveStockKey_(currentStock, eq.name);
-      if (!key) continue; // Custom/unlisted item -> reviewed via "Ask the lab"
-      const avail = currentStock[key];
-      if (avail === 'Unlimited') continue;
-      if (qty > (avail ?? 0)) {
-        throw new Error(`สต็อกไม่เพียงพอสำหรับอุปกรณ์ "${eq.name}" ในรอบ ${dateStr} (${period}) คงเหลือเพียง ${avail} ชิ้น`);
-      }
-    }
-  }
-
-  for (const ch of chemicals) {
-    const qty = Number(ch.qty);
-    if (isLabRequest_(ch) && ch.approval !== 'Declined' && ch.approval !== 'Bring own') {
-      if (!Number.isFinite(qty) || qty <= 0) {
-        throw new Error(`VALIDATION_ERROR: Invalid chemical quantity for "${ch.name}"`);
-      }
-      const key = resolveStockKey_(currentStock, ch.name);
-      if (!key) continue; // Custom/unlisted chemical -> reviewed via "Ask the lab"
-      const avail = currentStock[key];
-      if (avail === 'Unlimited') continue;
-      if (qty > (avail ?? 0)) {
-        throw new Error(`สต็อกไม่เพียงพอสำหรับสารเคมี "${ch.name}" คงเหลือเพียง ${avail} ${ch.unit || ''}`);
-      }
-    }
-  }
+  assertItemsCategoryStock_(equipment, currentStock, 'equipment', (eq, avail) =>
+    `สต็อกไม่เพียงพอสำหรับอุปกรณ์ "${eq.name}" ในรอบ ${dateStr} (${period}) คงเหลือเพียง ${avail} ชิ้น`
+  );
+  assertItemsCategoryStock_(chemicals, currentStock, 'chemical', (ch, avail) =>
+    `สต็อกไม่เพียงพอสำหรับสารเคมี "${ch.name}" คงเหลือเพียง ${avail} ${ch.unit || ''}`
+  );
 }

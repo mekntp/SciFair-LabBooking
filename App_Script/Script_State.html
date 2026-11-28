@@ -2,9 +2,9 @@
   /**
    * @file Script_State.html
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
-   * @exports APP_DATA, LIVE_STOCK, BLOCK_SLOTS, SIMULATE_STUDENT, isObserverView, effectiveIsTalt, getAllowedBookableDates, callServer, withButtonLock, showToast, showAlertModal, showConfirmModal, resolveAppDialog, toggleViewMode, toggleProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
+   * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, formatDateYMD, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.3a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
    */
 
   let APP_DATA = {};
@@ -664,7 +664,7 @@
     APP_DATA = data;
     window.APP_DATA = data;
 
-    const ver = data.appVersion || 'v3.3.3a';
+    const ver = data.appVersion || 'v3.3.4a';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });
@@ -804,6 +804,7 @@
     const target = document.getElementById(tabId);
     if (target && target.classList) target.classList.remove('hidden');
     if (tabId === 'chemPrepTab' && typeof renderChemicalPrep === 'function') renderChemicalPrep();
+    if (tabId === 'taltTab' && typeof renderBookedLabClassList === 'function') renderBookedLabClassList();
 
     document.querySelectorAll('.tab-btn').forEach(b => {
       if (b && b.classList) b.classList.remove('active');
@@ -837,6 +838,7 @@
       }
       const closeMap = [
         ['chemPrepReceiptModal', typeof closeChemPrepReceiptModal === 'function' ? closeChemPrepReceiptModal : null],
+        ['labClassManageModal', typeof closeLabClassManageModal === 'function' ? closeLabClassManageModal : null],
         ['reviewBookingModal', typeof closeReviewBookingModal === 'function' ? closeReviewBookingModal : null],
         ['editBookingModal', typeof closeEditBookingModal === 'function' ? closeEditBookingModal : null],
         ['slotDetailModal', typeof closeSlotModal === 'function' ? closeSlotModal : null],

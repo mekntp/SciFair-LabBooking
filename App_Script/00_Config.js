@@ -1,11 +1,36 @@
 /**
  * @file 00_Config.js
  * @purpose Master configuration engine, ScriptProperties loader, 2-tier cache, Config/Stats/TutorialStatus initializers & Sheets menu.
- * @exports ECOSYSTEM_CONFIG, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuFlushAndSync
- * @dependencies 02_DatabaseService.js (sanitizeFormulaCell_)
- * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus
+ * @exports ECOSYSTEM_CONFIG, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
+ * @dependencies 02_DatabaseService.js (sanitizeFormulaCell_, setupLabInventoryColumns_, convertCleapssYearToMinGrade_)
+ * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus, Backend!ChemicalPrepLog
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
+
+const EXEC_SS_CACHE_ = { app: null, openFn: null, byId: {} };
+
+/**
+ * Memoizes SpreadsheetApp.openById() within a single GAS execution (or matching Node sandbox mock)
+ * to eliminate redundant workbook-open RPC round-trips across helper calls.
+ * @param {string} sheetId
+ * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet}
+ */
+function openSpreadsheetCached_(sheetId) {
+  const id = String(sheetId || '').trim();
+  if (!id) throw new Error('CONFIG_MISSING_PROP:SPREADSHEET_ID');
+  if (EXEC_SS_CACHE_.app !== SpreadsheetApp || EXEC_SS_CACHE_.openFn !== SpreadsheetApp.openById) {
+    EXEC_SS_CACHE_.app = SpreadsheetApp;
+    EXEC_SS_CACHE_.openFn = SpreadsheetApp.openById;
+    EXEC_SS_CACHE_.byId = {};
+  }
+  if (!EXEC_SS_CACHE_.byId[id]) {
+    EXEC_SS_CACHE_.byId[id] = SpreadsheetApp.openById(id);
+  }
+  return EXEC_SS_CACHE_.byId[id];
+}
+
+function getStudentSS_() { return openSpreadsheetCached_(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID); }
+function getBackendSS_() { return openSpreadsheetCached_(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID); }
 
 /**
  * Retrieves a required configuration property from PropertiesService.getScriptProperties().
@@ -69,7 +94,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.3a',
+  APP_VERSION: 'v3.3.4a',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -162,7 +187,7 @@ function getConfigMap_(forceRefresh = false) {
     }
   }
 
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   const configSheet = createConfigSheetIfMissing_(backendSS);
   const data = configSheet.getDataRange().getValues();
 
@@ -303,7 +328,7 @@ function createStatsSheetIfMissing_(backendSS) {
  */
 function recordUsageStat_(eventType, targetView, details, roleLabel, actorEmail) {
   try {
-    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const backendSS = getBackendSS_();
     const statsSheet = createStatsSheetIfMissing_(backendSS);
     statsSheet.appendRow([
       new Date(),
@@ -392,7 +417,7 @@ function getTutorialStatusMap_(forceRefresh = false) {
 
   const map = {};
   try {
-    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const backendSS = getBackendSS_();
     const sheet = ensureTutorialStatusSheet_(backendSS);
     const rows = sheet.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
@@ -440,7 +465,7 @@ function setUserTutorialStatus_(userEmail, roleLabel, track, action) {
   const cleanEmail = String(userEmail || '').toLowerCase().trim();
   if (!cleanEmail) throw new Error('AUTH_DENIED: Missing active user identity');
 
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   const sheet = ensureTutorialStatusSheet_(backendSS);
   const rows = sheet.getDataRange().getValues();
   const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
@@ -518,7 +543,7 @@ function onOpen(e) {
 }
 
 function menuInitializeConfigSheet() {
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   createConfigSheetIfMissing_(backendSS);
   createStatsSheetIfMissing_(backendSS);
   ensureTutorialStatusSheet_(backendSS);

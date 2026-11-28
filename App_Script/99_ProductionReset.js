@@ -51,7 +51,7 @@ function upsertConfigKeyValue_(configSheet, key, value, dataType, nowStr) {
 function cleanupDummyTestArtifacts_() {
   return withScriptLock_(15000, () => {
     const testDocId = ECOSYSTEM_CONFIG.TEST_DOC_ID;
-    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const backendSS = getBackendSS_();
     const queueSheet = backendSS.getSheetByName('Queue');
     const logsSheet = backendSS.getSheetByName('Logs');
 
@@ -162,7 +162,7 @@ function resetProductionDatabase() {
   }
 
   return withScriptLock_(15000, () => {
-    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const backendSS = getBackendSS_();
     const configSheet = createConfigSheetIfMissing_(backendSS);
     const statsSheet = createStatsSheetIfMissing_(backendSS);
     const queueSheet = backendSS.getSheetByName('Queue');

@@ -4,10 +4,20 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.3.4a] — 2026-11-28 *(On branch `feat/v3.3`, staging `/dev`)*
+### Booked Lab Class Slot Manager & Completed Chemical Inventory Readiness
+- **Server `apiManageLabClassBlock()` (`07_BookingMutations.js`):** Added Staff-restricted RPC under `withScriptLock_` to inspect, edit/reschedule (`classTitle`, `date`, `period` with auto Wed `P8 (30min)` normalization, `labRoom`, `supervisor`, `equipment`, `remark` — rebuilding both old & new `Student!Schedule` slots), or release (`REJECTED` + `OPEN` Schedule restoration + freeing slot equipment) existing `BLK-*` Lab Class blocks with `Backend!Logs` (`LAB_CLASS_UPDATED` / `LAB_CLASS_RELEASED`) and `Stats` telemetry.
+- **UI Management Surfaces (`RoomBlocker.html`, `Modals.html`, `Script_StaffWorkflows.html`, `Script_CalendarViews.html`, `Script_State.html`):** Added `#bookedLabClassesSection` (room filter + search + live badge + `🔒` slot counts on `#blockWeekGrid`), `#labClassManageModal` (with `Esc` close support), full Occupied Equipment view + `View / Edit Lab Class` / `Release Slot` actions in `#slotDetailModal` for `BLK-*` cards, and `Manage Class` routing in `Booking Logs`.
+- **Tests (`tests/core-security.test.js`, `tests/v331-features.test.js`, `tests/test-manifest.json`):** Allowlisted `apiManageLabClassBlock` and added `TC-V334A-01` verifying RBAC, non-BLK rejection, rescheduling across Wed P8, Schedule restoration on release, and client UI routing.
+
+---
+
 ## [v3.3.3a] — 2026-11-28 *(On branch `feat/v3.3`, staging `/dev`)*
 ### Codebase & Documentation Cleanup and Optimization
-- **Eliminated Redundant `openById` in `apiGetInitialAppData()` (`03_InventoryService.js`, `06_Router.js`):** Updated `getLabInventoryList_(optStudentSS)` to reuse the pre-opened `studentSS` handle from `apiGetInitialAppData()` and guarded `col.name >= 0` before reading rich-text Hazcard hyperlinks.
-- **JSDoc & Documentation Sync (`Script_StaffWorkflows.html`, `README.md`, `docs/*`, `tests/test-manifest.json`):** Added `renderChemNameWithHazcard` to `@exports`, documented `hazcardUrl` rich-text link extraction and `CLEAPSS Year` Col N support in [SCHEMA_CONTRACT.md](SCHEMA_CONTRACT.md), and aligned version badges/headers across `App_Script/`, `docs/`, and `tests/` to `v3.3.3a`.
+- **Per-Execution Spreadsheet Caching (`00_Config.js` -> all `.js` services):** Added `openSpreadsheetCached_()`, `getStudentSS_()`, and `getBackendSS_()` to memoize `SpreadsheetApp.openById()` handles within each execution (cutting ~10 redundant opens per RPC down to 1 handle per workbook), and updated `getLabInventoryList_(optStudentSS)` in `03_InventoryService.js` (`col.name >= 0` guard for Hazcard links).
+- **Single-Pass Google Doc Sync & Batched Queue Writes (`04_DocService.js`, `02_DatabaseService.js`, `07_BookingMutations.js`):** Extracted `syncBookingDocTab_()` so `finalizeBookingStatusChange_()` and `apiUpdateBookingFromLog()` open, mutate (review fields, sorted items tables, Clarification table), and `saveAndClose()` the target Google Doc in **1 pass** instead of 2–3 separate opens; batched contiguous Queue writes (`apiUpdateBookingFromLog`, `apiStudentUpdateBooking`) via `setValues()`.
+- **Deduplicated Shared Helpers (`02_DatabaseService.js`, `03_InventoryService.js`, `Script_StaffWorkflows.html`):** Unified `mapHeaders_()`/`mapOptionalHeaders_()` into `mapHeaderColumns_()`, added `getValidatedQueueSheet_()`, consolidated Equipment/Chemical slot stock deduction & validation loops into `deductSlotItemsFromMap_()` / `assertItemsCategoryStock_()`, and extracted `setModalDocLinkBtn()` across Staff review/edit/receipt modals.
+- **Full JSDoc, Manifest & Documentation Sync:** Synchronized `@exports` headers across all server services and all 5 `Script_*.html` modules, added `TC-V333A-01`, updated `tests/test-manifest.json` (`TC-V332A-01`, `TC-V333A-01`), and refreshed `README.md`, `CODEBASE_MAP.md`, `ERROR_CODES.md`, `RUNBOOK.md`, `DevLog.md`, `Planning.md`, `Project_Profile.md`, `SCHEMA_CONTRACT.md`, `UAT_Checklist.md`, and `INDEX.md`.
 
 ---
 

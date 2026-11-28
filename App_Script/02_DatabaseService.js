@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaders_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, countApprovedRoomBookings_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, countApprovedRoomBookings_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -73,6 +73,33 @@ function sanitizeFormulaCell_(val) {
   return (/^[=+\-@\t\r]/.test(val) || /^[=+\-@\t\r]/.test(val.trim())) ? "'" + val : val;
 }
 
+function mapHeaderColumns_(headerRow, specs, isRequired) {
+  const normHeaders = (headerRow || []).map(h => String(h || '').toLowerCase().trim());
+  const idxMap = {};
+  Object.keys(specs).forEach(key => {
+    const candidates = specs[key] || [key.toLowerCase()];
+    const lowerCands = candidates.map(c => c.toLowerCase());
+    let found = -1;
+    // Pass 1: exact match, Pass 2: prefix match ("Members (Nickname)"), Pass 3: substring match
+    const matchers = [
+      c => normHeaders.indexOf(c),
+      c => normHeaders.findIndex(h => h.startsWith(c)),
+      c => normHeaders.findIndex(h => h.includes(c))
+    ];
+    for (let m = 0; m < matchers.length && found === -1; m++) {
+      for (const c of lowerCands) {
+        found = matchers[m](c);
+        if (found !== -1) break;
+      }
+    }
+    if (found === -1 && isRequired) {
+      throw new Error('SCHEMA_HEADER_MISMATCH:' + key);
+    }
+    idxMap[key] = found;
+  });
+  return idxMap;
+}
+
 /**
  * Header-based column mapper to avoid fragile positional assumptions across sheets.
  * Accepts candidate prefixes (lowercased) per canonical key; throws SCHEMA_HEADER_MISMATCH if missing.
@@ -81,36 +108,7 @@ function sanitizeFormulaCell_(val) {
  * @returns {Object<string, number>}
  */
 function mapHeaders_(headerRow, requiredSpecs) {
-  const normHeaders = (headerRow || []).map(h => String(h || '').toLowerCase().trim());
-  const idxMap = {};
-  Object.keys(requiredSpecs).forEach(key => {
-    const candidates = requiredSpecs[key] || [key.toLowerCase()];
-    let found = -1;
-    // Exact match pass first
-    for (const c of candidates) {
-      found = normHeaders.indexOf(c.toLowerCase());
-      if (found !== -1) break;
-    }
-    // Prefix match pass second (handles descriptive headers like "Members (Nickname)" or "Role (TALT / ...)")
-    if (found === -1) {
-      for (const c of candidates) {
-        found = normHeaders.findIndex(h => h.startsWith(c.toLowerCase()));
-        if (found !== -1) break;
-      }
-    }
-    // Substring match pass third (handles headers like "Project Doc URL", "Booking Doc Link", etc.)
-    if (found === -1) {
-      for (const c of candidates) {
-        found = normHeaders.findIndex(h => h.includes(c.toLowerCase()));
-        if (found !== -1) break;
-      }
-    }
-    if (found === -1) {
-      throw new Error('SCHEMA_HEADER_MISMATCH:' + key);
-    }
-    idxMap[key] = found;
-  });
-  return idxMap;
+  return mapHeaderColumns_(headerRow, requiredSpecs, true);
 }
 
 /**
@@ -121,30 +119,20 @@ function mapHeaders_(headerRow, requiredSpecs) {
  * @returns {Object<string, number>}
  */
 function mapOptionalHeaders_(headerRow, optionalSpecs) {
-  const normHeaders = (headerRow || []).map(h => String(h || '').toLowerCase().trim());
-  const idxMap = {};
-  Object.keys(optionalSpecs).forEach(key => {
-    const candidates = optionalSpecs[key] || [key.toLowerCase()];
-    let found = -1;
-    for (const c of candidates) {
-      found = normHeaders.indexOf(c.toLowerCase());
-      if (found !== -1) break;
-    }
-    if (found === -1) {
-      for (const c of candidates) {
-        found = normHeaders.findIndex(h => h.startsWith(c.toLowerCase()));
-        if (found !== -1) break;
-      }
-    }
-    if (found === -1) {
-      for (const c of candidates) {
-        found = normHeaders.findIndex(h => h.includes(c.toLowerCase()));
-        if (found !== -1) break;
-      }
-    }
-    idxMap[key] = found;
-  });
-  return idxMap;
+  return mapHeaderColumns_(headerRow, optionalSpecs, false);
+}
+
+/**
+ * Resolves Backend!Queue and ensures canonical 21-column headers before mutations.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function getValidatedQueueSheet_(optBackendSS) {
+  const backendSS = optBackendSS || getBackendSS_();
+  const queueSheet = backendSS.getSheetByName('Queue');
+  if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+  ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+  return queueSheet;
 }
 
 /**
@@ -280,7 +268,7 @@ function countApprovedRoomBookings_(queueRows, dateStr, period, labRoom, exclude
  * 1. Populates the student-facing Schedule sheet from the Temp staging sheet (4 rows/day)
  */
 function populateScheduleFromTemp_() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const studentSS = getStudentSS_();
   const tempSheet = studentSS.getSheetByName('Temp');
   const schedSheet = studentSS.getSheetByName('Schedule');
 
@@ -325,8 +313,8 @@ function populateScheduleFromTemp_() {
  * Explicitly removes and clears validations on Student!Schedule columns G and H (Supervisor / Lab Room summaries).
  */
 function applyDataValidations_() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const studentSS = getStudentSS_();
+  const backendSS = getBackendSS_();
 
   const schedSheet = studentSS.getSheetByName('Schedule');
   const queueSheet = backendSS.getSheetByName('Queue');
@@ -364,8 +352,8 @@ function applyDataValidations_() {
  * @param {string} period
  */
 function rebuildScheduleSlotRow_(dateStr, period) {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const studentSS = getStudentSS_();
+  const backendSS = getBackendSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   const queueSheet = backendSS.getSheetByName('Queue');
   if (!schedSheet || !queueSheet) return;
@@ -574,25 +562,29 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
 
   rebuildScheduleSlotRow_(dateStr, period);
 
-  // Two-way update of Status, Assigned Room, Supervisor, TALT Comments, Item Approval/Remarks & Clarification Log in Doc tab
+  // Two-way update of Status, Assigned Room, Supervisor, TALT Comments, Item Approval/Remarks & Clarification Log in 1 Doc open
   try {
     if (docUrl) {
-      updateBookingTabReviewFields_(docUrl, {
-        status: status,
-        labRoom: labRoom,
-        supervisor: supervisor,
-        feedback: feedback,
-        prevStatus: prevSnapshot && prevSnapshot.status,
-        prevRoom: prevSnapshot && prevSnapshot.labRoom,
-        prevSupervisor: prevSnapshot && prevSnapshot.supervisor,
-        prevFeedback: prevSnapshot && prevSnapshot.feedback
-      });
+      const syncOpts = {
+        reviewUpdates: {
+          status: status,
+          labRoom: labRoom,
+          supervisor: supervisor,
+          feedback: feedback,
+          prevStatus: prevSnapshot && prevSnapshot.status,
+          prevRoom: prevSnapshot && prevSnapshot.labRoom,
+          prevSupervisor: prevSnapshot && prevSnapshot.supervisor,
+          prevFeedback: prevSnapshot && prevSnapshot.feedback
+        }
+      };
       if (docSyncExtra && docSyncExtra.syncItems) {
-        updateBookingTabItems_(docUrl, parsedRec.equipment, parsedRec.chemicals);
+        syncOpts.equipment = parsedRec.equipment;
+        syncOpts.chemicals = parsedRec.chemicals;
       }
       if ((docSyncExtra && docSyncExtra.syncClarifications) || parsedRec.clarificationLog.length > 0) {
-        updateBookingTabClarificationTable_(docUrl, parsedRec.clarificationLog);
+        syncOpts.clarRounds = parsedRec.clarificationLog;
       }
+      syncBookingDocTab_(docUrl, syncOpts);
     }
   } catch (docSyncErr) {
     Logger.log('[DatabaseService] Doc review sync warning: ' + docSyncErr.message);
@@ -635,7 +627,7 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
  * 6. Automated Triggers Configuration
  */
 function setupTriggers_() {
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
 
   ScriptApp.newTrigger('onBackendEdit').forSpreadsheet(backendSS).onEdit().create();
@@ -708,7 +700,7 @@ function onBackendEdit(e) {
  * Saturday Schedule Hygiene
  */
 function hidePastWeekRows() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const studentSS = getStudentSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   if (!schedSheet) return;
 
@@ -752,8 +744,8 @@ function indexToColumnLetter_(colOneBased) {
  * @returns {{ addedColumns: Array<string>, cleanedColumns: Array<string>, rowsUpdated: number }}
  */
 function setupLabInventoryColumns_() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const studentSS = getStudentSS_();
+  const backendSS = getBackendSS_();
   ensureChemicalPrepLogSheet_(backendSS);
 
   const invSheet = studentSS.getSheetByName('Lab Inventory');
@@ -982,7 +974,7 @@ function parseCleapssYearToMinGrade_(rawVal) {
  * Rows with blank or '-' in Column N are skipped so existing Min Grade values are preserved.
  */
 function convertCleapssYearToMinGrade_() {
-  const ss = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const ss = getStudentSS_();
   const invSheet = ss.getSheetByName('Lab Inventory');
   if (!invSheet) throw new Error('Lab Inventory sheet not found in Student Spreadsheet.');
 
@@ -1048,7 +1040,7 @@ function convertCleapssYearToMinGrade_() {
  * 4) Ensures Lab Inventory CLEAPSS columns and Backend!ChemicalPrepLog exist
  */
 function restructureSheetsSchema_() {
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   const queueSheet = backendSS.getSheetByName('Queue');
   const logsSheet = backendSS.getSheetByName('Logs');
   let queueUpdated = 0;

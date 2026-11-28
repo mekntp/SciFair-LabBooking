@@ -1,5 +1,5 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.3a)",
+  "suite": "Science Fair Lab Booking System (v3.3.4a)",
   "generated_at": "2026-11-28T07:33:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
@@ -705,6 +705,33 @@
       "preconditions": "Client VM initialized with CLEAPSS inventory & ChemicalPrep logs",
       "steps": [{ "action": "call", "fn": "onProjectChange" }, { "action": "call", "fn": "openReviewBookingModal" }, { "action": "call", "fn": "switchTab", "args": ["chemPrepTab"] }],
       "expected": "Grade/TT datalist filters match role; deterministic apparatus check catches missing prep/dilution gear; TALT dilution badge & Yes/No pills sync; Chem Prep UI, Receipt & ? help behave cleanly"
+    },
+    {
+      "id": "TC-V332A-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js, 03_InventoryService.js, 00_Config.js, App_Script/Script_StaffWorkflows.html",
+      "target_function": "convertCleapssYearToMinGrade_, parseCleapssYearToMinGrade_, extractRichTextUrl_, renderChemNameWithHazcard",
+      "preconditions": "Student!Lab Inventory with Col N CLEAPSS Year labels (Y9, (Y12), TT, Y13, -, blank) and RichText Hazcard hyperlinks",
+      "steps": [{ "action": "call", "fn": "convertCleapssYearToMinGrade_" }, { "action": "call", "fn": "extractRichTextUrl_" }],
+      "expected": "Maps Y7-Y9->10, Y10-Y12->11, Y13->12, TT->TT in Col M while skipping blanks/dashes; extracts only http(s) Hazcard links safely"
+    },
+    {
+      "id": "TC-V333A-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/00_Config.js, 02_DatabaseService.js, 04_DocService.js",
+      "target_function": "openSpreadsheetCached_, getStudentSS_, getBackendSS_, mapHeaderColumns_, syncBookingDocTab_",
+      "preconditions": "Node GAS VM with instrumented SpreadsheetApp.openById and DocumentApp.openById counters",
+      "steps": [{ "action": "call", "fn": "getStudentSS_" }, { "action": "call", "fn": "mapHeaders_" }, { "action": "call", "fn": "syncBookingDocTab_" }],
+      "expected": "Spreadsheet handles are memoized once per execution per workbook ID, mapHeaderColumns_ serves both required/optional header mapping, and syncBookingDocTab_ updates review fields + tables + clarifications in 1 Doc open/save cycle"
+    },
+    {
+      "id": "TC-V334A-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/07_BookingMutations.js, RoomBlocker.html, Modals.html, Script_StaffWorkflows.html, Script_CalendarViews.html",
+      "target_function": "apiManageLabClassBlock, renderBookedLabClassList, openLabClassManageModal, releaseLabClassBlock, openSlotDetailModal",
+      "preconditions": "Booked BLK- Lab Class slot across Student!Schedule and Backend!Queue; Student vs Staff callers",
+      "steps": [{ "action": "call", "fn": "apiManageLabClassBlock" }, { "action": "call", "fn": "openLabClassManageModal" }],
+      "expected": "Student denied AUTH_DENIED; non-BLK rows rejected; Staff reschedules Date/Period/Room/Supervisor/Equipment/Remark rebuilding both old and new Schedule rows; release restores OPEN status; Client list, modal, Daily View & Logs route BLK- slots cleanly"
     }
   ]
 }

@@ -838,9 +838,205 @@ function runV331Tests() {
     assert.strictEqual(sandbox.extractRichTextUrl_({ getLinkUrl: () => 'javascript:alert(1)' }), '');
   });
 
+  test('TC-V333A-01', 'Per-execution SS cache, unified mapHeaderColumns_, and single-pass syncBookingDocTab_ reduce open RPCs', () => {
+    const { sandbox } = createV331Env();
+    let ssOpenCount = 0;
+    const origOpen = sandbox.SpreadsheetApp.openById;
+    sandbox.SpreadsheetApp.openById = (id) => {
+      ssOpenCount++;
+      return origOpen(id);
+    };
+
+    const s1 = sandbox.getStudentSS_();
+    const s2 = sandbox.getStudentSS_();
+    const b1 = sandbox.getBackendSS_();
+    const b2 = sandbox.getBackendSS_();
+    sandbox.getConfigMap_(true);
+    sandbox.readSupervisorsDirectory_();
+    assert.strictEqual(s1, s2, 'Student SS handle must be cached within same execution');
+    assert.strictEqual(b1, b2, 'Backend SS handle must be cached within same execution');
+    assert.strictEqual(ssOpenCount, 2, 'Student and Backend workbooks should each be opened at most once per execution');
+
+    const hdrs = ['Category', 'Item / Chemical Name', 'Min Grade'];
+    const reqMap = sandbox.mapHeaders_(hdrs, { item: ['item name', 'item / chemical name'] });
+    const optMap = sandbox.mapOptionalHeaders_(hdrs, { formula: ['formula'], minGrade: ['min grade'] });
+    assert.strictEqual(reqMap.item, 1);
+    assert.strictEqual(optMap.formula, -1);
+    assert.strictEqual(optMap.minGrade, 2);
+    assert.throws(() => sandbox.mapHeaders_(hdrs, { missingCol: ['nonexistent'] }), /SCHEMA_HEADER_MISMATCH:missingCol/);
+
+    let docOpenCount = 0;
+    let docSaveCount = 0;
+    const mockCell = () => {
+      let txt = '';
+      return {
+        getText: () => txt,
+        setText: (v) => { txt = String(v == null ? '' : v); },
+        replaceText: (pat, rep) => { txt = txt.replace(new RegExp(pat), rep); },
+        setAttributes: () => {}
+      };
+    };
+    const makeMockTbl = (needle, numCells) => {
+      let rowCount = 2;
+      const makeRow = () => ({ getNumCells: () => numCells, getCell: mockCell, copy: () => makeRow() });
+      return {
+        getText: () => needle,
+        getNumRows: () => rowCount,
+        getRow: () => makeRow(),
+        removeRow: () => { if (rowCount > 0) rowCount--; },
+        appendTableRow: () => { rowCount++; }
+      };
+    };
+    const fakeBody = {
+      getParagraphs: () => [
+        { getText: () => 'Booking ID: t.sync1 | Status: PENDING', findText: () => null, editAsText: () => ({ deleteText: () => {}, insertText: () => {} }), setText: () => {} },
+        { getText: () => 'Assigned Lab Room: Pending Staff Assignment', findText: () => null, editAsText: () => ({ deleteText: () => {}, insertText: () => {} }), setText: () => {} },
+        { getText: () => 'Assigned Supervisor: Pending Staff Assignment', findText: () => null, editAsText: () => ({ deleteText: () => {}, insertText: () => {} }), setText: () => {} },
+        { getText: () => 'TALT Comments: -', findText: () => null, editAsText: () => ({ deleteText: () => {}, insertText: () => {} }), setText: () => {} }
+      ],
+      getTables: () => [
+        makeMockTbl('Item Name', 5),
+        makeMockTbl('Chemical Name', 6),
+        makeMockTbl('Clarification', 2)
+      ],
+      findText: () => null
+    };
+    const fakeTab = {
+      getId: () => 't.sync1',
+      asDocumentTab: () => ({
+        getBody: () => fakeBody,
+        getNamedRanges: () => []
+      })
+    };
+    sandbox.DocumentApp.openById = () => {
+      docOpenCount++;
+      return {
+        getTab: () => fakeTab,
+        getTabs: () => [fakeTab],
+        saveAndClose: () => { docSaveCount++; }
+      };
+    };
+
+    sandbox.syncBookingDocTab_('https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?tab=t.sync1', {
+      reviewUpdates: { status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Mr.Mek', feedback: 'OK' },
+      equipment: [{ fromLab: 'Yes', name: 'Beaker', qty: 1, approval: 'Approved', remark: '' }],
+      chemicals: [{ fromLab: 'Yes', name: 'NaCl', state: 'Solid', qty: 5, unit: 'g', approval: 'Approved', remark: '' }],
+      clarRounds: [{ round: 1, askedBy: 'staff@mahidol.ac.th', askedAt: '2026-11-28', items: [{ label: 'Beaker', question: 'Size?' }], answeredBy: 'stu@mahidol.ac.th', answeredAt: '2026-11-28', answers: [{ label: 'Beaker', answer: '250mL' }] }]
+    });
+    assert.strictEqual(docOpenCount, 1, 'syncBookingDocTab_ must open Google Doc only once across all sections');
+    assert.strictEqual(docSaveCount, 1, 'syncBookingDocTab_ must saveAndClose only once across all sections');
+  });
+
+  test('TC-V334A-01', 'Booked Lab Class Slot manager (apiManageLabClassBlock + Client UI) edits, reschedules & releases BLK- slots', () => {
+    let caller = 'nattapat.poo@mahidol.ac.th';
+    const { sandbox, studentSheets, backendSheets } = createV331Env({
+      scheduleRows: [
+        ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'],
+        ['2026-12-01', 'A', 'Regular', 'P5', '', 'OPEN', '', '', ''],
+        ['2026-12-02', 'B', 'Wed', 'P8 (30min)', '', 'OPEN', '', '', '']
+      ],
+      queueRows: [
+        ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON'],
+        ['t.stu1', new Date(), '2026-12-01', 'P5', 'G10-01: Base Titration', 'G10', 'Alice', 'student1@student.mahidol.ac.th', 'Ms.Fay', 'Chem Lab 2', 'Mr.Mek', 'APPROVED', '[]', '[]', '', '', 'Tue P5, Dec-01', 'Proc', 'Waste', '', '[]']
+      ]
+    });
+    sandbox.Session.getActiveUser = () => ({ getEmail: () => caller });
+
+    const blkRes = sandbox.apiBlockLabClassSlots({
+      classTitle: 'Gen.Bio Osmosis Lab',
+      labRoom: 'Bio Lab 1',
+      slots: [{ date: '2026-12-01', period: 'P5' }],
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 3 }],
+      remark: 'Section 1'
+    });
+    assert.strictEqual(blkRes.ok, true);
+
+    const blkRowNum = backendSheets['Queue'].getDataRange().getValues().length;
+    assert.strictEqual(blkRowNum, 3);
+    caller = 'student1@student.mahidol.ac.th';
+    const deniedRes = sandbox.apiManageLabClassBlock({ rowNum: blkRowNum, action: 'release' });
+    assert.strictEqual(deniedRes.ok, false);
+    assert.strictEqual(deniedRes.code, 'AUTH_DENIED');
+
+    caller = 'nattapat.poo@mahidol.ac.th';
+    const nonBlkRes = sandbox.apiManageLabClassBlock({ rowNum: 2, action: 'update', classTitle: 'Hijack', date: '2026-12-01', period: 'P5', labRoom: 'Bio Lab 1' });
+    assert.strictEqual(nonBlkRes.ok, false);
+    assert(nonBlkRes.message.includes('BLK-'), nonBlkRes.message);
+
+    // Update & reschedule BLK slot from Dec 01 P5 -> Dec 02 Wed P8 (auto maps to P8 (30min))
+    const updRes = sandbox.apiManageLabClassBlock({
+      rowNum: blkRowNum,
+      action: 'update',
+      classTitle: 'AP Bio Enzyme Lab',
+      date: '2026-12-02',
+      period: 'P8',
+      labRoom: 'Bio Lab 2',
+      supervisor: 'Mai',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 2 }],
+      remark: 'Moved to Bio Lab 2'
+    });
+    assert.strictEqual(updRes.ok, true, updRes.message);
+    assert.strictEqual(updRes.data.period, 'P8 (30min)');
+    assert.strictEqual(updRes.data.supervisor, 'Ms.Mai');
+
+    const schedAfterUpd = studentSheets['Schedule'].getDataRange().getValues();
+    assert.strictEqual(schedAfterUpd[1][5], 'BOOKED', 'Old slot (2026-12-01 P5) must revert from UNAVAILABLE to student BOOKED');
+    assert.strictEqual(schedAfterUpd[2][5], 'UNAVAILABLE (Lab Class)', 'New slot (2026-12-02 P8 (30min)) must be blocked');
+    assert(schedAfterUpd[2][4].includes('AP Bio Enzyme Lab'));
+
+    // Client DOM test: Booked Lab Class list + Manage Modal + Slot Detail + Logs Manage Class button
+    const h = createClientDomHarness({ includeFooter: true });
+    const ctx = h.clientCtx;
+    const qRecs = [
+      { rowNum: 2, bookingId: 't.stu1', date: '2026-12-01', period: 'P5', projectId: 'G10-01', projectName: 'G10-01: Base Titration', grade: 'G10', labRoom: 'Chem Lab 2', supervisor: 'Mr.Mek', status: 'APPROVED', equipment: [], chemicals: [] },
+      { rowNum: 3, bookingId: 'BLK-20261128-01ABCD', date: '2026-12-02', period: 'P8 (30min)', projectName: 'AP Bio Enzyme Lab', grade: 'CLASS', labRoom: 'Bio Lab 2', supervisor: 'Ms.Mai', status: 'UNAVAILABLE (Lab Class)', equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: '2', approval: 'Approved' }], chemicals: [], feedback: 'Moved to Bio Lab 2' }
+    ];
+    ctx.initForm({
+      userEmail: 'nattapat.poo@mahidol.ac.th',
+      isStaff: true,
+      isTalt: true,
+      isObserver: false,
+      canBook: true,
+      canReview: true,
+      userRoleLabel: 'Admin',
+      appVersion: 'v3.3.4a',
+      rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
+      supervisors: [{ name: 'Mai', displayName: 'Ms.Mai', role: 'TA' }],
+      projects: [],
+      inventory: [{ category: 'Equipment', name: 'Hotplate stirrer', type: 'Tool', totalStock: 8 }],
+      sortedDates: ['2026-12-01', '2026-12-02'],
+      allSchoolDates: ['2026-12-01', '2026-12-02'],
+      bookableDates: ['2026-12-01', '2026-12-02'],
+      taltBookableDates: ['2026-12-01', '2026-12-02'],
+      dateMetaMap: { '2026-12-01': { bellSchedule: 'Regular', periods: ['P5'] }, '2026-12-02': { bellSchedule: 'Wed', periods: ['P8 (30min)'] } },
+      tutorialStatus: { studentCompleted: true, teacherCompleted: true, staffCompleted: true },
+      activeBookings: qRecs,
+      allQueueRecords: qRecs,
+      pendingQueue: [],
+      myBookings: [],
+      auditLogs: [],
+      chemicalPrepLogs: []
+    });
+    ctx.renderBlockWeekGrid();
+    assert.strictEqual(h.elements['bookedBlkCountBadge'].innerText, '1');
+    assert(h.elements['bookedLabClassesBody'].innerHTML.includes('AP Bio Enzyme Lab'));
+    ctx.openLabClassManageModal(3);
+    assert.strictEqual(h.elements['labClassManageModal'].classList.contains('hidden'), false);
+    assert.strictEqual(h.elements['manageBlkTitle'].value, 'AP Bio Enzyme Lab');
+    ctx.openSlotDetailModal(qRecs[1]);
+    assert(h.elements['modalBodyContent'].innerHTML.includes('View / Edit Lab Class'));
+    ctx.renderAllBookingsLogTable();
+    assert(h.elements['allBookingsLogBody'].innerHTML.includes('openLabClassManageModal(3)'));
+
+    // Release BLK slot -> Schedule returns OPEN and stock is freed
+    const relRes = sandbox.apiManageLabClassBlock({ rowNum: blkRowNum, action: 'release', reason: 'Class cancelled' });
+    assert.strictEqual(relRes.ok, true, relRes.message);
+    assert.strictEqual(studentSheets['Schedule'].getDataRange().getValues()[2][5], 'OPEN');
+  });
+
   Promise.all(asyncQueue).then(() => {
     const failed = results.filter(r => !r.passed);
-    console.log(`\n=== v3.3.3a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+    console.log(`\n=== v3.3.4a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
     if (failed.length > 0) process.exit(1);
   });
 }

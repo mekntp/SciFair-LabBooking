@@ -1,11 +1,18 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.3a`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.4a`.
 
 ---
 
-## 2026-11-28 — `v3.3.3a`: Codebase & Docs Cleanup + `apiGetInitialAppData()` Optimization
-- Reused the already-opened `studentSS` handle inside `getLabInventoryList_(optStudentSS)` during `apiGetInitialAppData()` to eliminate a redundant `SpreadsheetApp.openById()` call on every initial portal load, and synced `SCHEMA_CONTRACT.md`, `UAT_Checklist.md`, `INDEX.md`, `Planning.md`, `CODEBASE_MAP.md`, and `Project_Profile.md` to `v3.3.3a`.
+## 2026-11-28 — `v3.3.4a`: Booked Lab Class Slot Manager (`BLK-*`)
+- Added `apiManageLabClassBlock()` (`07_BookingMutations.js`) supporting non-row-shifting updates (date/period/title/room/supervisor/occupied equipment/remark with dual-slot `rebuildScheduleSlotRow_` on reschedules) and clean `release` (`REJECTED` status + `OPEN` Schedule restoration), exposed across `#bookedLabClassesSection` in `RoomBlocker.html`, `#labClassManageModal` in `Modals.html`, Daily View `#slotDetailModal`, and `Booking Logs`.
+
+---
+
+## 2026-11-28 — `v3.3.3a`: Codebase & Docs Cleanup + Execution/Doc Optimization
+- Added per-execution `openSpreadsheetCached_()`, `getStudentSS_()`, and `getBackendSS_()` helpers in `00_Config.js` (keyed by spreadsheet ID + `SpreadsheetApp` identity for test isolation) replacing ~38 repeated `SpreadsheetApp.openById()` calls, alongside `getLabInventoryList_(optStudentSS)` handle reuse.
+- Added single-pass `syncBookingDocTab_()` in `04_DocService.js` so `finalizeBookingStatusChange_()` and `apiUpdateBookingFromLog()` perform review field, item table, and clarification table updates in 1 Google Doc open/save cycle instead of 2–3.
+- Unified `mapHeaderColumns_()`, `getValidatedQueueSheet_()`, `deductSlotItemsFromMap_()`, `assertItemsCategoryStock_()`, batched Queue `setValues()` writes, client `setModalDocLinkBtn()`, all 5 `Script_*.html` `@exports` headers, and `docs/*` + `tests/test-manifest.json` (`TC-V332A-01`, `TC-V333A-01`).
 
 ---
 

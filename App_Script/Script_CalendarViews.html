@@ -2,9 +2,9 @@
   /**
    * @file Script_CalendarViews.html
    * @purpose Weekly View (Today + Your Team highlights), Daily View (Student & Read-Only/Staff 3-Room Matrix), Slot Detail Modal, Student Clarification & Cancellation, Quick Actions, and My Bookings with Status Count Pills.
-   * @exports getPeriodCapacitySummary, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings
+   * @exports getPeriodCapacitySummary, isBookingForCurrentTeam, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, openObserverQueueDetail, duplicateCurrentSlotBooking, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings
    * @dependencies Script_State.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.3a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
    */
 
   function getPeriodCapacitySummary(dateStr, baseP) {
@@ -463,30 +463,51 @@
       return `<tr><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${concStr ? ' (' + escapeHtml(concStr) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td>${escapeHtml(c.approval || (c.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td></tr>`;
     }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested</td></tr>';
 
-    const recordedFormHtml = isBlk ? '' : `
-      <div id="slotRecordedFormBox" class="hidden" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
-        <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📋 Recorded Booking Form</div>
-        <div style="font-weight:700; margin:6px 0 4px 0;">Equipment</div>
-        <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Item</th><th>Qty</th><th>Approval</th><th>Remark</th></tr></thead><tbody>${eqRowsHtml}</tbody></table></div>
-        <div style="font-weight:700; margin:6px 0 4px 0;">Chemicals</div>
-        <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Chemical</th><th>State/Conc</th><th>Qty</th><th>Approval</th></tr></thead><tbody>${chRowsHtml}</tbody></table></div>
-        <div style="margin-top:6px;"><strong>Procedure:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.procedure || '-')}</div></div>
-        <div style="margin-top:6px;"><strong>Waste Disposal:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.wasteDisposal || '-')}</div></div>
-        <div style="margin-top:6px;"><strong>Student Notes:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.notes || '-')}</div></div>
-      </div>
-    `;
+    const blkEqRowsHtml = isBlk
+      ? ((booking.equipment || []).map(e =>
+          `<tr><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`
+        ).join('') || '<tr><td colspan="3" style="color:#64748b; text-align:center;">No occupied equipment recorded</td></tr>')
+      : '';
 
-    const actionButtonsHtml = isBlk ? '' : `
-      <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="slotViewFormBtn" class="btn btn-secondary" onclick="toggleSlotRecordedForm()">📋 View Recorded Form</button>
-          ${canDuplicate ? `<button type="button" id="slotDuplicateBookingBtn" class="btn btn-secondary" onclick="duplicateCurrentSlotBooking()">📑 Book Again</button>` : ''}
-          ${canStudentEdit ? `<button type="button" id="slotEditBookingBtn" class="btn btn-primary" onclick="openStudentEditFromSlot(${Number(booking.rowNum)})">✏️ Edit Booking</button>` : ''}
-          ${canStudentCancel ? `<button type="button" id="slotCancelBookingBtn" class="btn btn-danger" onclick="cancelStudentBookingFromSlot(${Number(booking.rowNum)})">🚫 Cancel Booking</button>` : ''}
+    const recordedFormHtml = isBlk
+      ? `
+        <div style="margin-top:12px; padding:10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; font-size:12.5px;">
+          <div style="font-weight:700; color:#5b21b6; margin-bottom:6px;">🏫 Occupied Equipment (Lab Class)</div>
+          <div class="table-responsive"><table><thead><tr><th>Item</th><th>Qty Occupied</th><th>Remark</th></tr></thead><tbody>${blkEqRowsHtml}</tbody></table></div>
         </div>
-        <div>${docLinkHtml}</div>
-      </div>
-    `;
+      `
+      : `
+        <div id="slotRecordedFormBox" class="hidden" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
+          <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📋 Recorded Booking Form</div>
+          <div style="font-weight:700; margin:6px 0 4px 0;">Equipment</div>
+          <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Item</th><th>Qty</th><th>Approval</th><th>Remark</th></tr></thead><tbody>${eqRowsHtml}</tbody></table></div>
+          <div style="font-weight:700; margin:6px 0 4px 0;">Chemicals</div>
+          <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Chemical</th><th>State/Conc</th><th>Qty</th><th>Approval</th></tr></thead><tbody>${chRowsHtml}</tbody></table></div>
+          <div style="margin-top:6px;"><strong>Procedure:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.procedure || '-')}</div></div>
+          <div style="margin-top:6px;"><strong>Waste Disposal:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.wasteDisposal || '-')}</div></div>
+          <div style="margin-top:6px;"><strong>Student Notes:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.notes || '-')}</div></div>
+        </div>
+      `;
+
+    const canManageBlk = isBlk && !isObserver && (effectiveIsTalt() || APP_DATA.isStaff) && Number.isInteger(Number(booking.rowNum));
+    const actionButtonsHtml = isBlk
+      ? (canManageBlk ? `
+          <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="slotReleaseBlkBtn" class="btn btn-danger" onclick="if(typeof releaseLabClassBlock==='function'){releaseLabClassBlock(${Number(booking.rowNum)}, true);}">🔓 Release Slot</button>
+            <button type="button" id="slotEditBlkBtn" class="btn btn-primary" onclick="closeSlotModal(); if(typeof openLabClassManageModal==='function'){openLabClassManageModal(${Number(booking.rowNum)});}">✏️ View / Edit Lab Class</button>
+          </div>
+        ` : '')
+      : `
+        <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="slotViewFormBtn" class="btn btn-secondary" onclick="toggleSlotRecordedForm()">📋 View Recorded Form</button>
+            ${canDuplicate ? `<button type="button" id="slotDuplicateBookingBtn" class="btn btn-secondary" onclick="duplicateCurrentSlotBooking()">📑 Book Again</button>` : ''}
+            ${canStudentEdit ? `<button type="button" id="slotEditBookingBtn" class="btn btn-primary" onclick="openStudentEditFromSlot(${Number(booking.rowNum)})">✏️ Edit Booking</button>` : ''}
+            ${canStudentCancel ? `<button type="button" id="slotCancelBookingBtn" class="btn btn-danger" onclick="cancelStudentBookingFromSlot(${Number(booking.rowNum)})">🚫 Cancel Booking</button>` : ''}
+          </div>
+          <div>${docLinkHtml}</div>
+        </div>
+      `;
 
     const clarHistoryRows = typeof buildClarifyHistoryRowsHtml === 'function'
       ? buildClarifyHistoryRowsHtml(booking.clarificationLog || [])

@@ -109,7 +109,7 @@ function formatSupervisorDisplayName_(title, name) {
  * @returns {Array<{ name: string, title: string, displayName: string, role: string, roleNorm: string, email: string }>}
  */
 function readSupervisorsDirectory_() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const studentSS = getStudentSS_();
   const supSheet = studentSS.getSheetByName('Supervisors');
   const supData = supSheet ? supSheet.getDataRange().getValues() : [];
   if (supData.length < 2) return [];
@@ -241,7 +241,7 @@ function requireBookableAccess_() {
  */
 function getMatchedProjects_(userEmail, isStaff) {
   const cleanEmail = String(userEmail || '').toLowerCase().trim();
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const studentSS = getStudentSS_();
   const projSheet = studentSS.getSheetByName('Projects');
   if (!projSheet) return [];
 

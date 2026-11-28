@@ -689,7 +689,7 @@ function sendDailyTaltDigest() {
     return;
   }
 
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  const studentSS = getStudentSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   if (!schedSheet) return;
 
@@ -727,7 +727,7 @@ function sendDailyTaltDigest() {
   }
   if (recipients.length === 0) return;
 
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   const queueSheet = backendSS.getSheetByName('Queue');
   const queueData = queueSheet ? queueSheet.getDataRange().getValues().slice(1) : [];
 

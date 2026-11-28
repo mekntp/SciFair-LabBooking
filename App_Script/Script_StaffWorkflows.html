@@ -2,9 +2,9 @@
   /**
    * @file Script_StaffWorkflows.html
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
-   * @exports renderChemNameWithHazcard, renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderChemicalPrep, onChemPrepSelectionChange, submitChemicalPrepBatchFor, openChemPrepReceiptModal, openChemPrepReceiptModalById, closeChemPrepReceiptModal, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
+   * @exports renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.3a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
@@ -16,6 +16,18 @@
       return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open CLEAPSS Hazcard" style="color:#0369a1; text-decoration:underline; text-underline-offset:2px;">${safeName}</a>`;
     }
     return safeName;
+  }
+
+  function setModalDocLinkBtn(btnId, docUrl, isBlk) {
+    const docBtn = document.getElementById(btnId);
+    if (!docBtn) return;
+    const safeUrl = safeDocUrl(docUrl);
+    if (docUrl && safeUrl !== '#' && !isBlk) {
+      docBtn.href = safeUrl;
+      if (docBtn.classList) docBtn.classList.remove('hidden');
+    } else if (docBtn.classList) {
+      docBtn.classList.add('hidden');
+    }
   }
 
   function renderApprovalQueue() {
@@ -253,16 +265,7 @@
     document.getElementById('revModalTitle').innerText = `📋 Review Booking Form (${item.bookingId})`;
     document.getElementById('revModalSub').innerText = `${item.projectName} — ${formatFrontendDate(item.date)} (${item.period})`;
 
-    const docBtn = document.getElementById('revBookingDocLink');
-    const safeUrl = safeDocUrl(item.docUrl);
-    if (docBtn) {
-      if (item.docUrl && safeUrl !== '#') {
-        docBtn.href = safeUrl;
-        if (docBtn.classList) docBtn.classList.remove('hidden');
-      } else if (docBtn.classList) {
-        docBtn.classList.add('hidden');
-      }
-    }
+    setModalDocLinkBtn('revBookingDocLink', item.docUrl, false);
 
     document.getElementById('revMetaGrid').innerHTML = `
       <div><strong>Project:</strong> ${escapeHtml(item.projectName)}</div>
@@ -702,11 +705,250 @@
           return `<div class="block-grid-cell" style="opacity:0.4; cursor:not-allowed; background:#f1f5f9;">${escapeHtml(p)}</div>`;
         }
         const isSel = BLOCK_SLOTS.some(s => s.date === dStr && s.period === p);
-        return `<div class="block-grid-cell ${isSel ? 'selected' : ''}" onclick="toggleBlockGridSlot(this,'${escapeHtml(dStr)}','${escapeHtml(p)}')">${escapeHtml(p)}</div>`;
+        const existingBlks = (APP_DATA.allQueueRecords || []).filter(r =>
+          r.status === 'UNAVAILABLE (Lab Class)' &&
+          r.date === dStr &&
+          (String(r.period || '').startsWith('P8') ? 'P8' : String(r.period || '').trim()) === p
+        );
+        const blkBadge = existingBlks.length > 0
+          ? `<span title="${escapeHtml(existingBlks.map(b => `${b.labRoom}: ${b.projectName}`).join(' | '))}" style="font-size:10px; margin-left:4px;">🔒${existingBlks.length}</span>`
+          : '';
+        return `<div class="block-grid-cell ${isSel ? 'selected' : ''}" onclick="toggleBlockGridSlot(this,'${escapeHtml(dStr)}','${escapeHtml(p)}')">${escapeHtml(p)}${blkBadge}</div>`;
       }).join('');
       cols.push(`<div class="week-day-col"><div class="week-day-head"><strong>${escapeHtml(formatFrontendDate(dStr))}</strong></div><div style="display:flex; flex-direction:column; gap:5px; padding:6px;">${cells}</div></div>`);
     }
     grid.innerHTML = cols.join('');
+    renderBookedLabClassList();
+  }
+
+  function renderBookedLabClassList() {
+    const allBlks = (APP_DATA.allQueueRecords || []).filter(r =>
+      String(r.bookingId || '').startsWith('BLK-') && r.status === 'UNAVAILABLE (Lab Class)'
+    );
+    const countBadge = document.getElementById('bookedBlkCountBadge');
+    if (countBadge) countBadge.innerText = String(allBlks.length);
+
+    const roomFilter = document.getElementById('blkFilterRoom');
+    if (roomFilter && typeof roomFilter.add === 'function') {
+      const prevRoom = roomFilter.value || '';
+      roomFilter.innerHTML = '';
+      roomFilter.add(new Option('All Rooms', ''));
+      (APP_DATA.rooms || []).forEach(r => roomFilter.add(new Option(r, r)));
+      roomFilter.value = (prevRoom && (APP_DATA.rooms || []).includes(prevRoom)) ? prevRoom : '';
+    }
+    const selRoom = roomFilter ? roomFilter.value : '';
+    const q = (document.getElementById('blkSearchInput') ? document.getElementById('blkSearchInput').value : '').toLowerCase().trim();
+
+    const filtered = allBlks.filter(b => {
+      if (selRoom && b.labRoom !== selRoom) return false;
+      if (q) {
+        const hay = `${b.bookingId || ''} ${b.projectName || ''} ${b.labRoom || ''} ${b.feedback || ''} ${b.equipmentSummary || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.period || '').localeCompare(String(b.period || '')));
+
+    const tbody = document.getElementById('bookedLabClassesBody');
+    if (!tbody) return;
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:16px;">No matching active booked lab class slots.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered.map(b => {
+      const supDisp = getSupervisorDisplayName(b.supervisor) || b.supervisor || 'Staff';
+      const eqHtml = formatLogItemsCell(b.equipment, b.equipmentSummary, false);
+      return `
+        <tr>
+          <td style="white-space:nowrap;">
+            <b>${escapeHtml(formatFrontendDate(b.date))}</b> (${escapeHtml(b.period)})<br>
+            <span class="booking-id-pill">${escapeHtml(b.bookingId)}</span>
+          </td>
+          <td><b>${escapeHtml(b.projectName)}</b></td>
+          <td><b>${escapeHtml(b.labRoom || '-')}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisp)}</span></td>
+          <td style="font-size:12px;">${eqHtml}</td>
+          <td style="font-size:12px;">${escapeHtml(b.feedback || '-')}</td>
+          <td style="white-space:nowrap;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="openLabClassManageModal(${Number(b.rowNum)})">View / Edit</button>
+              <button type="button" class="btn btn-danger" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="releaseLabClassBlock(${Number(b.rowNum)}, false)">Release</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function addManageBlkEquipRow(item) {
+    const tbody = document.getElementById('manageBlkEquipBody');
+    if (!tbody) return;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" list="equipDatalist" class="mblk-eq-name" value="${escapeHtml((item && item.name) || '')}" placeholder="Select lab equipment"></td>
+      <td><input type="number" class="mblk-eq-qty" min="1" step="1" value="${escapeHtml((item && item.qty) || '')}"></td>
+      <td><button type="button" class="btn btn-danger" style="min-height:32px; padding:4px 8px;" onclick="this.closest('tr').remove()">X</button></td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  function openLabClassManageModal(rowNum) {
+    if (isObserverView() || !effectiveIsTalt()) {
+      openObserverQueueDetail(rowNum);
+      return;
+    }
+    const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum));
+    if (!rec) {
+      showAlertModal('Lab Class Not Found', 'Lab class block not found in current state. Refreshing...', 'warn');
+      loadInitialData();
+      return;
+    }
+
+    document.getElementById('manageBlkRowNum').value = String(rec.rowNum);
+    document.getElementById('manageBlkModalTitle').innerText = `🏫 Manage Lab Class: ${rec.bookingId}`;
+    document.getElementById('manageBlkModalSub').innerText = `${formatFrontendDate(rec.date)} (${rec.period}) • ${rec.labRoom || 'Unassigned'}`;
+    document.getElementById('manageBlkTitle').value = rec.projectName || '';
+    document.getElementById('manageBlkRemark').value = rec.feedback || '';
+
+    const dateSel = document.getElementById('manageBlkDate');
+    if (dateSel) {
+      dateSel.innerHTML = '';
+      const dates = (APP_DATA.sortedDates && APP_DATA.sortedDates.length > 0) ? APP_DATA.sortedDates.slice() : [rec.date];
+      if (rec.date && !dates.includes(rec.date)) dates.unshift(rec.date);
+      dates.forEach(d => dateSel.add(new Option(formatFrontendDate(d), d)));
+      dateSel.value = rec.date || '';
+    }
+
+    const periodSel = document.getElementById('manageBlkPeriod');
+    if (periodSel) {
+      const pBase = String(rec.period || 'P4').startsWith('P8') ? 'P8' : String(rec.period || 'P4').trim();
+      periodSel.value = pBase;
+    }
+
+    const roomSel = document.getElementById('manageBlkRoom');
+    if (roomSel) {
+      roomSel.innerHTML = '';
+      (APP_DATA.rooms || []).forEach(r => roomSel.add(new Option(r, r)));
+      roomSel.value = rec.labRoom || '';
+    }
+
+    const supSel = document.getElementById('manageBlkSup');
+    if (supSel) {
+      supSel.innerHTML = '';
+      supSel.add(new Option('Staff', 'Staff'));
+      (APP_DATA.supervisors || []).forEach(s => {
+        const lbl = s.displayName || s.name;
+        if (lbl && lbl !== 'Staff') supSel.add(new Option(lbl, lbl));
+      });
+      supSel.value = getSupervisorDisplayName(rec.supervisor) || rec.supervisor || 'Staff';
+    }
+
+    const eqBody = document.getElementById('manageBlkEquipBody');
+    if (eqBody) {
+      eqBody.innerHTML = '';
+      if (Array.isArray(rec.equipment) && rec.equipment.length > 0) {
+        rec.equipment.forEach(it => addManageBlkEquipRow(it));
+      } else {
+        addManageBlkEquipRow();
+      }
+    }
+
+    const modal = document.getElementById('labClassManageModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeLabClassManageModal() {
+    const modal = document.getElementById('labClassManageModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function saveLabClassBlockChanges() {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const rowNum = Number(document.getElementById('manageBlkRowNum').value);
+    const classTitle = document.getElementById('manageBlkTitle').value.trim();
+    const date = document.getElementById('manageBlkDate').value;
+    const period = document.getElementById('manageBlkPeriod').value;
+    const labRoom = document.getElementById('manageBlkRoom').value;
+    const supervisor = document.getElementById('manageBlkSup').value;
+    const remark = document.getElementById('manageBlkRemark').value.trim();
+
+    if (!classTitle || !date || !period || !labRoom) {
+      showAlertModal('Missing Details', 'Class Title, Date, Period, and Lab Room are required.', 'warn');
+      return;
+    }
+
+    const equipment = Array.from(document.querySelectorAll('#manageBlkEquipBody tr')).map(tr => ({
+      fromLab: 'Yes',
+      name: tr.querySelector('.mblk-eq-name').value.trim(),
+      qty: tr.querySelector('.mblk-eq-qty').value
+    })).filter(e => e.name && Number(e.qty) > 0);
+
+    const saveBtn = document.getElementById('manageBlkSaveBtn');
+    showGlobalSpinner('Saving Lab Class Slot...', 'Updating Queue, Schedule & Slot Stock');
+    withButtonLock(saveBtn, '⏳ Saving...', () =>
+      callServer('apiManageLabClassBlock', {
+        rowNum,
+        action: 'update',
+        classTitle,
+        date,
+        period,
+        labRoom,
+        supervisor,
+        equipment,
+        remark
+      })
+    ).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        closeLabClassManageModal();
+        showToast(res.message || 'Lab Class slot updated.', 'success', 9000);
+        loadInitialData();
+      } else {
+        showAlertModal('Update Failed', (res ? res.message : 'Unable to update Lab Class slot'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', (err && err.message) || 'Update failed', 'error');
+    });
+  }
+
+  function releaseLabClassFromModal() {
+    const rowNum = Number(document.getElementById('manageBlkRowNum').value);
+    if (Number.isInteger(rowNum) && rowNum >= 2) {
+      releaseLabClassBlock(rowNum, false, true);
+    }
+  }
+
+  async function releaseLabClassBlock(rowNum, closeSlotDetail, closeManageModal) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum)) ||
+      (APP_DATA.activeBookings || []).find(r => Number(r.rowNum) === Number(rowNum));
+    const label = rec ? `${rec.projectName} (${formatFrontendDate(rec.date)} ${rec.period}, ${rec.labRoom})` : `Row ${rowNum}`;
+    const ok = await showConfirmModal(
+      'Release Booked Lab Class Slot?',
+      `Release ${label} back to OPEN on the Schedule and free any held equipment?`,
+      { isConfirm: true, okText: 'Yes, Release Slot', tone: 'error' }
+    );
+    if (!ok) return;
+
+    showGlobalSpinner('Releasing Lab Class Slot...', 'Restoring OPEN Schedule slot');
+    callServer('apiManageLabClassBlock', {
+      rowNum: Number(rowNum),
+      action: 'release',
+      reason: 'Released via Staff Lab Class Manager'
+    }).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        if (closeSlotDetail && typeof closeSlotModal === 'function') closeSlotModal();
+        if (closeManageModal) closeLabClassManageModal();
+        showToast(res.message || 'Lab Class slot released.', 'success', 9000);
+        loadInitialData();
+      } else {
+        showAlertModal('Release Failed', (res ? res.message : 'Unable to release slot'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', (err && err.message) || 'Release failed', 'error');
+    });
   }
 
   // --- 6. Stats & Audit Logs (Including Room Utilization & Top 5 Gear) ---
@@ -991,9 +1233,12 @@
       const eqHtml = formatLogItemsCell(r.equipment, r.equipmentSummary, false);
       const chHtml = formatLogItemsCell(r.chemicals, r.chemicalsSummary, true);
       const stCls = getStatusTagClass(r.status);
+      const isBlkRow = String(r.bookingId || '').startsWith('BLK-') || r.status === 'UNAVAILABLE (Lab Class)';
       const actionBtn = isObserver
         ? `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openObserverQueueDetail(${Number(r.rowNum)})">View Details</button>`
-        : `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openReviewBookingModal(${Number(r.rowNum)})">Edit</button>`;
+        : (isBlkRow
+          ? `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openLabClassManageModal(${Number(r.rowNum)})">Manage Class</button>`
+          : `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openReviewBookingModal(${Number(r.rowNum)})">Edit</button>`);
       return `
         <tr>
           <td style="white-space:nowrap;">
@@ -1089,16 +1334,7 @@
     document.getElementById('editModalTitle').innerText = `✏️ Edit Booking: ${rec.bookingId}`;
     document.getElementById('editModalSub').innerText = `${rec.projectName} — ${formatFrontendDate(rec.date)} (${rec.period})`;
 
-    const docBtn = document.getElementById('editBookingDocLink');
-    const safeUrl = safeDocUrl(rec.docUrl);
-    if (docBtn) {
-      if (rec.docUrl && safeUrl !== '#' && !String(rec.bookingId || '').startsWith('BLK-')) {
-        docBtn.href = safeUrl;
-        if (docBtn.classList) docBtn.classList.remove('hidden');
-      } else if (docBtn.classList) {
-        docBtn.classList.add('hidden');
-      }
-    }
+    setModalDocLinkBtn('editBookingDocLink', rec.docUrl, String(rec.bookingId || '').startsWith('BLK-'));
 
     document.getElementById('editBookingStatus').value = rec.status || 'PENDING';
     document.getElementById('editBookingRoom').value = rec.labRoom || '';
@@ -1784,21 +2020,12 @@
     }
     const titleEl = document.getElementById('prepReceiptTitle');
     const subEl = document.getElementById('prepReceiptSub');
-    const docBtn = document.getElementById('prepReceiptDocLink');
     const bodyEl = document.getElementById('prepReceiptBody');
 
     if (titleEl) titleEl.innerText = `🧾 Receipt: ${rec.bookingId} — ${rec.projectName}`;
     if (subEl) subEl.innerText = `${formatFrontendDate(rec.date)} (${rec.period}) • Room: ${rec.labRoom || 'TBD'} • Supervisor: ${getSupervisorDisplayName(rec.supervisor) || 'TBD'}`;
 
-    const sUrl = safeDocUrl(rec.docUrl);
-    if (docBtn) {
-      if (rec.docUrl && sUrl !== '#') {
-        docBtn.href = sUrl;
-        if (docBtn.classList) docBtn.classList.remove('hidden');
-      } else if (docBtn.classList) {
-        docBtn.classList.add('hidden');
-      }
-    }
+    setModalDocLinkBtn('prepReceiptDocLink', rec.docUrl, false);
 
     const eqRows = (rec.equipment || []).map(eq =>
       `<li><b>${escapeHtml(eq.name)}</b> &times; ${escapeHtml(String(eq.qty))} — <i>${isClientLabRequest(eq.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(eq.approval || 'Pending')})${eq.remark ? ` — ${escapeHtml(eq.remark)}` : ''}</li>`

@@ -2,7 +2,7 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Branch Release:** `v3.3.3a` (`feat/v3.3` local offline QA passing; staging `/dev`)  
+**Active Branch Release:** `v3.3.4a` (`feat/v3.3` local offline QA passing; staging `/dev`)  
 **Production Baseline (`/exec`, `@5`):** `v3.2.5` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`)
 
 ---
@@ -34,7 +34,7 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 
 ---
 
-## 3. Core Functional Rules (`v3.3.1a`)
+## 3. Core Functional Rules (`v3.3.4a`)
 
 - **UI Feedback Policy (`0` Native OS Dialogs):** Native `alert()` / `confirm()` boxes are forbidden across `.html` modules. Critical validations, errors, booking cancellation, soft-cap overrides, apparatus warnings, and PIN errors use styled **`#appDialogModal`**; routine confirmations use **`showToast()`** (`>= 7500ms`, default `9000ms`, hover-pause, tap-hold, word-wrap).
 - **CLEAPSS Chemical Limits & Privacy Boundary:** Student `Lab Inventory` keeps numeric `Max Conc. Value` / `Stock Conc. Value` separate from `M` / `% w/v` / `% v/v` units. `%` is defined universally as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$). Cabinet `stockConcValue`/`stockConcUnit` are stripped for non-staff; Google Docs (`04_DocService.js`) and student views never display TALT stock-prep math. Deterministic equipment completeness warns (non-blocking) if prep or dilution glassware (`Digital Balance`, `Spatula`, `Weighing Paper` or `Pipette/Cylinder`, `Volumetric Flask`, `Beaker`, `Dropper`) is omitted.

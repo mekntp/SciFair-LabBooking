@@ -1,7 +1,7 @@
 /**
  * @file 04_DocService.js
  * @purpose Google Docs Tabs API automation, table parsing, 2-column clarification sync, NamedRange sync & silent Drive sharing.
- * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, updateBookingTabReviewFields_, updateBookingTabItems_, updateBookingTabClarificationTable_
+ * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, syncBookingDocTab_, applyReviewFieldsToBody_, updateBookingTabReviewFields_, updateBookingTabItems_, updateBookingTabClarificationTable_, grantSilentDocEditors_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 01_AuthService.js, 02_DatabaseService.js
  * @sheets Student!Projects (Google Doc targets)
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -603,40 +603,74 @@ function syncOrRestoreDocTable_(body, opts) {
 }
 
 /**
+ * Single-pass Google Doc tab updater: opens the project Doc once, applies any requested
+ * review fields, sorted Equipment/Chemicals tables, and/or Clarification table updates, and saves once.
+ * @param {string} docUrl
+ * @param {{ reviewUpdates?: Object, equipment?: Array<Object>, chemicals?: Array<Object>, clarRounds?: Array<Object>, requireTabId?: boolean }} opts
+ */
+function syncBookingDocTab_(docUrl, opts) {
+  const parsed = extractDocAndTabIdFromUrl_(docUrl);
+  if (!parsed.docId) return;
+  if (opts && opts.requireTabId && !parsed.tabId) return;
+
+  const doc = DocumentApp.openById(parsed.docId);
+  const targetTab = (parsed.tabId && typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
+    (parsed.tabId ? doc.getTabs().find(t => t.getId() === parsed.tabId) : doc.getTabs()[0]);
+  if (!targetTab) {
+    doc.saveAndClose();
+    return;
+  }
+
+  const docTab = targetTab.asDocumentTab();
+  const body = docTab.getBody();
+
+  if (opts && opts.reviewUpdates) {
+    applyReviewFieldsToBody_(docTab, body, opts.reviewUpdates);
+  }
+  if (opts && (opts.equipment !== undefined || opts.chemicals !== undefined)) {
+    const sortedEquip = sortLabItemsFirst_(opts.equipment || []);
+    const sortedChem = sortLabItemsFirst_(opts.chemicals || []);
+    syncOrRestoreDocTable_(body, {
+      headerNeedle: 'Item Name',
+      items: sortedEquip,
+      findAnchorIdx: (paras) => paras.findIndex(p => p.getText().trim() === 'None requested'),
+      bindRow: fillEquipmentDocRow_
+    });
+    syncOrRestoreDocTable_(body, {
+      headerNeedle: 'Chemical Name',
+      items: sortedChem,
+      findAnchorIdx: (paras) => paras.findLastIndex(p => p.getText().trim() === 'None requested'),
+      bindRow: fillChemicalDocRow_
+    });
+  }
+  if (opts && opts.clarRounds !== undefined) {
+    const flatRows = flattenClarificationRows_(opts.clarRounds);
+    syncOrRestoreDocTable_(body, {
+      headerNeedle: 'Clarification',
+      matchTable: (t) => {
+        const txt = t.getText();
+        return txt.includes('#Clarify') || txt.toLowerCase().includes('clarification');
+      },
+      items: flatRows,
+      findAnchorIdx: (paras) => paras.findIndex(p => {
+        const t = p.getText().trim();
+        return t === 'No clarifications requested' || t === '{{Clarification_Table}}';
+      }),
+      bindRow: fillClarifyDocRow_
+    });
+  }
+
+  doc.saveAndClose();
+}
+
+/**
  * Updates Equipment and Chemicals tables (including plain-text Approval & Remark cells) in an existing booking Doc tab.
  * @param {string} docUrl
  * @param {Array<Object>} equipmentList
  * @param {Array<Object>} chemicalsList
  */
 function updateBookingTabItems_(docUrl, equipmentList, chemicalsList) {
-  const parsed = extractDocAndTabIdFromUrl_(docUrl);
-  if (!parsed.docId || !parsed.tabId) return;
-
-  const sortedEquip = sortLabItemsFirst_(equipmentList || []);
-  const sortedChem = sortLabItemsFirst_(chemicalsList || []);
-  const doc = DocumentApp.openById(parsed.docId);
-  const targetTab = (typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
-    doc.getTabs().find(t => t.getId() === parsed.tabId);
-  if (!targetTab) {
-    doc.saveAndClose();
-    return;
-  }
-
-  const body = targetTab.asDocumentTab().getBody();
-  syncOrRestoreDocTable_(body, {
-    headerNeedle: 'Item Name',
-    items: sortedEquip,
-    findAnchorIdx: (paras) => paras.findIndex(p => p.getText().trim() === 'None requested'),
-    bindRow: fillEquipmentDocRow_
-  });
-  syncOrRestoreDocTable_(body, {
-    headerNeedle: 'Chemical Name',
-    items: sortedChem,
-    findAnchorIdx: (paras) => paras.findLastIndex(p => p.getText().trim() === 'None requested'),
-    bindRow: fillChemicalDocRow_
-  });
-
-  doc.saveAndClose();
+  syncBookingDocTab_(docUrl, { equipment: equipmentList || [], chemicals: chemicalsList || [], requireTabId: true });
 }
 
 /**
@@ -645,34 +679,7 @@ function updateBookingTabItems_(docUrl, equipmentList, chemicalsList) {
  * @param {Array<Object>} clarRounds
  */
 function updateBookingTabClarificationTable_(docUrl, clarRounds) {
-  const parsed = extractDocAndTabIdFromUrl_(docUrl);
-  if (!parsed.docId || !parsed.tabId) return;
-
-  const flatRows = flattenClarificationRows_(clarRounds);
-  const doc = DocumentApp.openById(parsed.docId);
-  const targetTab = (typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
-    doc.getTabs().find(t => t.getId() === parsed.tabId);
-  if (!targetTab) {
-    doc.saveAndClose();
-    return;
-  }
-
-  const body = targetTab.asDocumentTab().getBody();
-  syncOrRestoreDocTable_(body, {
-    headerNeedle: 'Clarification',
-    matchTable: (t) => {
-      const txt = t.getText();
-      return txt.includes('#Clarify') || txt.toLowerCase().includes('clarification');
-    },
-    items: flatRows,
-    findAnchorIdx: (paras) => paras.findIndex(p => {
-      const t = p.getText().trim();
-      return t === 'No clarifications requested' || t === '{{Clarification_Table}}';
-    }),
-    bindRow: fillClarifyDocRow_
-  });
-
-  doc.saveAndClose();
+  syncBookingDocTab_(docUrl, { clarRounds: clarRounds, requireTabId: true });
 }
 
 /**
@@ -728,30 +735,9 @@ function addRangeOnMatchedToken_(docTab, paragraph, token, rangeName) {
 }
 
 /**
- * Updates Status, Assigned Lab Room, Assigned Supervisor, and TALT Comments in an existing
- * booking tab when TALT reviews or edits a Queue entry.
- * Uses tab-scoped NamedRanges first, preserving text color/highlight (e.g., #188038 + yellow on Supervisor).
- * @param {string} docUrl
- * @param {Object} updates
+ * Applies review field updates (Status, Assigned Room, Supervisor, TALT Comments) onto a resolved DocumentTab body.
  */
-function updateBookingTabReviewFields_(docUrl, updates) {
-  const urlStr = String(docUrl || '').trim();
-  const docMatch = urlStr.match(/[-\w]{25,}/);
-  if (!docMatch) return;
-  const tabMatch = urlStr.match(/[?&]tab=([^&#]+)/);
-  const projectDocId = docMatch[0];
-  const tabId = tabMatch ? tabMatch[1] : '';
-
-  const doc = DocumentApp.openById(projectDocId);
-  const targetTab = (tabId && typeof doc.getTab === 'function' ? doc.getTab(tabId) : null) ||
-    (tabId ? doc.getTabs().find(t => t.getId() === tabId) : doc.getTabs()[0]);
-  if (!targetTab) {
-    doc.saveAndClose();
-    return;
-  }
-
-  const docTab = targetTab.asDocumentTab();
-  const body = docTab.getBody();
+function applyReviewFieldsToBody_(docTab, body, updates) {
   const nextStatus = String(updates.status || 'PENDING').trim();
   const nextRoom = String(updates.labRoom || '').trim() || 'Pending Staff Assignment';
   const nextSup = String(updates.supervisor || '').trim() || 'Pending Staff Assignment';
@@ -770,8 +756,17 @@ function updateBookingTabReviewFields_(docUrl, updates) {
       replaceFieldByContextFallback_(body, ft.prefix, ft.prevVal, ft.value);
     }
   });
+}
 
-  doc.saveAndClose();
+/**
+ * Updates Status, Assigned Lab Room, Assigned Supervisor, and TALT Comments in an existing
+ * booking tab when TALT reviews or edits a Queue entry.
+ * Uses tab-scoped NamedRanges first, preserving text color/highlight (e.g., #188038 + yellow on Supervisor).
+ * @param {string} docUrl
+ * @param {Object} updates
+ */
+function updateBookingTabReviewFields_(docUrl, updates) {
+  syncBookingDocTab_(docUrl, { reviewUpdates: updates });
 }
 
 function replaceNamedRangeText_(docTab, rangeName, newValue) {

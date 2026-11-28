@@ -278,6 +278,77 @@
   </div>
 </div>
 
+<!-- 1e-2. Manage Booked Lab Class Slot Modal (View / Edit / Release BLK-* Slots) -->
+<div id="labClassManageModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeLabClassManageModal()">
+  <div class="modal-box" style="border-top:4px solid #7c3aed; max-width:760px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="manageBlkModalTitle" style="margin:0; color:#0f3d68; font-size:16px;">🏫 Manage Lab Class Slot</h3>
+        <div id="manageBlkModalSub" style="font-size:12px; color:#64748b; margin-top:2px;">-</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeLabClassManageModal()">Close</button>
+    </div>
+
+    <input type="hidden" id="manageBlkRowNum">
+
+    <label>Lab Class / Event Title *</label>
+    <input type="text" id="manageBlkTitle" placeholder="e.g., Gen.Bio Osmosis Lab">
+
+    <div class="grid-2" style="margin-top:10px;">
+      <div>
+        <label>Date *</label>
+        <select id="manageBlkDate"></select>
+      </div>
+      <div>
+        <label>Period *</label>
+        <select id="manageBlkPeriod">
+          <option value="P4">P4</option>
+          <option value="P5">P5</option>
+          <option value="P6">P6</option>
+          <option value="P8">P8</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:10px;">
+      <div>
+        <label>Lab Room *</label>
+        <select id="manageBlkRoom"></select>
+      </div>
+      <div>
+        <label>Assigned Supervisor</label>
+        <select id="manageBlkSup"></select>
+      </div>
+    </div>
+
+    <label style="margin-top:12px; color:#0f3d68; display:block;">Occupied Equipment (Deducts from Slot Stock)</label>
+    <div class="table-responsive" style="margin-bottom:8px;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:62%;">Equipment Name</th>
+            <th style="width:26%;">Qty Occupied</th>
+            <th style="width:12%;"></th>
+          </tr>
+        </thead>
+        <tbody id="manageBlkEquipBody"></tbody>
+      </table>
+    </div>
+    <button type="button" class="btn btn-secondary" onclick="addManageBlkEquipRow()" style="margin-bottom:12px;">+ Add Occupied Equipment</button>
+
+    <label>Remark</label>
+    <input type="text" id="manageBlkRemark" placeholder="Class section, teacher, or setup notes...">
+
+    <div style="margin-top:16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button type="button" id="manageBlkReleaseBtn" class="btn btn-danger" onclick="releaseLabClassFromModal()">🔓 Release / Unblock Slot</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" onclick="closeLabClassManageModal()">Cancel</button>
+        <button type="button" id="manageBlkSaveBtn" class="btn btn-primary" onclick="saveLabClassBlockChanges()">💾 Save Changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 1f. Booking Request Receipt Modal (Launched from Chemical Prep without leaving tab) -->
 <div id="chemPrepReceiptModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeChemPrepReceiptModal()">
   <div class="modal-box" style="border-top:4px solid #0284c7; max-width:760px;">

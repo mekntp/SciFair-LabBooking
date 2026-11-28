@@ -1,7 +1,8 @@
 <!-- RoomBlocker.html: Tab 5 - Multi-Slot Curriculum Lab Class Blocker -->
 <div id="taltTab" class="hidden">
-  <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:13px; color:#475569;">
-    Block out single or multiple (Date, Period) slots across labs for regular curriculum classes (e.g. Gen.Bio Osmosis Lab). Occupied equipment will automatically be deducted from live student stock for those specific slots.
+  <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:13px; color:#475569; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+    <span>Block out single or multiple (Date, Period) slots across labs for regular curriculum classes (e.g. Gen.Bio Osmosis Lab). Occupied equipment will automatically be deducted from live student stock for those specific slots.</span>
+    <a href="#bookedLabClassesSection" class="btn btn-secondary" style="text-decoration:none; min-height:32px; padding:5px 10px; font-size:12px; white-space:nowrap;">Booked Lab Class Slots (<span id="bookedBlkCountBadge">0</span>) &darr;</a>
   </div>
 
   <div class="grid-2">
@@ -52,4 +53,36 @@
   <button type="button" id="submitBlockBtn" class="btn btn-primary" onclick="submitRoomBlock(this)" style="padding:10px 20px; font-size:14px;">
     Block Selected Slots
   </button>
+
+  <div id="bookedLabClassesSection" style="margin-top:26px; border-top:2px solid #e2e8f0; padding-top:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0; color:#0f3d68; font-size:15.5px;">📋 Currently Booked Lab Class Slots</h3>
+        <div style="font-size:12px; color:#64748b;">Inspect class details, adjust dates/periods/rooms/occupied equipment, or release slots back to OPEN.</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <select id="blkFilterRoom" onchange="renderBookedLabClassList()" style="width:auto; min-width:140px; min-height:36px;">
+          <option value="">All Rooms</option>
+        </select>
+        <input type="text" id="blkSearchInput" oninput="renderBookedLabClassList()" placeholder="Search class, BLK- ID, or remark..." style="width:auto; min-width:210px; min-height:36px;">
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table>
+        <thead>
+          <tr>
+            <th>Date &amp; Period / ID</th>
+            <th>Class Title</th>
+            <th>Room &amp; Supervisor</th>
+            <th>Occupied Equipment</th>
+            <th>Remark</th>
+            <th style="width:160px;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="bookedLabClassesBody">
+          <tr><td colspan="6" style="text-align:center; color:#64748b; padding:16px;">No active booked lab class slots.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </div>

@@ -2,9 +2,9 @@
   /**
    * @file Script_Tutorial.html
    * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff) plus non-persisting section ? help triggers on Booking Form.
-   * @exports TUTORIAL_STEPS_BY_TRACK, TUTORIAL_STATE, getTutorialTrackKey, hasCompletedTutorial, resolveTutorialSteps, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
+   * @exports getTutorialTrackKey, getTutorialLocalStorageKey, hasCompletedTutorial, markTutorialDone, resolveTutorialSteps, handleTutorialKeydown, updateTutorialSpotlightPosition, renderTutorialStep, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
    * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.3a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
    */
 
   const TUTORIAL_STEPS_BY_TRACK = {

@@ -242,8 +242,8 @@ function apiRunInternalSheetAudit() {
     const cfg = getConfigMap_();
     const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
 
-    const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const studentSS = getStudentSS_();
+    const backendSS = getBackendSS_();
 
     const requiredStudentTabs = ['Projects', 'Schedule', 'Supervisors', 'Lab Inventory'];
     const requiredBackendTabs = ['Config', 'Queue', 'Logs', 'Stats', 'TutorialStatus'];
@@ -462,8 +462,8 @@ function apiGetInitialAppData() {
     const hasQueueVisibility = Boolean(roleInfo.isStaff || roleInfo.isObserver);
     const matchedProjects = getMatchedProjects_(userEmail, hasQueueVisibility);
 
-    const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-    const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+    const studentSS = getStudentSS_();
+    const backendSS = getBackendSS_();
 
     const schedSheet = studentSS.getSheetByName('Schedule');
     const queueSheet = backendSS.getSheetByName('Queue');

@@ -1,9 +1,9 @@
-# User Acceptance Testing (UAT) Checklist (`v3.3.3a`)
+# User Acceptance Testing (UAT) Checklist (`v3.3.4a`)
 
-Deduplicated UAT matrix (`UAT-01..UAT-50`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
+Deduplicated UAT matrix (`UAT-01..UAT-51`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
 
-*Verification Key:* `[x]` = verified via offline `unit` assertions (`66/66`) and/or live `/dev` browser E2E (`8105389`); `[ ]` = requires separate Google account login, iPad device check, or Apps Script Editor/live Config step not executed in the single-account Admin `/dev` session.
+*Verification Key:* `[x]` = verified via offline `unit` assertions (`68/68`) and/or live `/dev` browser E2E (`8105389`); `[ ]` = requires separate Google account login, iPad device check, or Apps Script Editor/live Config step not executed in the single-account Admin `/dev` session.
 
 ---
 
@@ -91,15 +91,16 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 
 ---
 
-## 7. `v3.3.1a` CLEAPSS Chemical Limits, Prep Tally & Apparatus Checks (`UAT-43..UAT-50`)
+## 7. `v3.3.1a`–`v3.3.4a` CLEAPSS Limits, Prep Tally, Hazcard Links & Lab Class Manager (`UAT-43..UAT-51`)
 
 | ID | Scenario | Steps | Expected Result | Evidence | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **UAT-43** | Non-Destructive Inventory Column Setup | Run `Setup Lab Inventory Columns (CLEAPSS)` from Sheets menu (legacy 6-col or partial sheet). | Appends `Formula`, `Molar Mass`, `Max Conc. Value`, `Max Conc. Unit`, `Stock Conc. Value`, `Stock Conc. Unit`, `Min Grade`, backfills `-`, adds M/`% w/v`/`% v/v`/`-` & 10/11/12/TT/- validations, ensures `Backend!ChemicalPrepLog`, keeps `HEALTHY` 5-check audit. | `unit` | [x] Pass *(offline unit verified; live menu run after sheet edit)* |
-| **UAT-44** | CLEAPSS Grade, TT & Ceiling Enforcement | Select G10 vs G11 project; attempt `KMnO4` (`Min Grade 11`), `HF` (`TT`), or `2.5M NaOH` (`Max 2.0M`). | Student dropdown hides `TT` & G11+ for G10; over-limit concentration shows inline error & blocks `#submitBtn`; server enforces identical limits on RPC submit (`VALIDATION_ERROR`). | `unit` | [x] Pass |
-| **UAT-45** | Non-Hazardous Solid & Liquid Privacy | Select `Sodium Chloride` (`Max = '-'`), then load Student `apiGetInitialAppData`. | Locks `State = Solid`, `Unit = g`, hides concentration; server strips `stockConcValue`/`stockConcUnit` for non-staff; `"Ask the lab"` maps internally to `'Yes'`. | `unit` | [x] Pass |
+| **UAT-43** | Non-Destructive Inventory Column Setup | Run `Setup Lab Inventory Columns (CLEAPSS)` from Sheets menu (legacy 6-col or partial sheet). | Appends `Formula`, `Molar Mass`, `Max Conc. Value`, `Max Conc. Unit`, `Stock Conc. Value`, `Stock Conc. Unit`, `Min Grade`, backfills `-`, adds M/`% w/v`/`% v/v`/`-` & 10/11/12/TT/- validations, ensures `Backend!ChemicalPrepLog`, keeps `HEALTHY` 5-check audit. | `unit` | [x] Pass *(offline unit & live sheet menu verified)* |
+| **UAT-44** | CLEAPSS Grade, TT & Ceiling Enforcement | Select G10 vs G11 project; attempt `KMnO4` (`Min Grade 11`), `HF` (`TT`), or `2.5M NaOH` (`Max 2.0M`). | Student dropdown hides `TT` & G11+ for G10; over-limit concentration shows inline error & blocks `#submitBtn`; server enforces identical limits on RPC submit (`VALIDATION_ERROR`). | `unit` / `staging` | [x] Pass |
+| **UAT-45** | Non-Hazardous Solid & Liquid Privacy | Select `Sodium Chloride` (`Max = '-'`), then load Student `apiGetInitialAppData`. | Locks `State = Solid`, `Unit = g`, hides concentration; server strips `stockConcValue`/`stockConcUnit` for non-staff; `"Ask the lab"` maps internally to `'Yes'`. | `unit` / `staging` | [x] Pass |
 | **UAT-46** | Deterministic Equipment Completeness Check | Submit chemical booking missing Digital Balance/Spatula/Weighing Paper (solid) or Cylinder/Volumetric Flask/Beaker/Dropper (dilution). | Non-blocking `#appDialogModal` warning lists missing items with Cancel/Proceed; complete apparatus triggers zero warnings. | `unit` | [x] Pass |
-| **UAT-47** | TALT Review Pills, Dilution Badge & Doc Sort | Open `#reviewBookingModal` as Staff, toggle `Yes`/`No` pills, decline/bring-own one item, approve booking. | `Yes`/`No` syncs `Approved`/`Bring own`; Staff sees TALT dilution badge (never in Doc or Student view); `Declined`/`Bring own` releases stock; Google Doc sorts `Approved` rows to top. | `unit` | [x] Pass |
+| **UAT-47** | TALT Review Pills, Dilution Badge, Hazcards & Doc Sort | Open `#reviewBookingModal` as Staff, verify clickable Hazcard chemical link, toggle `Yes`/`No` pills, decline/bring-own one item, approve booking. | Chemical names with Sheet links render clickable CLEAPSS Hazcard URLs; `Yes`/`No` syncs `Approved`/`Bring own`; Staff sees TALT dilution badge (never in Doc or Student view); `Declined`/`Bring own` releases stock; Google Doc sorts `Approved` rows to top. | `unit` / `staging` | [x] Pass |
 | **UAT-48** | Chemical Prep Multi-Group Tally & Flask Split | Open `#chemPrepTab` with two approved `NaOH` groups (`400mL @ 0.1M` + `700mL @ 2% w/v`) and test `>1000mL` request. | Live tally computes `195mL` -> `250mL` flask, `20g NaOH`, `55mL Remaining`; volumes `>1000mL` split across `[10, 100, 250, 500, 1000]` flasks; `PENDING` forecast checkbox stays disabled. | `unit` | [x] Pass |
 | **UAT-49** | Chemical Prep Batch Lock, Receipt & Stats | Confirm **Mark Prepared & Lock Selected**, open receipt link & check **Stats**. | Server recomputes under `ScriptLock`, writes `Backend!ChemicalPrepLog` + `CHEM_PREP_BATCH` in `Stats`, locks Queue Col N preventing double-prep; `#chemPrepReceiptModal` opens/closes cleanly over `#chemPrepTab`. | `unit` | [x] Pass |
 | **UAT-50** | Section `?` Contextual Help | Click circled `?` next to Equipment or Chemicals header on Booking Form. | Opens single-step HUD spotlight ephemerally (`0` calls to `apiMarkTutorialStatus`). | `unit` | [x] Pass |
+| **UAT-51** | Manage Booked Lab Class Slots (`BLK-*`) | Open **Block Out Lab Class** -> **Currently Booked Lab Class Slots** (or click `BLK-` slot in **Daily View** / **Booking Logs**); edit Title/Date/Period/Room/Equipment, then test **Release Slot**. | Lists/filters all active `BLK-` slots (`🔒` badges on grid); `apiManageLabClassBlock()` updates Queue & rebuilds both old and new `Schedule` rows (`Wed P8` -> `P8 (30min)`); release restores `OPEN` Schedule status and frees held stock; unauthorized callers get `AUTH_DENIED`. | `unit` | [x] Pass *(offline unit verified; live `/dev` UAT pending)* |

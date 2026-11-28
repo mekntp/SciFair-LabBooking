@@ -1,7 +1,7 @@
 /**
  * @file 07_BookingMutations.js
  * @purpose Fail-closed write RPC handlers: Student booking/clarification/cancel/edit, Staff lab class block, approval review, log edit, and sandbox cleanup.
- * @exports apiSubmitStudentBooking, apiBlockLabClassSlots, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData
+ * @exports normalizeBookingItemsPayload_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 06_Router.js, 99_ProductionReset.js
  * @sheets Backend!Queue, Backend!Logs, Backend!Stats, Student!Schedule, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -87,7 +87,7 @@ function apiSubmitStudentBooking(payload) {
     authorPayload.chemicals = validateBookingChemicalRules_(authorPayload.chemicals, authorPayload.grade, roleInfo.isStaff);
 
     const resultData = withScriptLock_(15000, () => {
-      const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+      const studentSS = getStudentSS_();
       const schedSheet = studentSS.getSheetByName('Schedule');
       const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
       const uniqueDates = extractUniqueScheduleDates_(schedSheet);
@@ -115,7 +115,7 @@ function apiSubmitStudentBooking(payload) {
       const bookingId = (typeof docResult === 'object' && docResult.bookingId) ? String(docResult.bookingId).trim() : (tabId || tempRef);
       const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(authorPayload.date, authorPayload.period) : docResult.tabTitle;
 
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const backendSS = getBackendSS_();
       const queueSheet = backendSS.getSheetByName('Queue');
       if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
       ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
@@ -198,7 +198,7 @@ function apiBlockLabClassSlots(blockPayload) {
     }
 
     const resultCount = withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const backendSS = getBackendSS_();
       const queueSheet = backendSS.getSheetByName('Queue');
       if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
       ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
@@ -253,6 +253,138 @@ function apiBlockLabClassSlots(blockPayload) {
 }
 
 /**
+ * Staff RPC: Inspect, modify, reschedule, or release an existing Booked Lab Class Slot (BLK-*).
+ * Strictly limited to Staff roles and runs under ScriptLock + Schedule rebuild across old/new slots.
+ * @param {Object} blockPayload
+ * @returns {Object} Result<T> envelope
+ */
+function apiManageLabClassBlock(blockPayload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!blockPayload || typeof blockPayload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid lab class block payload');
+    }
+    const row = Number(blockPayload.rowNum);
+    if (!Number.isInteger(row) || row < 2) {
+      throw new Error('VALIDATION_ERROR: Invalid target queue row');
+    }
+    const action = String(blockPayload.action || 'update').toLowerCase().trim();
+    if (action !== 'update' && action !== 'release') {
+      throw new Error('VALIDATION_ERROR: Unsupported lab class block action');
+    }
+
+    const out = withScriptLock_(15000, () => {
+      const backendSS = getBackendSS_();
+      const queueSheet = getValidatedQueueSheet_(backendSS);
+      const existingRec = loadOwnedBookingRow_(queueSheet, row, [], true, 'manage');
+      if (!String(existingRec.bookingId || '').startsWith('BLK-')) {
+        throw new Error('VALIDATION_ERROR: Only Lab Class blocks (BLK-) can be managed via this action');
+      }
+
+      if (action === 'release') {
+        const reason = String(blockPayload.reason || '').trim();
+        const note = reason ? `Lab Class released by ${email}: ${reason}` : `Lab Class slot released by ${email}`;
+        queueSheet.getRange(row, 12).setValue('REJECTED');
+        queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(note));
+        rebuildScheduleSlotRow_(existingRec.date, existingRec.period);
+        SpreadsheetApp.flush();
+
+        appendAuditLogRow_(backendSS, email, {
+          bookingId: existingRec.bookingId,
+          dateStr: existingRec.date,
+          period: existingRec.period,
+          projectName: existingRec.projectName,
+          actionLabel: 'LAB_CLASS_RELEASED',
+          labRoom: existingRec.labRoom,
+          supervisor: existingRec.supervisor,
+          feedback: note,
+          docUrl: '',
+          tabTitle: ''
+        });
+        recordUsageStat_('RELEASE_LAB_CLASS', 'RoomBlocker', `${existingRec.bookingId} released`, roleInfo.role, email);
+        return { bookingId: existingRec.bookingId, released: true };
+      }
+
+      const classTitle = String(blockPayload.classTitle || '').trim();
+      if (!classTitle) {
+        throw new Error('VALIDATION_ERROR: Class title is required');
+      }
+      const nextDate = String(blockPayload.date || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+        throw new Error('VALIDATION_ERROR: Invalid date format');
+      }
+      const labRoom = String(blockPayload.labRoom || '').trim();
+      if (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom)) {
+        throw new Error('VALIDATION_ERROR: Invalid lab room');
+      }
+      let nextPeriod = String(blockPayload.period || '').trim();
+      const baseP = nextPeriod.startsWith('P8') ? 'P8' : nextPeriod;
+      if (!['P4', 'P5', 'P6', 'P8'].includes(baseP)) {
+        throw new Error('VALIDATION_ERROR: Unsupported period');
+      }
+
+      const studentSS = getStudentSS_();
+      const schedSheet = studentSS.getSheetByName('Schedule');
+      const { dateMetaMap } = extractScheduleDateMeta_(schedSheet);
+      if (!dateMetaMap[nextDate]) {
+        throw new Error('VALIDATION_ERROR: Selected date does not exist in Student Schedule');
+      }
+      if (baseP === 'P8') {
+        const isWed = dateMetaMap[nextDate].bellSchedule && String(dateMetaMap[nextDate].bellSchedule).toLowerCase() === 'wed';
+        nextPeriod = isWed ? 'P8 (30min)' : 'P8';
+      }
+
+      const rawSup = String(blockPayload.supervisor || '').trim();
+      const matchedSup = rawSup && rawSup.toLowerCase() !== 'staff'
+        ? findSupervisorDirectoryEntry_(rawSup, readSupervisorsDirectory_())
+        : null;
+      const supervisor = matchedSup ? matchedSup.displayName : (rawSup || 'Staff');
+
+      const normEquip = (Array.isArray(blockPayload.equipment) ? blockPayload.equipment : [])
+        .map(it => ({
+          fromLab: 'Yes',
+          name: String((it && it.name) || '').trim(),
+          qty: String((it && it.qty) || '').trim(),
+          approval: 'Approved',
+          remark: String((it && it.remark) || '').trim()
+        }))
+        .filter(it => it.name && Number(it.qty) > 0);
+      const remark = String(blockPayload.remark || '').trim();
+
+      queueSheet.getRange(row, 3, 1, 3).setValues([[nextDate, nextPeriod, sanitizeFormulaCell_(classTitle)]]);
+      queueSheet.getRange(row, 10, 1, 2).setValues([[labRoom, supervisor]]);
+      queueSheet.getRange(row, 13).setValue(JSON.stringify(normEquip));
+      queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(remark));
+      rebuildScheduleSlotRow_(existingRec.date, existingRec.period);
+      if (existingRec.date !== nextDate || existingRec.period !== nextPeriod) {
+        rebuildScheduleSlotRow_(nextDate, nextPeriod);
+      }
+      SpreadsheetApp.flush();
+
+      appendAuditLogRow_(backendSS, email, {
+        bookingId: existingRec.bookingId,
+        dateStr: nextDate,
+        period: nextPeriod,
+        projectName: classTitle,
+        actionLabel: 'LAB_CLASS_UPDATED',
+        labRoom: labRoom,
+        supervisor: supervisor,
+        feedback: remark || 'Updated Lab Class block',
+        docUrl: '',
+        tabTitle: ''
+      });
+      recordUsageStat_('UPDATE_LAB_CLASS', 'RoomBlocker', `${existingRec.bookingId} -> ${nextDate} ${nextPeriod} (${labRoom})`, roleInfo.role, email);
+      return { bookingId: existingRec.bookingId, date: nextDate, period: nextPeriod, labRoom, supervisor };
+    });
+
+    return {
+      data: out,
+      message: out.released ? 'Lab Class slot released back to OPEN schedule.' : 'Lab Class slot updated successfully.'
+    };
+  }, false);
+}
+
+/**
  * Universal RPC: Staff Decision Handler (Staff RBAC enforced & locked via withScriptLock_)
  */
 function apiProcessTaltDecision(decisionPayload) {
@@ -293,17 +425,9 @@ function apiProcessTaltDecision(decisionPayload) {
     }
 
     return withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
-      const queueSheet = backendSS.getSheetByName('Queue');
-      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
-      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
-      if (row > queueSheet.getLastRow()) {
-        throw new Error('VALIDATION_ERROR: Target queue row does not exist');
-      }
-
-      const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
-      const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
-      const existingRec = parseQueueRow_(rowValues, row);
+      const backendSS = getBackendSS_();
+      const queueSheet = getValidatedQueueSheet_(backendSS);
+      const existingRec = loadOwnedBookingRow_(queueSheet, row, [], true, 'review');
       const dateStr = existingRec.date;
       const period = existingRec.period;
       const prevSnapshot = {
@@ -434,16 +558,9 @@ function apiUpdateBookingFromLog(editPayload) {
     }
 
     const out = withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
-      const queueSheet = backendSS.getSheetByName('Queue');
-      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
-      if (row > queueSheet.getLastRow()) {
-        throw new Error('VALIDATION_ERROR: Target queue row does not exist');
-      }
-
-      const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
-      const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
-      const existingRec = parseQueueRow_(rowValues, row);
+      const backendSS = getBackendSS_();
+      const queueSheet = getValidatedQueueSheet_(backendSS);
+      const existingRec = loadOwnedBookingRow_(queueSheet, row, [], true, 'edit');
       const bookingId = existingRec.bookingId;
       const period = existingRec.period;
       const projectName = existingRec.projectName;
@@ -461,22 +578,27 @@ function apiUpdateBookingFromLog(editPayload) {
       const validatedChems = validateBookingChemicalRules_(activeChems, existingRec.grade, true);
       const finalChems = chemicals.map(c => c.approval === 'Declined' ? declinedChems.shift() : validatedChems.shift());
 
-      queueSheet.getRange(row, 10).setValue(labRoom);
-      queueSheet.getRange(row, 11).setValue(supervisor);
-      queueSheet.getRange(row, 12).setValue(status);
-      queueSheet.getRange(row, 13).setValue(JSON.stringify(equipment));
-      queueSheet.getRange(row, 14).setValue(JSON.stringify(finalChems));
+      queueSheet.getRange(row, 10, 1, 5).setValues([[
+        labRoom,
+        supervisor,
+        status,
+        JSON.stringify(equipment),
+        JSON.stringify(finalChems)
+      ]]);
       queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(feedback));
       rebuildScheduleSlotRow_(existingRec.date, period);
       SpreadsheetApp.flush();
 
       if (docUrl) {
         try {
-          updateBookingTabItems_(docUrl, equipment, chemicals);
-          updateBookingTabReviewFields_(docUrl, {
-            status: status, labRoom: labRoom, supervisor: supervisor, feedback: feedback,
-            prevStatus: prevStatus, prevRoom: prevRoom,
-            prevSupervisor: prevSup, prevFeedback: prevFeedback
+          syncBookingDocTab_(docUrl, {
+            equipment: equipment,
+            chemicals: chemicals,
+            reviewUpdates: {
+              status: status, labRoom: labRoom, supervisor: supervisor, feedback: feedback,
+              prevStatus: prevStatus, prevRoom: prevRoom,
+              prevSupervisor: prevSup, prevFeedback: prevFeedback
+            }
           });
         } catch (docErr) {
           Logger.log('[Router] Staff edit Doc sync warning: ' + docErr.message);
@@ -567,7 +689,7 @@ function apiSubmitStudentClarification(clarPayload) {
     }
 
     const out = withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const backendSS = getBackendSS_();
       const queueSheet = backendSS.getSheetByName('Queue');
       const rec = loadOwnedBookingRow_(queueSheet, row, matchedProjects, roleInfo.isStaff, 'clarify');
       if (rec.status !== 'NEEDS CLARIFICATION') {
@@ -686,7 +808,7 @@ function apiStudentCancelBooking(cancelPayload) {
     const reason = String((cancelPayload && cancelPayload.reason) || 'Cancelled by student').trim();
 
     const out = withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const backendSS = getBackendSS_();
       const queueSheet = backendSS.getSheetByName('Queue');
       const rec = loadOwnedBookingRow_(queueSheet, row, matchedProjects, roleInfo.isStaff, 'cancel');
 
@@ -730,7 +852,7 @@ function apiStudentUpdateBooking(editPayload) {
     if (!proc || !waste) throw new Error('VALIDATION_ERROR: Procedure and Waste Disposal Plan are required');
 
     const out = withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const backendSS = getBackendSS_();
       const queueSheet = backendSS.getSheetByName('Queue');
       const rec = loadOwnedBookingRow_(queueSheet, row, matchedProjects, roleInfo.isStaff, 'edit');
 
@@ -740,11 +862,12 @@ function apiStudentUpdateBooking(editPayload) {
 
       validateBookingEquipmentRules_(rec.period, equip);
       const validatedChems = validateBookingChemicalRules_(normalizeBookingItemsPayload_(chems, false), rec.grade, roleInfo.isStaff);
-      queueSheet.getRange(row, 13).setValue(JSON.stringify(equip));
-      queueSheet.getRange(row, 14).setValue(JSON.stringify(validatedChems));
-      queueSheet.getRange(row, 18).setValue(sanitizeFormulaCell_(proc));
-      queueSheet.getRange(row, 19).setValue(sanitizeFormulaCell_(waste));
-      queueSheet.getRange(row, 20).setValue(sanitizeFormulaCell_(notes));
+      queueSheet.getRange(row, 13, 1, 2).setValues([[JSON.stringify(equip), JSON.stringify(validatedChems)]]);
+      queueSheet.getRange(row, 18, 1, 3).setValues([[
+        sanitizeFormulaCell_(proc),
+        sanitizeFormulaCell_(waste),
+        sanitizeFormulaCell_(notes)
+      ]]);
       SpreadsheetApp.flush();
 
       if (rec.docUrl) {
@@ -841,7 +964,7 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
     }
 
     return withScriptLock_(15000, () => {
-      const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+      const backendSS = getBackendSS_();
       const queueSheet = backendSS.getSheetByName('Queue');
       if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
       ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);

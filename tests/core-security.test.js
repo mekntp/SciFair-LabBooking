@@ -474,7 +474,7 @@ function runCoreSecurityTests() {
       'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminSaveGChatWebhook', 'apiAdminTestGChatWebhook', 'apiRunInternalSheetAudit',
       'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus',
       'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce',
-      'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
+      'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
       'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiCleanupDummyTestData'
     ]);
     const files = fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.js'));
