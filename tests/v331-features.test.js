@@ -840,7 +840,7 @@ function runV331Tests() {
 
   Promise.all(asyncQueue).then(() => {
     const failed = results.filter(r => !r.passed);
-    console.log(`\n=== v3.3.2a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+    console.log(`\n=== v3.3.3a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
     if (failed.length > 0) process.exit(1);
   });
 }

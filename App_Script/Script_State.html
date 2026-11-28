@@ -4,7 +4,7 @@
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
    * @exports APP_DATA, LIVE_STOCK, BLOCK_SLOTS, SIMULATE_STUDENT, isObserverView, effectiveIsTalt, getAllowedBookableDates, callServer, withButtonLock, showToast, showAlertModal, showConfirmModal, resolveAppDialog, toggleViewMode, toggleProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.2a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.3a)
    */
 
   let APP_DATA = {};
@@ -664,7 +664,7 @@
     APP_DATA = data;
     window.APP_DATA = data;
 
-    const ver = data.appVersion || 'v3.3.2a';
+    const ver = data.appVersion || 'v3.3.3a';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });

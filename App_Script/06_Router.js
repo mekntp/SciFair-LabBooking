@@ -563,7 +563,7 @@ function apiGetInitialAppData() {
       }).reverse();
     }
 
-    const rawInventory = getLabInventoryList_();
+    const rawInventory = getLabInventoryList_(studentSS);
     const inventory = roleInfo.isStaff
       ? rawInventory
       : rawInventory.map(item => Object.assign({}, item, {

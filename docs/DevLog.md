@@ -1,6 +1,11 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.2a`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.3a`.
+
+---
+
+## 2026-11-28 — `v3.3.3a`: Codebase & Docs Cleanup + `apiGetInitialAppData()` Optimization
+- Reused the already-opened `studentSS` handle inside `getLabInventoryList_(optStudentSS)` during `apiGetInitialAppData()` to eliminate a redundant `SpreadsheetApp.openById()` call on every initial portal load, and synced `SCHEMA_CONTRACT.md`, `UAT_Checklist.md`, `INDEX.md`, `Planning.md`, `CODEBASE_MAP.md`, and `Project_Profile.md` to `v3.3.3a`.
 
 ---
 

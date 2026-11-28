@@ -2,9 +2,9 @@
   /**
    * @file Script_StaffWorkflows.html
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
-   * @exports renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderChemicalPrep, onChemPrepSelectionChange, submitChemicalPrepBatchFor, openChemPrepReceiptModal, openChemPrepReceiptModalById, closeChemPrepReceiptModal, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
+   * @exports renderChemNameWithHazcard, renderApprovalQueue, computeSlotOccupancyCounts, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderChemicalPrep, onChemPrepSelectionChange, submitChemicalPrepBatchFor, openChemPrepReceiptModal, openChemPrepReceiptModalById, closeChemPrepReceiptModal, renderStatsAndLogs, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.2a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.3a)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
@@ -1242,7 +1242,7 @@
     }).join('');
   }
 
-  // --- 7. Chemical Preparation Tally, Volumetric Flask Splitter, Batch Locker & Receipt Modal (v3.3.2a) ---
+  // --- 7. Chemical Preparation Tally, Volumetric Flask Splitter, Batch Locker & Receipt Modal (v3.3.3a) ---
   let CHEM_PREP_GROUPS = [];
   const CHEM_PREP_SELECTION = {};
   const CHEM_PREP_SEEN_KEYS = new Set();

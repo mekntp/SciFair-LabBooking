@@ -20,7 +20,8 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `Lab Inventory` (6 Base + 7 Optional CLEAPSS Columns — Header-Mapped)
 - **A–F (Required):** `Category` (`Equipment` | `Chemical`) | `Item / Chemical Name` | `Type` (`Tool` | `Solid` | `Liquid`) | `Total Stock` | `Unit` | `Notes`
-- **G–M (Optional CLEAPSS Chemical Metadata via `setupLabInventoryColumns_()`):** `Formula` | `Molar Mass` | `Max Conc. Value` | `Max Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Stock Conc. Value` | `Stock Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Min Grade` (`10` | `11` | `12` | `TT` | `-`)
+- **G–M (Optional CLEAPSS Chemical Metadata via `setupLabInventoryColumns_()`):** `Formula` | `Molar Mass` | `Max Conc. Value` | `Max Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Stock Conc. Value` | `Stock Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Min Grade` (`10` | `11` | `12` | `TT` | `-`). Optional trailing columns (e.g. Col N `CLEAPSS Year` for `convertCleapssYearToMinGrade_()`) are preserved by `setupLabInventoryColumns_()`.
+- Rich-text hyperlinks on `Item / Chemical Name` (or an optional `Hazcard` / `Hazcard URL` column) are extracted by `getLabInventoryList_()` into `hazcardUrl` for staff Approval Queue, Review Modal, and Chemical Prep links.
 - Empty stock cell, `Unlimited`, `N/A`, `-`, or `∞` parses as `isUnlimited: true`; numeric `0` blocks borrowing. Separating numeric values from units prevents Google Sheets from coercing `15%` into `0.15`.
 
 ### `Temp` (3 Columns — Index-Mapped)

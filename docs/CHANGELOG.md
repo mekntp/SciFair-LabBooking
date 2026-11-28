@@ -4,6 +4,13 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.3.3a] — 2026-11-28 *(On branch `feat/v3.3`, staging `/dev`)*
+### Codebase & Documentation Cleanup and Optimization
+- **Eliminated Redundant `openById` in `apiGetInitialAppData()` (`03_InventoryService.js`, `06_Router.js`):** Updated `getLabInventoryList_(optStudentSS)` to reuse the pre-opened `studentSS` handle from `apiGetInitialAppData()` and guarded `col.name >= 0` before reading rich-text Hazcard hyperlinks.
+- **JSDoc & Documentation Sync (`Script_StaffWorkflows.html`, `README.md`, `docs/*`, `tests/test-manifest.json`):** Added `renderChemNameWithHazcard` to `@exports`, documented `hazcardUrl` rich-text link extraction and `CLEAPSS Year` Col N support in [SCHEMA_CONTRACT.md](SCHEMA_CONTRACT.md), and aligned version badges/headers across `App_Script/`, `docs/`, and `tests/` to `v3.3.3a`.
+
+---
+
 ## [v3.3.2a] — 2026-11-28 *(On branch `feat/v3.3`, staging `/dev`)*
 ### CLEAPSS Year → MUIDS Min Grade Menu Converter
 - **Sheets Menu Converter (`00_Config.js`, `02_DatabaseService.js`):** Added `parseCleapssYearToMinGrade_()`, `convertCleapssYearToMinGrade_()`, and **⚙️ Lab Oops OS -> Convert CLEAPSS Year (Col N) → Min Grade (Col M)** (`menuConvertCleapssYearToMinGrade()`). Converts UK CLEAPSS year labels in `Student!Lab Inventory` Column N (`Y7`–`Y9` → `10`, `Y10`–`Y12` → `11`, `Y13` → `12`, `TT` → `TT`, stripping parentheses/whitespace) into MUIDS `Min Grade` in Column M while safely skipping blank/`-` cells.

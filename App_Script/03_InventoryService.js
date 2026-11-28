@@ -438,10 +438,11 @@ function extractRichTextUrl_(richTextVal) {
  * Loads baseline inventory from Lab Inventory sheet using header mapping
  * plus optional CLEAPSS chemical columns (Formula, Molar Mass, Max Conc, Stock Conc, Min Grade)
  * and rich-text CLEAPSS Hazcard hyperlinks on chemical names.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optStudentSS] Optional pre-opened Student spreadsheet
  * @returns {Array<Object>}
  */
-function getLabInventoryList_() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+function getLabInventoryList_(optStudentSS) {
+  const studentSS = optStudentSS || SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
   const invSheet = studentSS.getSheetByName('Lab Inventory');
   if (!invSheet) return [];
 
@@ -469,12 +470,14 @@ function getLabInventoryList_() {
   });
 
   let nameRichTexts = null;
-  try {
-    const nameRange = invSheet.getRange(2, col.name + 1, invValues.length - 1, 1);
-    if (nameRange && typeof nameRange.getRichTextValues === 'function') {
-      nameRichTexts = nameRange.getRichTextValues();
-    }
-  } catch (e) {}
+  if (col.name >= 0) {
+    try {
+      const nameRange = invSheet.getRange(2, col.name + 1, invValues.length - 1, 1);
+      if (nameRange && typeof nameRange.getRichTextValues === 'function') {
+        nameRichTexts = nameRange.getRichTextValues();
+      }
+    } catch (e) {}
+  }
 
   return invValues.slice(1).map((r, rowIdx) => {
     const stockInfo = parseInventoryStock_(r[col.totalStock]);

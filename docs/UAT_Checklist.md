@@ -1,9 +1,9 @@
-# User Acceptance Testing (UAT) Checklist (`v3.3.1a`)
+# User Acceptance Testing (UAT) Checklist (`v3.3.3a`)
 
 Deduplicated UAT matrix (`UAT-01..UAT-50`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
 
-*Verification Key:* `[x]` = verified via offline `unit` assertions (`65/65`) and/or live `/dev` browser E2E (`8105389`); `[ ]` = requires separate Google account login, iPad device check, or Apps Script Editor/live Config step not executed in the single-account Admin `/dev` session.
+*Verification Key:* `[x]` = verified via offline `unit` assertions (`66/66`) and/or live `/dev` browser E2E (`8105389`); `[ ]` = requires separate Google account login, iPad device check, or Apps Script Editor/live Config step not executed in the single-account Admin `/dev` session.
 
 ---
 

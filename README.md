@@ -3,7 +3,7 @@
 **Ecosystem:** Lab Oops OS (Project 13) — MUIDS Science Department  
 **GitHub Repository:** `https://github.com/mekntp/SciFair-LabBooking` *(Private)*  
 **Live Stable Production (`/exec`, `@5`, `v3.2.5`):** `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`  
-**Active Development Branch (`feat/v3.3`):** `v3.3.2a` *(local offline QA passing; staging `/dev` for UAT before merging to `main`)*
+**Active Development Branch (`feat/v3.3`):** `v3.3.3a` *(codebase & docs cleanup; local offline QA passing; staging `/dev`)*
 
 > **Strict Database Isolation:** Data operates exclusively between Workbook A (**Student View**) and Workbook B (**TALT Backend**). Never wire external/Nexus databases into Project 13.
 
