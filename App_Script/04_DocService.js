@@ -228,6 +228,9 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
   targetBody.replaceText('\\{\\{Notes\\}\\}', escapeReplacementText_(payload.notes || '-'));
   targetBody.replaceText('\\{\\{TALT_Comments\\}\\}', '-');
 
+  // Populate 6-row Risk Assessment table ({{#Risk1.1}}..{{#Measure6.2}})
+  populateRiskAssessmentTable_(targetBody, payload.riskAssessment || []);
+
   // Attach tab-scoped NamedRanges for reliable post-approval status, room, supervisor & comment updates
   attachBookingReviewNamedRanges_(docTab, targetBody);
 
@@ -275,42 +278,128 @@ function sortLabItemsFirst_(items) {
 }
 
 function getItemApprovalLabel_(item) {
+  if (item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name)) {
+    return 'Bring own';
+  }
   const raw = String((item && item.approval) || '').trim();
   if (raw) return raw;
   return isLabRequest_(item) ? 'Pending' : 'Bring own';
 }
 
+function getItemDocAvailabilityStyle_(item) {
+  const isDistilled = item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name);
+  const app = getItemApprovalLabel_(item);
+  if (isDistilled || !isLabRequest_(item) || app === 'Bring own') {
+    return { label: 'Student must bring their own', bg: '#fce7f3', fg: '#dc2626' };
+  }
+  if (app === 'Declined') {
+    return { label: 'Declined — Student must bring their own', bg: '#fce7f3', fg: '#dc2626' };
+  }
+  if (app === 'Approved') {
+    return { label: 'Approved (Lab can provide)', bg: '#dcfce7', fg: '#15803d' };
+  }
+  return { label: 'Pending (Requested from lab)', bg: '#dcfce7', fg: '#15803d' };
+}
+
+function applyDocRowAvailabilityStyle_(row, styleInfo) {
+  if (!row || typeof row.getNumCells !== 'function' || !styleInfo) return;
+  for (let c = 0; c < row.getNumCells(); c++) {
+    const cell = row.getCell(c);
+    if (cell && typeof cell.setBackgroundColor === 'function') {
+      try { cell.setBackgroundColor(styleInfo.bg); } catch (e) {}
+    }
+    if ((c === 0 || c === 3 || c === 4) && cell && typeof cell.setForegroundColor === 'function') {
+      try { cell.setForegroundColor(styleInfo.fg); } catch (e) {}
+    }
+  }
+}
+
 function fillEquipmentDocRow_(row, item, rowNum) {
-  const sourceText = isLabRequest_(item) ? 'Yes' : 'No (Bring own)';
+  const sourceText = (isLabRequest_(item) && !(typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name)))
+    ? 'Yes'
+    : 'No (Bring own)';
   const nameText = String(item.name || '').trim();
   const qtyText = String(item.qty || '').trim();
-  const approvalText = getItemApprovalLabel_(item);
+  const availStyle = getItemDocAvailabilityStyle_(item);
   const remarkText = String(item.remark || '').trim() || '-';
 
   replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.1\\}\\}`, sourceText, 0);
   replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.2\\}\\}`, nameText, 1);
   replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.3\\}\\}`, qtyText, 2);
-  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.4\\}\\}`, approvalText, 3);
+  replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.4\\}\\}`, getItemApprovalLabel_(item), 3);
   replaceCellRegex_(row, `\\{\\{#Mat(?:1|${rowNum})\\.5\\}\\}`, remarkText, 4);
+  applyDocRowAvailabilityStyle_(row, availStyle);
 }
 
 function fillChemicalDocRow_(row, chem, rowNum) {
-  const sourceText = isLabRequest_(chem) ? 'Yes' : 'No (Bring own)';
+  const sourceText = (isLabRequest_(chem) && !(typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(chem.name)))
+    ? 'Yes'
+    : 'No (Bring own)';
   const nameText = String(chem.name || '').trim();
   const concText = formatChemConcDisplay_(chem);
   const stateText = (chem.state === 'Liquid' && concText)
     ? `${chem.state} (${concText})`
     : String(chem.state || '');
   const qtyUnitText = `${chem.qty} ${chem.unit || ''}`.trim();
-  const approvalText = getItemApprovalLabel_(chem);
+  const availStyle = getItemDocAvailabilityStyle_(chem);
   const remarkText = String(chem.remark || '').trim() || '-';
 
   replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.1\\}\\}`, sourceText, 0);
   replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.2\\}\\}`, nameText, 1);
   replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.3\\}\\}`, stateText, 2);
   replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.4(?:\\+Unit)?\\}\\}`, qtyUnitText, 3);
-  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.5\\}\\}`, approvalText, 4);
+  replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.5\\}\\}`, getItemApprovalLabel_(chem), 4);
   replaceCellRegex_(row, `\\{\\{#Chem(?:1|${rowNum})\\.6\\}\\}`, remarkText, 5);
+  applyDocRowAvailabilityStyle_(row, availStyle);
+}
+
+/**
+ * Populates the 6-row Risk Assessment table ({{#Risk1.1}}..{{#Measure6.2}}).
+ * Empty risk/measure entries default to "Not specified by students".
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {Array<Object>} riskAssessment
+ */
+function populateRiskAssessmentTable_(body, riskAssessment) {
+  if (!body) return;
+  const topics = (typeof ECOSYSTEM_CONFIG !== 'undefined' && Array.isArray(ECOSYSTEM_CONFIG.RISK_TOPICS))
+    ? ECOSYSTEM_CONFIG.RISK_TOPICS
+    : ['Chemical Hazards', 'Thermal (Heat & Cold) Hazards', 'Sharps & Glassware Hazards', 'Biological & Microbial Hazards', 'Electrical Hazards', 'Mechanical & Physical Hazards'];
+  const entries = Array.isArray(riskAssessment) ? riskAssessment : [];
+
+  const getEntryFor = (topic, idx) => {
+    const tLow = String(topic || '').toLowerCase().trim();
+    return entries.find(e => e && String(e.topic || '').toLowerCase().trim() === tLow) || entries[idx] || {};
+  };
+
+  if (typeof body.getTables === 'function') {
+    const targetTable = body.getTables().find(t => {
+      const txt = t.getText();
+      return txt.includes('#Risk1.1') || txt.includes('#Measure1.2') ||
+        (txt.includes('Topic') && txt.includes('Risk') && txt.includes('Measure'));
+    });
+    if (targetTable) {
+      topics.forEach((topic, idx) => {
+        const rowNum = idx + 1;
+        const entry = getEntryFor(topic, idx);
+        const riskVal = String(entry.risk || '').trim() || 'Not specified by students';
+        const measureVal = String(entry.measure || '').trim() || 'Not specified by students';
+        if (targetTable.getNumRows() > rowNum) {
+          const row = targetTable.getRow(rowNum);
+          replaceCellRegex_(row, `\\{\\{#Risk${rowNum}\\.1\\}\\}`, riskVal, 1);
+          replaceCellRegex_(row, `\\{\\{#Measure${rowNum}\\.2\\}\\}`, measureVal, 2);
+        }
+      });
+    }
+  }
+
+  topics.forEach((topic, idx) => {
+    const rowNum = idx + 1;
+    const entry = getEntryFor(topic, idx);
+    const riskVal = escapeReplacementText_(String(entry.risk || '').trim() || 'Not specified by students');
+    const measureVal = escapeReplacementText_(String(entry.measure || '').trim() || 'Not specified by students');
+    body.replaceText(`\\{\\{#Risk${rowNum}\\.1\\}\\}`, riskVal);
+    body.replaceText(`\\{\\{#Measure${rowNum}\\.2\\}\\}`, measureVal);
+  });
 }
 
 function flattenClarificationRows_(clarRounds) {
@@ -658,6 +747,9 @@ function syncBookingDocTab_(docUrl, opts) {
       }),
       bindRow: fillClarifyDocRow_
     });
+  }
+  if (opts && opts.riskAssessment !== undefined) {
+    populateRiskAssessmentTable_(body, opts.riskAssessment || []);
   }
 
   doc.saveAndClose();

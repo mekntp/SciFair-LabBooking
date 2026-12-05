@@ -699,6 +699,7 @@ function createWorkflowEnv(overrides = {}) {
       feedback: 'Silent room switch',
       equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2 }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: false
     });
     assert.strictEqual(silentEdit.ok, true, silentEdit.message);
@@ -712,6 +713,7 @@ function createWorkflowEnv(overrides = {}) {
       feedback: 'Moved to Bio Lab 2',
       equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2 }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: true
     });
     assert.strictEqual(diffEdit.ok, true, diffEdit.message);

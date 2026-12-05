@@ -535,7 +535,7 @@ function runV312Tests() {
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
     assert.strictEqual(env.chatSent.length, 1, 'Submission must post Google Chat Space card');
-    assert(JSON.stringify(env.chatSent[0].payload).includes('New Lab Booking Submitted'));
+    assert.strictEqual(env.chatSent[0].payload.text, '📥 Submit:\nDummy Test\nMek (Test) (1001)');
     assert.strictEqual(env.gmailSent.length, 0, 'Submission must send 0 emails to TALT');
 
     const newTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
@@ -569,6 +569,7 @@ function runV312Tests() {
       chemicals: [
         { fromLab: 'Yes', name: 'Ethanol', state: 'Liquid', concentration: '70%', qty: 50, unit: 'mL' }
       ],
+      adminPin: '2026',
       sendEmail: false
     });
     assert.strictEqual(editRes.ok, true, editRes.message);
@@ -713,6 +714,7 @@ function runV312Tests() {
       feedback: 'Initial ok',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: false
     });
     assert.strictEqual(silentRes.ok, true, silentRes.message);
@@ -727,6 +729,7 @@ function runV312Tests() {
       feedback: 'Initial ok',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 2 }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: true
     });
     assert.strictEqual(emailRes.ok, true, emailRes.message);
@@ -773,7 +776,7 @@ function runV312Tests() {
     assert(envStu.gmailSent[0].to.includes('fay@mahidol.ac.th'), 'Assigned non-staff Teacher supervisor still receives email');
     assert(envStu.gmailSent[0].body.includes('Updated to 0.5M HCl (25mL).'));
     assert.strictEqual(envStu.chatSent.length, 1, 'Google Chat Space must receive clarification card');
-    assert(JSON.stringify(envStu.chatSent[0].payload).includes('Updated to 0.5M HCl (25mL).'));
+    assert(envStu.chatSent[0].payload.text.startsWith('💬 Clarify Answered:\n'));
 
     const docTab = envStu.docsStore['1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'][1];
     assert(docTab.children[0].getText().includes('Status: PENDING'), 'Google Doc status must revert to PENDING');

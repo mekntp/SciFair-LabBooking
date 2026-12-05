@@ -4,7 +4,7 @@
    * @purpose Weekly View (Today + Your Team highlights), Daily View (Student & Read-Only/Staff 3-Room Matrix), Slot Detail Modal, Student Clarification & Cancellation, Quick Actions, and My Bookings with Status Count Pills.
    * @exports getPeriodCapacitySummary, isBookingForCurrentTeam, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, openObserverQueueDetail, duplicateCurrentSlotBooking, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings
    * @dependencies Script_State.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5b)
    */
 
   function getPeriodCapacitySummary(dateStr, baseP) {
@@ -394,7 +394,7 @@
   }
 
   // --- Slot Detail Modal & Actions ---
-  function openSlotDetailModal(booking) {
+  function openSlotDetailModal(booking, focusSection) {
     const titleEl = document.getElementById('modalTitle');
     if (titleEl) titleEl.innerText = `${booking.period} — ${booking.projectName}`;
     const safeUrl = safeDocUrl(booking.docUrl);
@@ -445,23 +445,33 @@
     const canStudentEdit = !isObserver && isOwner && !isBlk && Number.isInteger(Number(booking.rowNum)) &&
       (booking.status === 'PENDING' || booking.status === 'NEEDS CLARIFICATION');
     const canStudentCancel = !isObserver && isOwner && !isBlk && Number.isInteger(Number(booking.rowNum)) &&
-      booking.status !== 'REJECTED';
+      booking.status !== 'REJECTED' && booking.status !== 'EXPIRED';
     const canDuplicate = !isObserver && !isBlk && (isOwner || effectiveIsTalt() || APP_DATA.isStaff) &&
       Array.isArray(APP_DATA.projects) && APP_DATA.projects.length > 0;
 
     window.SLOT_DETAIL_CURRENT = booking;
 
     const eqRowsHtml = (booking.equipment || []).map(e => {
-      const fromTxt = (e.fromLab === 'Yes' || String(e.fromLab || '').toLowerCase() === 'ask the lab') ? 'Ask the lab' : 'No, Bring own';
-      return `<tr><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td>${escapeHtml(e.approval || (e.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`;
+      const avail = formatClientItemAvailability(e);
+      const fromTxt = (isClientDistilledWater(e.name) || !(e.fromLab === 'Yes' || String(e.fromLab || '').toLowerCase() === 'ask the lab')) ? 'No, Bring own' : 'Ask the lab';
+      return `<tr class="${avail.rowCls}"><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td class="${avail.cls}">${escapeHtml(avail.label)}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`;
     }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No equipment requested</td></tr>';
     const chRowsHtml = (booking.chemicals || []).map(c => {
-      const fromTxt = (c.fromLab === 'Yes' || String(c.fromLab || '').toLowerCase() === 'ask the lab') ? 'Ask the lab' : 'No, Bring own';
+      const avail = formatClientItemAvailability(c);
+      const fromTxt = (isClientDistilledWater(c.name) || !(c.fromLab === 'Yes' || String(c.fromLab || '').toLowerCase() === 'ask the lab')) ? 'No, Bring own' : 'Ask the lab';
       const concStr = (c.desiredConcValue !== undefined && c.desiredConcValue !== null && c.desiredConcValue !== '')
         ? `${c.desiredConcValue} ${c.desiredConcUnit || ''}`.trim()
         : (c.concentration || '');
-      return `<tr><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${concStr ? ' (' + escapeHtml(concStr) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td>${escapeHtml(c.approval || (c.fromLab === 'Yes' ? 'Pending' : 'Bring own'))}</td></tr>`;
+      return `<tr class="${avail.rowCls}"><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${concStr ? ' (' + escapeHtml(concStr) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td class="${avail.cls}">${escapeHtml(avail.label)}</td></tr>`;
     }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested</td></tr>';
+    const fernNoteHtml = hasClientAutoclaveOrIncubator(booking.equipment, booking.chemicals)
+      ? `<div style="margin-top:8px; padding:8px 10px; background:#fef3c7; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:6px; font-size:12px; color:#92400e;"><strong>⚠️ Availability Check:</strong> Includes Autoclave / Incubator — please check availability with <b>Ms. Fern</b>.</div>`
+      : '';
+    const riskRowsHtml = (Array.isArray(booking.riskAssessment) && booking.riskAssessment.length > 0)
+      ? `<div style="margin-top:8px;"><strong>Risk Assessment:</strong><div class="table-responsive"><table><thead><tr><th>Risk Topic</th><th>Risk</th><th>Measure</th></tr></thead><tbody>` +
+        booking.riskAssessment.map(r => `<tr><td><b>${escapeHtml(r.topic || '')}</b></td><td>${escapeHtml(r.risk || 'Not specified by students')}</td><td>${escapeHtml(r.measure || 'Not specified by students')}</td></tr>`).join('') +
+        `</tbody></table></div></div>`
+      : '';
 
     const blkEqRowsHtml = isBlk
       ? ((booking.equipment || []).map(e =>
@@ -471,7 +481,7 @@
 
     const recordedFormHtml = isBlk
       ? `
-        <div style="margin-top:12px; padding:10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; font-size:12.5px;">
+        <div id="slotDetailBlkEquipSection" style="margin-top:12px; padding:10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; font-size:12.5px;">
           <div style="font-weight:700; color:#5b21b6; margin-bottom:6px;">🏫 Occupied Equipment (Lab Class)</div>
           <div class="table-responsive"><table><thead><tr><th>Item</th><th>Qty Occupied</th><th>Remark</th></tr></thead><tbody>${blkEqRowsHtml}</tbody></table></div>
         </div>
@@ -479,13 +489,19 @@
       : `
         <div id="slotRecordedFormBox" class="hidden" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
           <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📋 Recorded Booking Form</div>
-          <div style="font-weight:700; margin:6px 0 4px 0;">Equipment</div>
-          <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Item</th><th>Qty</th><th>Approval</th><th>Remark</th></tr></thead><tbody>${eqRowsHtml}</tbody></table></div>
-          <div style="font-weight:700; margin:6px 0 4px 0;">Chemicals</div>
-          <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Chemical</th><th>State/Conc</th><th>Qty</th><th>Approval</th></tr></thead><tbody>${chRowsHtml}</tbody></table></div>
+          <div id="slotDetailEquipSection">
+            <div style="font-weight:700; margin:6px 0 4px 0;">Equipment</div>
+            <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Item</th><th>Qty</th><th>Approval</th><th>Remark</th></tr></thead><tbody>${eqRowsHtml}</tbody></table></div>
+          </div>
+          <div id="slotDetailChemSection">
+            <div style="font-weight:700; margin:6px 0 4px 0;">Chemicals</div>
+            <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Chemical</th><th>State/Conc</th><th>Qty</th><th>Approval</th></tr></thead><tbody>${chRowsHtml}</tbody></table></div>
+          </div>
           <div style="margin-top:6px;"><strong>Procedure:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.procedure || '-')}</div></div>
           <div style="margin-top:6px;"><strong>Waste Disposal:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.wasteDisposal || '-')}</div></div>
           <div style="margin-top:6px;"><strong>Student Notes:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.notes || '-')}</div></div>
+          ${riskRowsHtml}
+          ${fernNoteHtml}
         </div>
       `;
 
@@ -534,8 +550,11 @@
         <div class="detail-row"><strong>Supervisor:</strong><span>${escapeHtml(supDisplay || 'Pending Staff Assignment')}</span></div>
         <div class="detail-row"><strong>Members:</strong><span>${escapeHtml(booking.members)}</span></div>
         <div class="detail-row"><strong>Science Teacher:</strong><span>${escapeHtml(booking.teacher)}</span></div>
-        <div class="detail-row"><strong>Staff Feedback / Remark:</strong><span>${escapeHtml(booking.feedback || '-')}</span></div>
-        ${clarHistorySectionHtml}
+        <div id="slotDetailFeedbackSection">
+          <div class="detail-row"><strong>Staff Feedback / Remark:</strong><span>${escapeHtml(maskSupervisorEmailsInText(booking.feedback || '-'))}</span></div>
+          ${!isBlk ? fernNoteHtml : ''}
+          ${clarHistorySectionHtml}
+        </div>
         ${clarifyBoxHtml}
         ${recordedFormHtml}
         ${actionButtonsHtml}
@@ -543,12 +562,39 @@
     }
     const modal = document.getElementById('slotDetailModal');
     if (modal && modal.classList) modal.classList.remove('hidden');
+
+    if (focusSection) {
+      if (!isBlk && (focusSection === 'equipment' || focusSection === 'chemicals')) {
+        const box = document.getElementById('slotRecordedFormBox');
+        const btn = document.getElementById('slotViewFormBtn');
+        if (box && box.classList) box.classList.remove('hidden');
+        if (btn) btn.innerText = '🙈 Hide Recorded Form';
+      }
+      const targetId = focusSection === 'chemicals'
+        ? 'slotDetailChemSection'
+        : (focusSection === 'feedback'
+          ? 'slotDetailFeedbackSection'
+          : (isBlk ? 'slotDetailBlkEquipSection' : 'slotDetailEquipSection'));
+      const focusFn = function() {
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        if (typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        if (el.classList) {
+          el.classList.remove('detail-focus-highlight');
+          el.classList.add('detail-focus-highlight');
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusFn);
+      else focusFn();
+    }
   }
 
-  function openObserverQueueDetail(rowNum) {
+  function openObserverQueueDetail(rowNum, focusSection) {
     const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum)) ||
       (APP_DATA.pendingQueue || []).find(r => Number(r.rowNum) === Number(rowNum));
-    if (rec) openSlotDetailModal(rec);
+    if (rec) openSlotDetailModal(rec, focusSection);
   }
 
   function duplicateCurrentSlotBooking() {
@@ -650,9 +696,12 @@
     const procEl = document.getElementById('procedureField');
     const wasteEl = document.getElementById('wasteField');
     const notesEl = document.getElementById('notesField');
+    const srcEl = document.getElementById('sourceBookingIdField');
     if (procEl) procEl.value = b.procedure || '';
     if (wasteEl) wasteEl.value = b.wasteDisposal || '';
     if (notesEl) notesEl.value = b.notes || '';
+    if (srcEl) srcEl.value = b.sourceBookingId || '';
+    renderClientRiskAssessmentTable('riskAssessmentBody', b.riskAssessment || []);
     const btn = document.getElementById('submitBtn');
     if (btn) {
       btn.innerText = 'Save Booking Changes';
@@ -776,14 +825,15 @@
     const statusF = (statusFilterEl ? statusFilterEl.value : '').trim();
     const countPillsEl = document.getElementById('myBookingsCountPills');
     if (countPillsEl) {
-      const counts = { '': allMine.length, 'PENDING': 0, 'NEEDS CLARIFICATION': 0, 'APPROVED': 0, 'REJECTED': 0 };
+      const counts = { '': allMine.length, 'PENDING': 0, 'NEEDS CLARIFICATION': 0, 'APPROVED': 0, 'REJECTED': 0, 'EXPIRED': 0 };
       allMine.forEach(r => { if (counts[r.status] !== undefined) counts[r.status]++; });
       const specs = [
         { val: '', label: 'All' },
         { val: 'PENDING', label: 'Pending' },
         { val: 'NEEDS CLARIFICATION', label: 'Needs Clarify' },
         { val: 'APPROVED', label: 'Approved' },
-        { val: 'REJECTED', label: 'Rejected' }
+        { val: 'REJECTED', label: 'Rejected' },
+        { val: 'EXPIRED', label: 'Expired' }
       ];
       countPillsEl.innerHTML = specs.map(sp => `
         <button type="button" class="filter-pill ${statusF === sp.val ? 'active' : ''}" onclick="setMyBookingsStatusFilter('${escapeHtml(sp.val)}')">
@@ -815,6 +865,7 @@
       const supDisp = getSupervisorDisplayName(r.supervisor);
       const badgeCls = r.status === 'APPROVED' ? 'badge-approved'
         : r.status === 'NEEDS CLARIFICATION' ? 'badge-clarify'
+        : r.status === 'EXPIRED' ? 'badge-expired'
         : r.status === 'REJECTED' ? 'badge-rejected' : 'badge-pending';
       const btnText = r.status === 'NEEDS CLARIFICATION' ? 'Answer Clarify' : 'View Details';
       const btnCls = r.status === 'NEEDS CLARIFICATION' ? 'btn btn-warn' : 'btn btn-secondary';

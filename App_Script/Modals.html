@@ -74,6 +74,10 @@
 
     <input type="hidden" id="revRowNum">
     <div id="revMetaGrid" class="review-meta-grid"></div>
+    <div id="revSourceContextBox" class="hidden" style="background:#eff6ff; border:1px solid #93c5fd; border-left:4px solid #2563eb; border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:12.5px; color:#1e3a8a;"></div>
+    <div id="revFernNoteBox" class="hidden" style="background:#fef3c7; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:12.5px; color:#92400e;">
+      <strong>⚠️ Availability Check:</strong> Includes <b>Autoclave / Incubator</b> — check availability with <b>Ms. Fern</b>.
+    </div>
 
     <div class="review-section-card" style="background:#f8fafc;">
       <div class="grid-2" style="margin-bottom:0;">
@@ -87,11 +91,18 @@
           <div id="revSupTeacherWrap" class="hidden" style="margin-top:8px;">
             <select id="revSupTeacher"></select>
           </div>
+          <div id="revSupConflictWarn" class="hidden" style="margin-top:6px; font-size:11.5px; color:#b91c1c; font-weight:700;"></div>
         </div>
       </div>
     </div>
 
-    <label style="font-size:13px; color:#0f3d68; margin-top:10px;">Requesting Equipment</label>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
+      <label style="font-size:13px; color:#0f3d68; margin:0;">Requesting Equipment</label>
+      <div style="display:flex; gap:8px; font-size:11.5px; flex-wrap:wrap;">
+        <span class="rev-legend-chip" style="background:#dcfce7; color:#15803d; border:1px solid #86efac;">&#9632; Lab can provide / Requested from lab</span>
+        <span class="rev-legend-chip" style="background:#fce7f3; color:#dc2626; border:1px solid #f9a8d4;">&#9632; Student must bring their own (incl. Distilled water)</span>
+      </div>
+    </div>
     <div class="table-responsive">
       <table class="edit-items-mini-table">
         <thead>
@@ -212,6 +223,7 @@
           <option value="APPROVED">APPROVED</option>
           <option value="NEEDS CLARIFICATION">NEEDS CLARIFICATION</option>
           <option value="REJECTED">REJECTED</option>
+          <option value="EXPIRED">EXPIRED</option>
           <option value="UNAVAILABLE (Lab Class)">UNAVAILABLE (Lab Class)</option>
         </select>
       </div>
@@ -262,6 +274,11 @@
     <label>Staff Feedback / Remark</label>
     <textarea id="editBookingFeedback" rows="2" placeholder="Feedback (required if Clarify or Reject)..."></textarea>
 
+    <div style="margin-top:10px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">
+      <label style="margin:0 0 4px 0; color:#991b1b; font-size:12px;">🔐 Admin Password Required to Save Log Edits *</label>
+      <input type="password" id="editBookingAdminPin" placeholder="Enter Admin PIN to authorize Booking Log edit" style="margin-bottom:0;">
+    </div>
+
     <div id="editFooterDefault" style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
       <button type="button" class="btn btn-secondary" onclick="closeEditBookingModal()">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="promptEditBookingEmailChoice()">Save Changes</button>
@@ -293,6 +310,11 @@
 
     <label>Lab Class / Event Title *</label>
     <input type="text" id="manageBlkTitle" placeholder="e.g., Gen.Bio Osmosis Lab">
+
+    <label style="margin-top:10px; display:block;">Subject</label>
+    <select id="manageBlkSubject">
+      <option value="">-- Select Subject --</option>
+    </select>
 
     <div class="grid-2" style="margin-top:10px;">
       <div>
@@ -417,6 +439,41 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" id="saveGChatBtn" class="btn btn-primary" onclick="saveGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Save Webhook</button>
           <button type="button" id="testGChatBtn" class="btn btn-secondary" onclick="testGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Send Test Ping</button>
+        </div>
+      </div>
+
+      <!-- Stealth Admin Data Export / Import (JSON, Individual Export, Missing-Only Import) -->
+      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+        <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📦 Data Export / Import (JSON — Individual &amp; Missing-Only)</div>
+        <div style="font-size:11px; color:#64748b; margin-bottom:6px;">Select categories to export individually (1 JSON file per category):</div>
+        <div id="stealthExportCategoryList" style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; margin-bottom:8px;">
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="student_bookings"> Student Bookings</label>
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="lab_classes"> Block Lab Classes</label>
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="chemical_prep"> Chemical Prep Log</label>
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="audit_logs"> Audit Logs</label>
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="inventory"> Lab Inventory</label>
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="projects"> Projects Roster</label>
+          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="schedule_temp"> Schedule Temp Dates</label>
+        </div>
+        <button type="button" id="stealthExportBtn" class="btn btn-primary btn-compact" onclick="exportSelectedStealthCategories()" style="width:100%; justify-content:center; margin-bottom:10px;">⬇️ Export Selected Individually (.json)</button>
+
+        <div style="border-top:1px solid #e2e8f0; padding-top:8px;">
+          <div style="font-weight:700; color:#334155; margin-bottom:4px;">Import Missing Records Only (Never Overwrites):</div>
+          <select id="stealthImportCategory" style="margin-bottom:6px; font-size:12px;">
+            <option value="student_bookings">Student Bookings</option>
+            <option value="lab_classes">Block Lab Classes</option>
+            <option value="chemical_prep">Chemical Prep Log</option>
+            <option value="audit_logs">Audit Logs</option>
+            <option value="inventory">Lab Inventory</option>
+            <option value="projects">Projects Roster</option>
+            <option value="schedule_temp">Schedule Temp Dates</option>
+          </select>
+          <input type="file" id="stealthImportFile" accept=".json,application/json" style="margin-bottom:6px; font-size:11.5px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" id="stealthImportPreviewBtn" class="btn btn-secondary btn-compact" onclick="previewStealthJsonImport()" style="flex:1; justify-content:center;">Preview Import</button>
+            <button type="button" id="stealthImportCommitBtn" class="btn btn-primary btn-compact hidden" onclick="commitStealthJsonImport()" style="flex:1; justify-content:center; background:#15803d;">Confirm Import Missing</button>
+          </div>
+          <div id="stealthImportPreviewBox" class="hidden" style="margin-top:8px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; padding:8px; font-size:11.5px;"></div>
         </div>
       </div>
 

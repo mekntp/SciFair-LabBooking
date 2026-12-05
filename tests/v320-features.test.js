@@ -838,7 +838,7 @@ function makeClientVm() {
 
   test('TC-V320-04', '21-col Queue R-U + 2-col Doc Clarification table + closed-loop apiSubmitStudentClarification()', () => {
     const envStu = loadGasEnv({ activeUserEmail: 'student1@student.mahidol.edu' });
-    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 21);
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 24);
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[17], 'Procedure');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[20], 'Clarification Log JSON');
 
@@ -863,8 +863,7 @@ function makeClientVm() {
     assert(envStu.clarifyTable._rows[2][1].text.includes('15 psi for 15 min.'), 'Row 2 records proc student response');
     assert.strictEqual(envStu.sentGmail.length, 0, 'Staff supervisor Mr.Mek must NOT receive email when Chat is active (TALT email = digest only)');
     assert.strictEqual(envStu.sentChats.length, 1, 'Clarification submission must post Card to TALT Google Chat Space');
-    const chatStr = JSON.stringify(envStu.sentChats[0].payload);
-    assert(chatStr.includes('Student Submitted Clarification') && chatStr.includes('bookingId=t.tab123') && chatStr.includes('Yes, 500 mL Pyrex bottle fits.'), 'Clarification Chat card must include responses & portal booking card link');
+    assert.strictEqual(envStu.sentChats[0].payload.text, '💬 Clarify Answered:\nPRJ-01 Microbio Fermentation\nAlice, Bob (11-1)');
 
     // Assigned non-staff Teacher supervisor STILL receives email alongside Google Chat Space card
     envStu.sandbox.dispatchStudentClarificationEmail_({
@@ -924,7 +923,7 @@ function makeClientVm() {
     assert(stylesCss.includes('@media (hover: none), (pointer: coarse)') && stylesCss.includes('.autoclave-touch-info'));
 
     const footerHtml = fs.readFileSync(path.join(appDir, 'Footer.html'), 'utf8');
-    assert(footerHtml.includes('v3.3.4a') && footerHtml.includes('appVersion'));
+    assert(footerHtml.includes('v3.3.5b') && footerHtml.includes('appVersion'));
   });
 
   test('TC-V323A-01', 'v3.2.3b Routing & Multi-Link Cards: TALT email receives Daily Digest only; Chat Cards wrap multiple distinct links across fields', () => {
@@ -947,11 +946,7 @@ function makeClientVm() {
     });
     assert.strictEqual(envStu.sentGmail.length, 0, 'Booking submission sends 0 emails');
     assert.strictEqual(envStu.sentChats.length, 1, 'Booking submission posts to Google Chat Space');
-    const subWidgets = envStu.sentChats[0].payload.cardsV2[0].card.sections[0].widgets;
-    const expectedPortalBase = envStu.sandbox.getConfigMap_().WEBAPP_EXEC_URL || 'https://script.google.com/macros/s/DEV_V320/exec';
-    assert(subWidgets[0].decoratedText.text.includes(`<a href="${expectedPortalBase}?bookingId=t.tab123">`), 'Field 1 wraps Portal Booking Card link');
-    assert(subWidgets[1].decoratedText.text.includes(`<a href="${envStu.bookingUrl}">`), 'Field 2 wraps Google Doc Tab link separately');
-    assert(subWidgets[3].decoratedText.text.includes('&lt;50mL &amp; 100mL&gt;'), 'Special characters in item text must be HTML-escaped in Chat Cards');
+    assert.strictEqual(envStu.sentChats[0].payload.text, '📥 Submit:\nPRJ-01 Microbio Fermentation\nAlice, Bob');
 
     // 2. Student Edit -> Google Chat Space card + Student email ONLY (no TALT email)
     const editRes = envStu.sandbox.apiStudentUpdateBooking({
@@ -971,7 +966,7 @@ function makeClientVm() {
     assert(!editMail.body.includes('undefined'), 'Must never render undefined field labels');
     assert(editMail.opts.htmlBody.includes('bookingId=t.tab123') && !editMail.opts.htmlBody.includes('docs.google.com/document'), 'Student edit wrapped URL points to portal booking card');
     assert.strictEqual(envStu.sentChats.length, 2, 'Student edit posts to Google Chat Space');
-    assert(JSON.stringify(envStu.sentChats[1].payload).includes('Student Updated Booking'));
+    assert(envStu.sentChats[1].payload.text.startsWith('✏️ Updated:\n'));
 
     // 3. Student Cancel -> Google Chat Space card + Student email ONLY (no TALT email)
     const cancelRes = envStu.sandbox.apiStudentCancelBooking({ rowNum: 2, reason: 'Schedule conflict' });
@@ -982,7 +977,7 @@ function makeClientVm() {
     assert(!cancelMail.to.includes('talt.muids@mahidol.ac.th'), 'TALT email must NOT receive student cancel emails');
     assert(cancelMail.opts.htmlBody.includes('bookingId=t.tab123') && !cancelMail.opts.htmlBody.includes('docs.google.com/document'), 'Student cancel wrapped URL points to portal booking card');
     assert.strictEqual(envStu.sentChats.length, 3, 'Student cancel posts to Google Chat Space');
-    assert(JSON.stringify(envStu.sentChats[2].payload).includes('Booking Cancelled by Student'));
+    assert(envStu.sentChats[2].payload.text.startsWith('🚫 Cancel:\n'));
 
     // 4. Staff Room Block & Webhook RBAC -> Google Chat Space card
     const envStaff = loadGasEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
@@ -993,7 +988,7 @@ function makeClientVm() {
     });
     assert.strictEqual(blkRes.ok, true, blkRes.message);
     assert.strictEqual(envStaff.sentChats.length, 1, 'Room block posts to Google Chat Space');
-    assert(JSON.stringify(envStaff.sentChats[0].payload).includes('Lab Class Slots Blocked'));
+    assert.strictEqual(envStaff.sentChats[0].payload.text, '🔒 Blocked:\nAP Chem Lab\nChem Lab 2');
 
     const saveBadRes = envStaff.sandbox.apiAdminSaveGChatWebhook('https://evil.example.com/hook');
     assert.strictEqual(saveBadRes.ok, false, 'Non-Google-Chat webhook URL must be rejected');
@@ -1279,10 +1274,10 @@ function makeClientVm() {
     });
     assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, true, 'First-time user must auto-start tutorial');
     assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.track, 'student');
-    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.steps.length, 6, 'Student track includes all 6 steps when registered');
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.steps.length, 7, 'Student track includes all 7 steps when registered');
 
     // Step to end & Finish
-    for (let i = 0; i < 6; i++) cvm.clientCtx.nextTutorialStep();
+    for (let i = 0; i < 7; i++) cvm.clientCtx.nextTutorialStep();
     assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, false, 'Completing last step closes tutorial');
     assert(cvm.rpcCalls.some(c => c.method === 'apiMarkTutorialStatus' && c.args[0].track === 'student' && c.args[0].action === 'COMPLETED'),
       'Finish must persist student tutorial completion to backend');
@@ -1339,7 +1334,7 @@ function makeClientVm() {
     });
     assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, true);
     assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.track, 'staff');
-    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.steps.length, 7, 'Staff track must have 7 staff workflow steps');
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.steps.length, 9, 'Staff track must have 9 staff workflow steps');
     cvm.clientCtx.closeGuidedTutorial(true, 'SKIPPED');
 
     vm.runInContext('SIMULATE_STUDENT = true; applyRoleUIState();', cvm.clientCtx);

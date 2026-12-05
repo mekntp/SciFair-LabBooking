@@ -1,4 +1,4 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.4a) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.5b) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
@@ -87,6 +87,10 @@
     if (modal) modal.classList.add('hidden');
   }
 
+  let STEALTH_VERIFIED_PIN = '';
+  let STEALTH_IMPORT_JSON_TEXT = '';
+  let STEALTH_IMPORT_CATEGORY = '';
+
   function verifyStealthPin() {
     const pin = document.getElementById('stealthPinInput').value.trim();
     const unlockBtn = document.getElementById('stealthUnlockBtn');
@@ -110,13 +114,14 @@
         return;
       }
 
+      STEALTH_VERIFIED_PIN = pin;
       document.getElementById('stealthPinSection').classList.add('hidden');
       document.getElementById('stealthControlSection').classList.remove('hidden');
 
       const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
       document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
       document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.4a';
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.5b';
       document.getElementById('stealthAdvanceDays').innerText = `${data.minAdvanceDays ?? 0} school day(s)`;
       document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
       document.getElementById('stealthQueueStats').innerText = `${(data.allQueueRecords || []).length} total records (${(data.pendingQueue || []).length} pending)`;
@@ -280,5 +285,109 @@
     } else {
       window.location.reload();
     }
+  }
+
+  function downloadTextAsFile(fileName, contentText, mimeType) {
+    const blob = new Blob([contentText], { type: mimeType || 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
+  async function exportSelectedStealthCategories() {
+    const checked = Array.from(document.querySelectorAll('#stealthExportCategoryList .stealth-exp-chk:checked')).map(c => c.value);
+    if (checked.length === 0) {
+      notifyGatewayMessage('Select at least one data category checkbox to export.', 'Export Selection Required', 'warn');
+      return;
+    }
+    const btn = document.getElementById('stealthExportBtn');
+    if (btn) btn.disabled = true;
+    try {
+      let exported = 0;
+      for (const cat of checked) {
+        const res = await new Promise((resolve, reject) => {
+          google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminExportDataCategory(STEALTH_VERIFIED_PIN, cat);
+        });
+        if (!res || !res.ok || !res.data) {
+          throw new Error((res && res.message) || `Failed exporting ${cat}`);
+        }
+        downloadTextAsFile(res.data.fileName, res.data.jsonText, 'application/json');
+        exported++;
+        await new Promise(r => setTimeout(r, 180));
+      }
+      notifyGatewayMessage(`Exported ${exported} individual JSON file(s).`, 'Export Complete', 'toast');
+    } catch (err) {
+      notifyGatewayMessage((err && err.message) || 'Export failed', 'Export Error', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function previewStealthJsonImport() {
+    const fileInp = document.getElementById('stealthImportFile');
+    const catSel = document.getElementById('stealthImportCategory');
+    const previewBox = document.getElementById('stealthImportPreviewBox');
+    const commitBtn = document.getElementById('stealthImportCommitBtn');
+    if (!fileInp || !fileInp.files || !fileInp.files[0]) {
+      notifyGatewayMessage('Choose a .json export file to preview import.', 'File Required', 'warn');
+      return;
+    }
+    const cat = catSel ? catSel.value : '';
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const jsonText = String(ev.target.result || '');
+      STEALTH_IMPORT_JSON_TEXT = jsonText;
+      STEALTH_IMPORT_CATEGORY = cat;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (!res || !res.ok || !res.data) {
+            notifyGatewayMessage((res && res.message) || 'Preview failed', 'Import Preview Error', 'error');
+            return;
+          }
+          const d = res.data;
+          if (previewBox) {
+            previewBox.classList.remove('hidden');
+            previewBox.innerHTML =
+              `<div><b>Category:</b> ${d.category}</div>` +
+              `<div style="color:#15803d;"><b>Ready to Add (Missing):</b> ${d.toAddCount}</div>` +
+              `<div style="color:#b45309;"><b>Skipped (Duplicates):</b> ${d.skippedCount}</div>` +
+              `<div style="color:#dc2626;"><b>Invalid:</b> ${d.invalidCount}</div>` +
+              (d.invalidSamples && d.invalidSamples.length ? `<div style="margin-top:4px; color:#991b1b;">First invalid: ${d.invalidSamples[0].reason}</div>` : '');
+          }
+          if (commitBtn) commitBtn.classList.toggle('hidden', !(d.toAddCount > 0));
+        })
+        .withFailureHandler(function(err) {
+          notifyGatewayMessage((err && err.message) || 'Preview error', 'Import Preview Error', 'error');
+        })
+        .apiAdminPreviewImportData(STEALTH_VERIFIED_PIN, cat, jsonText);
+    };
+    reader.readAsText(fileInp.files[0]);
+  }
+
+  function commitStealthJsonImport() {
+    if (!STEALTH_IMPORT_JSON_TEXT || !STEALTH_IMPORT_CATEGORY) return;
+    const commitBtn = document.getElementById('stealthImportCommitBtn');
+    const runCommit = () => new Promise((resolve, reject) => {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminCommitImportData(STEALTH_VERIFIED_PIN, STEALTH_IMPORT_CATEGORY, STEALTH_IMPORT_JSON_TEXT);
+    });
+    const exec = typeof withButtonLock === 'function' ? withButtonLock(commitBtn, 'Importing...', runCommit) : runCommit();
+    exec.then(function(res) {
+      if (!res || !res.ok) {
+        notifyGatewayMessage((res && res.message) || 'Import commit failed', 'Import Error', 'error');
+        return;
+      }
+      if (commitBtn) commitBtn.classList.add('hidden');
+      notifyGatewayMessage(res.message || 'Missing records imported.', 'Import Complete', 'toast');
+      if (typeof loadInitialData === 'function') loadInitialData();
+    }).catch(function(err) {
+      notifyGatewayMessage((err && err.message) || 'Import failed', 'Import Error', 'error');
+    });
   }
 </script>

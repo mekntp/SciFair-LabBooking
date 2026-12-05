@@ -9,6 +9,10 @@
     <div>
       <label>Lab Class / Event Title *</label>
       <input type="text" id="blockTitle" placeholder="e.g., Gen.Bio Osmosis Lab">
+      <label style="margin-top:10px; display:block;">Subject</label>
+      <select id="blockSubject">
+        <option value="">-- Select Subject --</option>
+      </select>
     </div>
     <div>
       <label>Lab Room to Block *</label>
@@ -64,8 +68,18 @@
         <select id="blkFilterRoom" onchange="renderBookedLabClassList()" style="width:auto; min-width:140px; min-height:36px;">
           <option value="">All Rooms</option>
         </select>
-        <input type="text" id="blkSearchInput" oninput="renderBookedLabClassList()" placeholder="Search class, BLK- ID, or remark..." style="width:auto; min-width:210px; min-height:36px;">
+        <input type="text" id="blkSearchInput" oninput="renderBookedLabClassList()" placeholder="Search class, subject, BLK- ID..." style="width:auto; min-width:210px; min-height:36px;">
       </div>
+    </div>
+    <div id="massEditSubjectBar" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <strong style="font-size:12.5px; color:#0f3d68;">🏷️ Mass-Edit Subject by Lab Title:</strong>
+      <select id="massEditTitleSelect" style="width:auto; min-width:200px; min-height:36px;">
+        <option value="">-- Select Lab Class Title --</option>
+      </select>
+      <select id="massEditNewSubject" style="width:auto; min-width:160px; min-height:36px;">
+        <option value="">-- Select Subject --</option>
+      </select>
+      <button type="button" class="btn btn-primary btn-compact" onclick="previewAndMassEditSubject()">Preview &amp; Update All</button>
     </div>
     <div class="table-responsive">
       <table>

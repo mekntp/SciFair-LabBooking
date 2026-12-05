@@ -1,7 +1,7 @@
 /**
  * @file 03_InventoryService.js
  * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, CLEAPSS chemical concentration limits, unit conversion, and TALT prep batch math engine.
- * @exports parseInventoryStock_, isLabRequest_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, extractRichTextUrl_, getLabInventoryList_, stripEquipmentPurposePrefix_, isAutoclaveItemName_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
+ * @exports parseInventoryStock_, isLabRequest_, isDistilledWaterItem_, isInventoryListedItem_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, extractRichTextUrl_, getLabInventoryList_, stripEquipmentPurposePrefix_, isAutoclaveItemName_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getStudentSS_, getBackendSS_), 02_DatabaseService.js (mapHeaders_, mapOptionalHeaders_, parseJsonSafe_, formatCellDateIso_)
  * @sheets Student!Lab Inventory, Backend!Queue
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -14,8 +14,37 @@
  * @returns {boolean}
  */
 function isLabRequest_(item) {
+  if (item && isDistilledWaterItem_(item.name)) return false;
   const v = String((item && item.fromLab) || '').trim().toLowerCase();
   return v === 'yes' || v === 'ask the lab';
+}
+
+/**
+ * Returns true when an item name refers to distilled water (always treated as BRING OWN).
+ * @param {string} rawName
+ * @returns {boolean}
+ */
+function isDistilledWaterItem_(rawName) {
+  const clean = String(rawName || '').trim().toLowerCase();
+  if (!clean) return false;
+  return /\bdistilled\s*(water|h2o)\b/i.test(clean) || clean === 'di water' || clean === 'deionized water';
+}
+
+/**
+ * Returns true if rawName matches an entry in Lab Inventory (case-insensitive; supports "[Prep] Autoclave" and "Name (Formula)").
+ * @param {string} rawName
+ * @param {Array<Object>} [inventoryList]
+ * @returns {boolean}
+ */
+function isInventoryListedItem_(rawName, inventoryList) {
+  const clean = stripEquipmentPurposePrefix_(String(rawName || '').trim()).toLowerCase();
+  if (!clean) return false;
+  const list = Array.isArray(inventoryList) ? inventoryList : getLabInventoryList_();
+  return list.some(i => {
+    const n = String(i.name || '').trim().toLowerCase();
+    const f = String(i.formula || '').trim().toLowerCase();
+    return n === clean || (f && `${n} (${f})` === clean);
+  });
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * @file 05_NotificationService.js
  * @purpose Rich-text Gmail Send-As alias delivery, Google Chat card webhooks, clarification & daily digest dispatches.
- * @exports authorizeGmailAliasOnce, testTaltChatWebhookOnce, sendTaltGoogleChatCard_, buildGChatTestCardOpts_, dispatchBookingDecisionNotification_, dispatchBookingEditDiffEmail_, dispatchBookingEditDiffChat_, dispatchStudentClarificationEmail_, dispatchStudentSubmissionChat_, dispatchLabClassBlockedChat_, sendDailyTaltDigest
+ * @exports authorizeGmailAliasOnce, testTaltChatWebhookOnce, sendTaltGoogleChatCard_, sendTaltGoogleChatText_, formatSpaceStatusMessage_, buildGChatTestCardOpts_, dispatchBookingDecisionNotification_, dispatchBookingEditDiffEmail_, dispatchBookingEditDiffChat_, dispatchStudentClarificationEmail_, dispatchStudentSubmissionChat_, dispatchLabClassBlockedChat_, sendDailyTaltDigest
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_, getPortalWebAppUrl_), 01_AuthService.js, 02_DatabaseService.js, 04_DocService.js
  * @sheets Backend!Queue, Student!Supervisors
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -241,6 +241,151 @@ function sendTaltGoogleChatCard_(opts, cfg) {
   }
 }
 
+const SPACE_STATUS_PREFIX_MAP_ = {
+  SUBMIT: '📥 Submit',
+  APPROVED: '✅ Approve',
+  REJECTED: '❌ Reject',
+  'NEEDS CLARIFICATION': '❓ Clarify',
+  CLARIFY_ANSWERED: '💬 Clarify Answered',
+  CANCELLED: '🚫 Cancel',
+  STUDENT_UPDATED: '✏️ Updated',
+  STAFF_UPDATED: '🛠️ Updated',
+  BLOCKED: '🔒 Blocked'
+};
+
+/**
+ * Formats a concise 3-line Google Chat Space notification preserving codebase emoticons
+ * without brackets or separators:
+ *   <Emoticon> <Status>:
+ *   <Group ID> <Title>
+ *   <Member nicknames>
+ * @param {string} statusKey
+ * @param {Object} info
+ * @returns {string}
+ */
+function formatSpaceStatusMessage_(statusKey, info) {
+  const key = String(statusKey || '').trim().toUpperCase();
+  const statusLine = SPACE_STATUS_PREFIX_MAP_[key] || `🔄 ${String(statusKey || 'Status').trim()}`;
+  const rawProject = String((info && (info.projectName || info.classTitle)) || '').trim();
+  const colonIdx = rawProject.indexOf(':');
+  const groupId = colonIdx > 0 ? rawProject.slice(0, colonIdx).trim() : String((info && info.projectId) || '').trim();
+  const title = colonIdx > 0 ? rawProject.slice(colonIdx + 1).trim() : rawProject;
+  const line2 = [groupId, title].filter(Boolean).join(' ').trim() || rawProject || '-';
+  const nicknames = String((info && info.members) || '').trim() || '-';
+  return `${statusLine}:\n${line2}\n${nicknames}`;
+}
+
+/**
+ * Sends a plain-text message to the configured TALT Google Chat Space Webhook.
+ * @param {string} text
+ * @param {Object} [cfg]
+ * @param {boolean} [throwOnError]
+ * @returns {Object}
+ */
+function sendTaltGoogleChatText_(text, cfg, throwOnError) {
+  const webhookUrl = getTaltChatWebhookUrl_(cfg);
+  if (!webhookUrl) {
+    if (throwOnError) {
+      throw new Error('CONFIG_MISSING_PROP:GCHAT_TALT_WEBHOOK_URL (Save the webhook in Stealth Admin Gateway or ScriptProperties first)');
+    }
+    return { ok: false, skipped: true };
+  }
+  if (typeof UrlFetchApp === 'undefined' || typeof UrlFetchApp.fetch !== 'function') {
+    return { ok: false, skipped: true };
+  }
+  try {
+    const resp = UrlFetchApp.fetch(webhookUrl, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ text: String(text || '').trim() }),
+      muteHttpExceptions: true
+    });
+    const code = resp && typeof resp.getResponseCode === 'function' ? resp.getResponseCode() : 200;
+    if (code >= 300) {
+      const errBody = typeof resp.getContentText === 'function' ? resp.getContentText() : '';
+      const msg = `Google Chat webhook HTTP ${code}: ${String(errBody).slice(0, 200)}`;
+      Logger.log('[Chat] ' + msg);
+      if (throwOnError) throw new Error(msg);
+      return { ok: false, code: code, message: msg };
+    }
+    return { ok: true, code: code };
+  } catch (err) {
+    Logger.log('[Chat] Webhook delivery warning: ' + err.message);
+    if (throwOnError) throw err;
+    return { ok: false, message: err.message };
+  }
+}
+
+function hasAutoclaveOrIncubatorItems_(equipment, chemicals) {
+  const all = (Array.isArray(equipment) ? equipment : []).concat(Array.isArray(chemicals) ? chemicals : []);
+  return all.some(it => /\b(autoclave|incubator)\b/i.test(String((it && it.name) || '')));
+}
+
+function resolveEmailItemAvailability_(item) {
+  const isDistilled = item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name);
+  const app = String((item && item.approval) || '').trim();
+  if (isDistilled || !isLabRequest_(item) || app === 'Bring own') {
+    return { label: 'Student must bring their own', isBringOwn: true, isPending: false };
+  }
+  if (app === 'Declined') {
+    return { label: 'Declined — Student must bring their own', isBringOwn: true, isPending: false };
+  }
+  if (app === 'Approved') {
+    return { label: 'Lab can provide (Approved)', isBringOwn: false, isPending: false };
+  }
+  return { label: 'Requested from lab (Pending TALT confirmation)', isBringOwn: false, isPending: true };
+}
+
+function buildEmailItemsTableHtml_(equipment, chemicals) {
+  const eq = Array.isArray(equipment) ? equipment : [];
+  const ch = Array.isArray(chemicals) ? chemicals : [];
+  if (eq.length === 0 && ch.length === 0) return '';
+
+  const renderRows = (list, isChem) => list.map(it => {
+    const avail = resolveEmailItemAvailability_(it);
+    const rowBg = avail.isBringOwn ? '#fce7f3' : '#dcfce7';
+    const textColor = avail.isBringOwn ? '#dc2626' : '#15803d';
+    const conc = isChem ? formatChemConcDisplay_(it) : '';
+    const qtyTxt = isChem
+      ? `${it.qty} ${it.unit || ''}${it.state ? ' (' + it.state + (conc ? ', ' + conc : '') + ')' : ''}`
+      : `x${it.qty}`;
+    const remarkTxt = it.remark ? `<br><span style="color:#475569;font-size:12px;">Note: ${escapeEmailHtml_(it.remark)}</span>` : '';
+    return `<tr style="background:${rowBg};">` +
+      `<td style="padding:6px 8px;border:1px solid #cbd5e1;"><strong>${escapeEmailHtml_(it.name || '')}</strong> (${escapeEmailHtml_(qtyTxt)})${remarkTxt}</td>` +
+      `<td style="padding:6px 8px;border:1px solid #cbd5e1;color:${textColor};font-weight:700;">${escapeEmailHtml_(avail.label)}</td>` +
+      `</tr>`;
+  }).join('');
+
+  const rowsHtml = renderRows(eq, false) + renderRows(ch, true);
+  const fernNote = hasAutoclaveOrIncubatorItems_(eq, ch)
+    ? `<p style="background:#fef3c7;border-left:4px solid #d97706;padding:8px 12px;border-radius:4px;margin:10px 0;"><strong>Availability Check:</strong> This booking includes Autoclave / Incubator — please check availability with <strong>Ms. Fern</strong>.</p>`
+    : '';
+
+  return `<p style="margin:12px 0 4px 0;"><strong>Requested Equipment &amp; Chemicals:</strong></p>` +
+    `<table style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:8px;">` +
+    `<thead><tr style="background:#f1f5f9;"><th style="text-align:left;padding:6px 8px;border:1px solid #cbd5e1;">Item</th><th style="text-align:left;padding:6px 8px;border:1px solid #cbd5e1;">Availability</th></tr></thead>` +
+    `<tbody>${rowsHtml}</tbody></table>` + fernNote;
+}
+
+function buildEmailItemsPlainText_(equipment, chemicals) {
+  const eq = Array.isArray(equipment) ? equipment : [];
+  const ch = Array.isArray(chemicals) ? chemicals : [];
+  if (eq.length === 0 && ch.length === 0) return '';
+  const lines = ['\nRequested Items:'];
+  eq.forEach(it => {
+    const avail = resolveEmailItemAvailability_(it);
+    lines.push(`• ${it.name} x${it.qty} — ${avail.label}${it.remark ? ' (' + it.remark + ')' : ''}`);
+  });
+  ch.forEach(it => {
+    const avail = resolveEmailItemAvailability_(it);
+    lines.push(`• ${it.name} ${it.qty}${it.unit || ''} — ${avail.label}${it.remark ? ' (' + it.remark + ')' : ''}`);
+  });
+  if (hasAutoclaveOrIncubatorItems_(eq, ch)) {
+    lines.push('Note: This booking includes Autoclave / Incubator — please check availability with Ms. Fern.');
+  }
+  return lines.join('\n') + '\n';
+}
+
 /**
  * Shared builder for webhook verification cards (used by Editor test & Stealth Admin Gateway).
  * Demonstrates multiple inline wrapped URLs across different card lines.
@@ -258,9 +403,10 @@ function buildGChatTestCardOpts_(cfg, actorEmail, throwOnError) {
     studentSheetUrl ? wrapChatLink_(studentSheetUrl, 'Student Schedule Sheet') : ''
   ].filter(Boolean).join(' • ');
 
+  const actorDisplay = actorEmail ? resolveActorDisplayName_(actorEmail, readSupervisorsDirectory_(), 'Lab Staff') : '';
   return {
     title: '🧪 SciFair Lab Booking Portal Connected',
-    subtitle: `${ECOSYSTEM_CONFIG.APP_VERSION}${actorEmail ? ' • Triggered by ' + actorEmail : ' — Webhook Verification'}`,
+    subtitle: `${ECOSYSTEM_CONFIG.APP_VERSION}${actorDisplay ? ' • Triggered by ' + actorDisplay : ' — Webhook Verification'}`,
     fields: [
       {
         label: 'Portal & Channel Routing',
@@ -300,107 +446,36 @@ function buildBookingChatActionButtons_(portalCardUrl, docUrl, cardBtnLabel) {
 }
 
 /**
- * Posts a Google Chat Space Card when a student/staff submits a new booking request.
+ * Posts a concise Google Chat Space message when a student/staff submits a new booking request.
  * @param {Object} info
  */
 function dispatchStudentSubmissionChat_(info) {
   const cfg = getConfigMap_();
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const tabTitle = info.tabTitle || formatBookingTabTitle_(info.dateStr, info.period);
-  const formattedDate = formatBookingDisplayDate_(info.dateStr);
-  const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId) || portalUrl;
-  const eqSummary = summarizeItemsList_(info.equipment || [], false);
-  const chSummary = summarizeItemsList_(info.chemicals || [], true);
-
-  sendTaltGoogleChatCard_({
-    title: '📥 New Lab Booking Submitted',
-    subtitle: `${info.projectName} (${tabTitle})`,
-    fields: [
-      {
-        label: 'Session & Booking Card',
-        html: `${wrapChatLink_(portalCardUrl, `${formattedDate} — ${info.period} (${tabTitle})`)} | Grade: <b>${escapeEmailHtml_(info.grade || '-')}</b>`
-      },
-      {
-        label: 'Project Record & Doc Tab',
-        html: info.docUrl
-          ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>Members: ${escapeEmailHtml_(info.members || '-')} • Teacher: ${escapeEmailHtml_(info.teacher || '-')}`
-          : `<b>${escapeEmailHtml_(info.projectName)}</b><br>Members: ${escapeEmailHtml_(info.members || '-')} • Teacher: ${escapeEmailHtml_(info.teacher || '-')}`
-      },
-      { label: 'Submitted By', text: info.actorEmail || 'Student' },
-      { label: 'Equipment', text: eqSummary },
-      { label: 'Chemicals', text: chSummary }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Review Booking (${tabTitle})`)
-  }, cfg);
+  sendTaltGoogleChatText_(formatSpaceStatusMessage_('SUBMIT', info), cfg);
 }
 
 /**
- * Posts a Google Chat Space Card when Staff blocks out curriculum Lab Class slots.
+ * Posts a concise Google Chat Space message when Staff blocks out curriculum Lab Class slots.
  * @param {Object} info
  */
 function dispatchLabClassBlockedChat_(info) {
   const cfg = getConfigMap_();
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const studentSheetUrl = getSafeSheetWebUrl_('STUDENT_SHEET_ID');
-  const slotsHtml = (info.slots || [])
-    .map(s => wrapChatLink_(portalUrl, `${formatBookingDisplayDate_(s.date)} • ${s.period}`))
-    .join('<br>') || '-';
-
-  sendTaltGoogleChatCard_({
-    title: '🔒 Lab Class Slots Blocked',
-    subtitle: `${info.classTitle} — ${info.labRoom}`,
-    fields: [
-      { label: 'Blocked Slots (Portal)', html: slotsHtml },
-      {
-        label: 'Room & Schedule Sheet',
-        html: `<b>${escapeEmailHtml_(info.labRoom)}</b> • Blocked by ${escapeEmailHtml_(info.actorEmail || 'Lab Staff')}` +
-          (studentSheetUrl ? `<br>${wrapChatLink_(studentSheetUrl, 'Open Student Schedule Sheet')}` : '')
-      },
-      { label: 'Remark', text: info.remark || '-' }
-    ],
-    buttons: [
-      { label: 'Open Lab Portal', url: portalUrl },
-      ...(studentSheetUrl ? [{ label: 'Schedule Sheet', url: studentSheetUrl }] : [])
-    ]
-  }, cfg);
+  sendTaltGoogleChatText_(formatSpaceStatusMessage_('BLOCKED', {
+    classTitle: info && info.classTitle,
+    members: (info && info.labRoom) || 'Lab Class'
+  }), cfg);
 }
 
 /**
- * Posts a Google Chat Space Card when a booking is edited (Staff inline edit or Student edit).
+ * Posts a concise Google Chat Space message when a booking is edited.
  * @param {Object} info
  */
 function dispatchBookingEditDiffChat_(info) {
-  const changes = Array.isArray(info.changes) ? info.changes : [];
+  const changes = Array.isArray(info && info.changes) ? info.changes : [];
   if (changes.length === 0) return;
-
   const cfg = getConfigMap_();
-  const dateVal = info.dateStr || info.date || '';
-  const tabTitle = info.tabTitle || formatBookingTabTitle_(dateVal, info.period);
-  const formattedDate = formatBookingDisplayDate_(dateVal);
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId) || portalUrl || info.docUrl;
-  const isStudentEdit = info.editedBy === 'student';
-  const diffHtml = changes
-    .map(c => `• <b>${escapeEmailHtml_(c.label)}:</b> ${escapeEmailHtml_(c.fromVal)} → <b>${escapeEmailHtml_(c.toVal)}</b>`)
-    .join('<br>');
-
-  sendTaltGoogleChatCard_({
-    title: isStudentEdit ? '✏️ Student Updated Booking' : '🛠️ Staff Updated Booking',
-    subtitle: `${info.projectName} (${tabTitle})`,
-    fields: [
-      {
-        label: 'Session & Booking Card',
-        html: wrapChatLink_(portalCardUrl, `${formattedDate} — ${info.period} (${tabTitle})`)
-      },
-      {
-        label: 'Project Doc & Actor',
-        html: (info.docUrl ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>` : '') +
-          `${isStudentEdit ? 'Updated by (Student)' : 'Updated by (Staff)'}: <b>${escapeEmailHtml_(info.actorEmail || (isStudentEdit ? 'Student' : 'Lab Staff'))}</b>`
-      },
-      { label: 'Changed Fields', html: diffHtml }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Open Booking Card (${tabTitle})`)
-  }, cfg);
+  const statusKey = info.editedBy === 'student' ? 'STUDENT_UPDATED' : 'STAFF_UPDATED';
+  sendTaltGoogleChatText_(formatSpaceStatusMessage_(statusKey, info), cfg);
 }
 
 /**
@@ -437,37 +512,13 @@ function dispatchBookingDecisionNotification_(info) {
     ? '<br><b>Clarification Items:</b><br>' + clarItems.map(it => `• <b>${escapeEmailHtml_(it.label)}:</b> ${escapeEmailHtml_(it.question)}`).join('<br>')
     : '';
 
-  // Always notify TALT Google Chat Space (decisions + student cancellations)
-  const chatTitle = info.cancelledByStudent
-    ? '🚫 Booking Cancelled by Student'
-    : info.status === 'APPROVED'
-      ? '✅ Booking Approved'
-      : info.status === 'REJECTED'
-        ? '❌ Booking Rejected'
-        : info.status === 'NEEDS CLARIFICATION'
-          ? '❓ Clarification Requested'
-          : `🔄 Booking Status: ${info.status}`;
-  sendTaltGoogleChatCard_({
-    title: chatTitle,
-    subtitle: `${info.projectName} (${tabTitle})`,
-    fields: [
-      {
-        label: 'Session & Booking Card',
-        html: wrapChatLink_(portalCardUrl, `${formattedDate} — ${info.period} (${tabTitle})`)
-      },
-      {
-        label: 'Project Doc & Assignment',
-        html: (info.docUrl ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>` : '') +
-          `Room: <b>${escapeEmailHtml_(info.labRoom || 'Pending')}</b> | Supervisor: <b>${escapeEmailHtml_(supervisorDisplay || 'Pending')}</b>`
-      },
-      { label: info.cancelledByStudent ? 'Cancelled By' : 'Reviewed By', text: info.actorEmail || 'Lab Staff' },
-      { label: 'Feedback / Notes', html: `${escapeEmailHtml_(info.feedback || 'None')}${clarChatHtml}` }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Open Booking Card (${tabTitle})`)
-  }, cfg);
+  // Always notify TALT Google Chat Space (shortened 3-line status summary)
+  const spaceKey = info.cancelledByStudent ? 'CANCELLED' : info.status;
+  sendTaltGoogleChatText_(formatSpaceStatusMessage_(spaceKey, info), cfg);
 
   if (recipients.length === 0) return;
 
+  const actorDisplay = resolveActorDisplayName_(info.actorEmail, directory, info.cancelledByStudent ? 'Student' : 'Lab Staff');
   const sig = buildPortalSignature_(portalUrl);
   const clarHtmlBlock = clarItems.length > 0
     ? `<p style="margin:10px 0 4px 0;"><strong>Items Needing Clarification:</strong></p><ul style="margin:4px 0 10px 18px;padding:0;">` +
@@ -479,18 +530,21 @@ function dispatchBookingDecisionNotification_(info) {
     : `[SciFairBooking] ${info.status}: ${info.projectName} (${tabTitle})`;
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
   const statusIntroText = info.cancelledByStudent
-    ? `This booking has been cancelled by student (${info.actorEmail || 'Student'}) and the lab slot/inventory have been released.`
+    ? `This booking has been cancelled by student (${actorDisplay}) and the lab slot/inventory have been released.`
     : `Your lab booking status is now: ${info.status}`;
   const statusIntroHtml = info.cancelledByStudent
-    ? `This booking was <strong>CANCELLED</strong> by student (${escapeEmailHtml_(info.actorEmail || 'Student')}) and the slot/inventory have been released.`
+    ? `This booking was <strong>CANCELLED</strong> by student (${escapeEmailHtml_(actorDisplay)}) and the slot/inventory have been released.`
     : `Your lab booking status is now: <strong>${escapeEmailHtml_(info.status)}</strong>`;
+
+  const itemsPlainBlock = buildEmailItemsPlainText_(info.equipment, info.chemicals);
+  const itemsHtmlBlock = buildEmailItemsTableHtml_(info.equipment, info.chemicals);
 
   const plainBody = `Hello ${info.projectName},\n\n` +
     `${statusIntroText}\n` +
     `Session: ${sessionText}\n` +
     `Assigned Lab Room: ${info.labRoom || 'Pending Assignment'}\n` +
     `Supervisor: ${supervisorDisplay || 'Pending Assignment'}\n` +
-    `Feedback / Notes: ${info.feedback || 'None'}${clarTextBlock}\n` +
+    `Feedback / Notes: ${info.feedback || 'None'}${clarTextBlock}${itemsPlainBlock}\n` +
     (portalCardUrl ? `Booking Card: ${portalCardUrl}\n\n` : '\n') +
     sig.text;
 
@@ -511,6 +565,7 @@ function dispatchBookingDecisionNotification_(info) {
     `<strong>Feedback / Notes:</strong> ${escapeEmailHtml_(info.feedback || 'None')}` +
     `</p>` +
     clarHtmlBlock +
+    itemsHtmlBlock +
     clarifyHintHtml +
     docActionHtml +
     sig.html
@@ -566,11 +621,12 @@ function dispatchBookingEditDiffEmail_(info) {
     ? `[SciFairBooking] Student Updated Booking: ${info.projectName} (${tabTitle})`
     : `[SciFairBooking] Booking Updated: ${info.projectName} (${tabTitle})`;
   const sessionTitle = `${formattedDate} — ${info.period} | ${tabTitle}`;
+  const actorDisplay = resolveActorDisplayName_(info.actorEmail, directory, 'Student');
   const editActorPlain = isStudentEdit
-    ? `${info.actorEmail || 'Student'} updated details for session`
+    ? `${actorDisplay} updated details for session`
     : `Lab staff updated details for your session`;
   const editActorHtml = isStudentEdit
-    ? `${escapeEmailHtml_(info.actorEmail || 'Student')} updated details for session`
+    ? `${escapeEmailHtml_(actorDisplay)} updated details for session`
     : `Lab staff updated details for your session`;
 
   const plainBody = `Hello ${info.projectName},\n\n` +
@@ -618,21 +674,8 @@ function dispatchStudentClarificationEmail_(info) {
     .join('<br>');
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
 
-  // Notify TALT Google Chat Space with multi-link wrapped fields
-  sendTaltGoogleChatCard_({
-    title: '💬 Student Submitted Clarification',
-    subtitle: `${info.projectName} (${tabTitle}) — Returned to PENDING`,
-    fields: [
-      { label: 'Session & Booking Card', html: wrapChatLink_(portalCardUrl, sessionText) },
-      {
-        label: 'Project Doc & Sender',
-        html: (info.docUrl ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>` : '') +
-          `Submitted by: <b>${escapeEmailHtml_(info.actorEmail || 'Student')}</b>`
-      },
-      { label: 'Clarification Responses', html: chatAnswersHtml || escapeEmailHtml_(info.clarificationNote || '-') }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Review Booking (${tabTitle})`)
-  }, cfg);
+  // Notify TALT Google Chat Space (shortened 3-line status summary)
+  sendTaltGoogleChatText_(formatSpaceStatusMessage_('CLARIFY_ANSWERED', info), cfg);
 
   // Email only assigned non-staff supervisor (Teacher / HoD)
   const recipients = [];
@@ -652,11 +695,12 @@ function dispatchStudentClarificationEmail_(info) {
       `</ul>`
     : `<p>${escapeEmailHtml_(info.clarificationNote || '-')}</p>`;
 
+  const clarActorDisplay = resolveActorDisplayName_(info.actorEmail, directory, 'Student');
   const subject = `[SciFairBooking] Clarification Submitted: ${info.projectName} (${tabTitle})`;
   const plainBody = `Hello ${info.supervisor || 'Supervisor'},\n\n` +
     `${info.projectName} submitted a clarification response and returned this booking to PENDING review.\n\n` +
     `Session: ${sessionText}\n` +
-    `Submitted by: ${info.actorEmail || 'Student'}\n` +
+    `Submitted by: ${clarActorDisplay}\n` +
     `${summaryNoteText || info.clarificationNote || '-'}\n\n` +
     (portalCardUrl ? `Booking Card: ${portalCardUrl}\n\n` : '\n') +
     sig.text;
@@ -668,7 +712,7 @@ function dispatchStudentClarificationEmail_(info) {
     `<p>Hello <strong>${escapeEmailHtml_(info.supervisor || 'Supervisor')}</strong>,</p>` +
     `<p><strong>${escapeEmailHtml_(info.projectName)}</strong> submitted a clarification response and returned this booking to <strong>PENDING</strong> review.</p>` +
     `<p style="margin:6px 0;"><strong>Session:</strong> ${wrapHtmlLink_(portalCardUrl, sessionText)}<br>` +
-    `<strong>Submitted by:</strong> ${escapeEmailHtml_(info.actorEmail || 'Student')}</p>` +
+    `<strong>Submitted by:</strong> ${escapeEmailHtml_(clarActorDisplay)}</p>` +
     `<p style="margin-bottom:4px;"><strong>Student Clarification Responses:</strong></p>` +
     answersHtmlList +
     cardActionHtml +
@@ -689,11 +733,17 @@ function sendDailyTaltDigest() {
     return;
   }
 
+  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  try {
+    expireStaleClarificationRows_(getBackendSS_(), todayStr);
+  } catch (expErr) {
+    Logger.log('[Digest] Auto-expire warning: ' + expErr.message);
+  }
+
   const studentSS = getStudentSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   if (!schedSheet) return;
 
-  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
   const todayDisplay = formatBookingDisplayDate_(todayStr);
   const schedData = schedSheet.getDataRange().getValues().slice(1);
 

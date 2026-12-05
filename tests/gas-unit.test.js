@@ -30,6 +30,9 @@ require(path.resolve(__dirname, 'v330-features.test.js'));
 // 1h. Run comprehensive end-to-end workflows test suite (WF-01..WF-08)
 require(path.resolve(__dirname, 'workflows-e2e.test.js'));
 
+// 1i. Run v3.3.5a / v3.3.5b feature tests
+require(path.resolve(__dirname, 'v335-features.test.js'));
+
 // 2. Validate appsscript.json OAuth scopes against Workspace services used in App_Script/*.js
 const appDir = path.resolve(__dirname, '..', 'App_Script');
 const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'appsscript.json'), 'utf8'));

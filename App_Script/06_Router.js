@@ -470,12 +470,19 @@ function apiGetInitialAppData() {
     const logsSheet = backendSS.getSheetByName('Logs');
 
     const { dateMetaMap, sortedDates: allSchoolDates } = extractScheduleDateMeta_(schedSheet);
-    const lastQueueCol = queueSheet && queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21;
-    const queueReadCols = Math.max(16, lastQueueCol);
+    const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+    if (hasQueueVisibility) {
+      try {
+        expireStaleClarificationRows_(backendSS, todayStr);
+      } catch (expErr) {
+        Logger.log('[Router] Stale clarification expire warning: ' + expErr.message);
+      }
+    }
+    const lastQueueCol = queueSheet && queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24;
+    const queueReadCols = Math.max(24, lastQueueCol);
     const queueData = (queueSheet && queueSheet.getLastRow() > 0)
       ? queueSheet.getRange(1, 1, queueSheet.getLastRow(), queueReadCols).getValues().slice(1)
       : [];
-    const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
 
     const sortedFutureDates = allSchoolDates.filter(d => d >= todayStr);
 
@@ -494,6 +501,9 @@ function apiGetInitialAppData() {
 
     queueData.forEach((r, idx) => {
       const rec = parseQueueRow_(r, idx + 2);
+      if (rec.status === 'NEEDS CLARIFICATION' && rec.date && rec.date < todayStr && !String(rec.bookingId || '').startsWith('BLK-')) {
+        rec.status = 'EXPIRED';
+      }
       const isOwnerProject = roleInfo.isObserver
         ? false
         : matchedProjects.some(p => rec.projectName.startsWith(`${p.projectId}:`) || rec.projectName === p.name);
@@ -501,7 +511,7 @@ function apiGetInitialAppData() {
         myBookings.push(rec);
       }
 
-      if (rec.status !== 'REJECTED') {
+      if (!['REJECTED', 'EXPIRED'].includes(rec.status)) {
         const publicItem = {
           rowNum: rec.rowNum,
           bookingId: rec.bookingId,
@@ -518,7 +528,8 @@ function apiGetInitialAppData() {
           status: rec.status,
           docUrl: rec.docUrl,
           feedback: rec.feedback,
-          tabTitle: rec.tabTitle
+          tabTitle: rec.tabTitle,
+          subject: rec.subject
         };
         if (hasQueueVisibility || isOwnerProject) {
           publicItem.equipment = rec.equipment;
@@ -527,6 +538,8 @@ function apiGetInitialAppData() {
           publicItem.wasteDisposal = rec.wasteDisposal;
           publicItem.notes = rec.notes;
           publicItem.clarificationLog = rec.clarificationLog;
+          publicItem.riskAssessment = rec.riskAssessment;
+          publicItem.sourceBookingId = rec.sourceBookingId;
         }
         activeBookings.push(publicItem);
       }
@@ -605,6 +618,9 @@ function apiGetInitialAppData() {
       taltRadioOrder: ECOSYSTEM_CONFIG.TALT_RADIO_ORDER,
       inventory: inventory,
       rooms: ECOSYSTEM_CONFIG.LAB_ROOMS,
+      labClassSubjects: ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS,
+      riskTopics: ECOSYSTEM_CONFIG.RISK_TOPICS,
+      periodLunchLabels: ECOSYSTEM_CONFIG.PERIOD_LUNCH_LABELS,
       webAppUrl: getPortalWebAppUrl_(cfg),
       supportEmail: String(cfg.SUPPORT_CONTACT_EMAIL || '').trim(),
       appVersion: ECOSYSTEM_CONFIG.APP_VERSION
@@ -689,5 +705,418 @@ function apiGetAvailableStockForSlot(dateStr, period) {
     getActiveUserEmailOrThrow_();
     const stock = getAvailableStockForSlot_(String(dateStr || '').trim(), String(period || '').trim());
     return { data: stock, message: 'Stock retrieved' };
+  });
+}
+
+const ADMIN_DATA_CATEGORIES_ = [
+  'student_bookings', 'lab_classes', 'chemical_prep',
+  'audit_logs', 'inventory', 'projects', 'schedule_temp'
+];
+
+function serializeAdminExportCategory_(category) {
+  const cat = String(category || '').trim();
+  if (!ADMIN_DATA_CATEGORIES_.includes(cat)) {
+    throw new Error('VALIDATION_ERROR: Unsupported export category: ' + cat);
+  }
+  const backendSS = getBackendSS_();
+  const studentSS = getStudentSS_();
+  let records = [];
+
+  if (cat === 'student_bookings' || cat === 'lab_classes') {
+    const qSheet = backendSS.getSheetByName('Queue');
+    if (qSheet && qSheet.getLastRow() >= 2) {
+      const width = Math.max(24, qSheet.getLastColumn ? qSheet.getLastColumn() : 24);
+      const rows = qSheet.getRange(2, 1, qSheet.getLastRow() - 1, width).getValues();
+      records = rows
+        .map((r, i) => parseQueueRow_(r, i + 2))
+        .filter(rec => cat === 'lab_classes'
+          ? String(rec.bookingId || '').startsWith('BLK-')
+          : !String(rec.bookingId || '').startsWith('BLK-'));
+    }
+  } else if (cat === 'chemical_prep') {
+    records = readChemicalPrepLogs_(backendSS).slice().reverse();
+  } else if (cat === 'audit_logs') {
+    const lSheet = backendSS.getSheetByName('Logs');
+    if (lSheet && lSheet.getLastRow() >= 2) {
+      records = lSheet.getDataRange().getValues().slice(1).map(r => ({
+        logTimestamp: r[0] instanceof Date ? Utilities.formatDate(r[0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[0] || ''),
+        reviewer: String(r[1] || '').trim(),
+        bookingId: String(r[2] || '').trim(),
+        date: formatCellDateIso_(r[3]),
+        period: String(r[4] || '').trim(),
+        projectName: String(r[5] || '').trim(),
+        action: String(r[6] || '').trim(),
+        room: String(r[7] || '').trim(),
+        supervisor: String(r[8] || '').trim(),
+        feedback: String(r[9] || '').trim(),
+        docUrl: String(r[10] || '').trim(),
+        tabTitle: String(r[11] || '').trim()
+      }));
+    }
+  } else if (cat === 'inventory') {
+    records = getLabInventoryList_(studentSS);
+  } else if (cat === 'projects') {
+    const pSheet = studentSS.getSheetByName('Projects');
+    if (pSheet && pSheet.getLastRow() >= 2) {
+      const vals = pSheet.getDataRange().getValues();
+      const headers = vals[0].map(h => String(h || '').trim());
+      records = vals.slice(1).filter(r => r.some(c => String(c || '').trim() !== '')).map(r => {
+        const obj = {};
+        headers.forEach((h, i) => { if (h) obj[h] = r[i]; });
+        return obj;
+      });
+    }
+  } else if (cat === 'schedule_temp') {
+    const tSheet = studentSS.getSheetByName('Temp');
+    if (tSheet && tSheet.getLastRow() >= 2) {
+      records = tSheet.getDataRange().getValues().slice(1)
+        .filter(r => String(r[0] || '').trim() !== '')
+        .map(r => ({
+          date: formatCellDateIso_(r[0]),
+          dayType: String(r[1] || '').trim(),
+          bellSchedule: String(r[2] || '').trim()
+        }));
+    }
+  }
+
+  return {
+    schemaVersion: ECOSYSTEM_CONFIG.APP_VERSION,
+    exportedAt: Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+    category: cat,
+    recordCount: records.length,
+    records: records
+  };
+}
+
+function evaluateAdminImportCategory_(category, rawJsonText) {
+  const cat = String(category || '').trim();
+  if (!ADMIN_DATA_CATEGORIES_.includes(cat)) {
+    throw new Error('VALIDATION_ERROR: Unsupported import category: ' + cat);
+  }
+  let parsed = null;
+  try {
+    parsed = typeof rawJsonText === 'string' ? JSON.parse(rawJsonText) : rawJsonText;
+  } catch (e) {
+    throw new Error('VALIDATION_ERROR: Invalid JSON file content');
+  }
+  const records = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.records) ? parsed.records : null);
+  if (!records) {
+    throw new Error('VALIDATION_ERROR: JSON must be an array or an object with a records[] array');
+  }
+  if (parsed && parsed.category && String(parsed.category).trim() !== cat) {
+    throw new Error(`VALIDATION_ERROR: File category "${parsed.category}" does not match selected category "${cat}"`);
+  }
+
+  const backendSS = getBackendSS_();
+  const studentSS = getStudentSS_();
+  const existingKeys = new Set();
+
+  if (cat === 'student_bookings' || cat === 'lab_classes') {
+    const qSheet = backendSS.getSheetByName('Queue');
+    if (qSheet && qSheet.getLastRow() >= 2) {
+      qSheet.getRange(2, 1, qSheet.getLastRow() - 1, 1).getValues().forEach(r => {
+        const k = String(r[0] || '').trim();
+        if (k) existingKeys.add(k);
+      });
+    }
+  } else if (cat === 'chemical_prep') {
+    readChemicalPrepLogs_(backendSS).forEach(b => { if (b.batchId) existingKeys.add(b.batchId); });
+  } else if (cat === 'audit_logs') {
+    const lSheet = backendSS.getSheetByName('Logs');
+    if (lSheet && lSheet.getLastRow() >= 2) {
+      lSheet.getDataRange().getValues().slice(1).forEach(r => {
+        const ts = r[0] instanceof Date ? Utilities.formatDate(r[0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[0] || '');
+        existingKeys.add(`${ts}|${String(r[2] || '').trim()}|${String(r[6] || '').trim()}`);
+      });
+    }
+  } else if (cat === 'inventory') {
+    getLabInventoryList_(studentSS).forEach(it => {
+      if (it.name) existingKeys.add(String(it.name).trim().toLowerCase());
+    });
+  } else if (cat === 'projects') {
+    const pSheet = studentSS.getSheetByName('Projects');
+    if (pSheet && pSheet.getLastRow() >= 2) {
+      const vals = pSheet.getDataRange().getValues();
+      const idx = vals[0].findIndex(h => String(h || '').toLowerCase().includes('project id'));
+      if (idx >= 0) {
+        vals.slice(1).forEach(r => {
+          const id = String(r[idx] || '').trim();
+          if (id) existingKeys.add(id);
+        });
+      }
+    }
+  } else if (cat === 'schedule_temp') {
+    const tSheet = studentSS.getSheetByName('Temp');
+    if (tSheet && tSheet.getLastRow() >= 2) {
+      tSheet.getDataRange().getValues().slice(1).forEach(r => {
+        const d = formatCellDateIso_(r[0]);
+        if (d) existingKeys.add(d);
+      });
+    }
+  }
+
+  const toAdd = [];
+  const skipped = [];
+  const invalid = [];
+  const batchSeenKeys = new Set();
+
+  records.forEach((rec, idx) => {
+    if (!rec || typeof rec !== 'object') {
+      invalid.push({ index: idx, reason: 'Record must be a JSON object' });
+      return;
+    }
+    let key = '';
+    let valid = true;
+    let reason = '';
+
+    if (cat === 'student_bookings' || cat === 'lab_classes') {
+      key = String(rec.bookingId || '').trim();
+      const d = formatCellDateIso_(rec.date);
+      const p = String(rec.period || '').trim();
+      const proj = String(rec.projectName || '').trim();
+      if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !p || !proj) {
+        valid = false;
+        reason = 'Missing bookingId, valid YYYY-MM-DD date, period, or projectName';
+      } else if (cat === 'lab_classes' && !key.startsWith('BLK-')) {
+        valid = false;
+        reason = 'lab_classes records must start with BLK-';
+      } else if (cat === 'student_bookings' && key.startsWith('BLK-')) {
+        valid = false;
+        reason = 'student_bookings cannot contain BLK- lab class records';
+      }
+    } else if (cat === 'chemical_prep') {
+      key = String(rec.batchId || '').trim();
+      if (!key || !String(rec.chemicalName || '').trim()) {
+        valid = false;
+        reason = 'Missing batchId or chemicalName';
+      }
+    } else if (cat === 'audit_logs') {
+      const ts = String(rec.logTimestamp || '').trim();
+      const bId = String(rec.bookingId || '').trim();
+      const act = String(rec.action || '').trim();
+      key = `${ts}|${bId}|${act}`;
+      if (!bId || !act) {
+        valid = false;
+        reason = 'Missing bookingId or action';
+      }
+    } else if (cat === 'inventory') {
+      key = String(rec.name || '').trim().toLowerCase();
+      if (!key || !String(rec.category || '').trim()) {
+        valid = false;
+        reason = 'Missing item name or category';
+      }
+    } else if (cat === 'projects') {
+      const pId = String(rec['Project ID'] || rec.projectId || '').trim();
+      key = pId;
+      if (!pId) {
+        valid = false;
+        reason = 'Missing Project ID';
+      }
+    } else if (cat === 'schedule_temp') {
+      key = formatCellDateIso_(rec.date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !String(rec.dayType || '').trim()) {
+        valid = false;
+        reason = 'Missing valid YYYY-MM-DD date or dayType';
+      }
+    }
+
+    if (!valid) {
+      invalid.push({ index: idx, key: key || '-', reason: reason });
+      return;
+    }
+    if (existingKeys.has(key) || batchSeenKeys.has(key)) {
+      skipped.push(key);
+      return;
+    }
+    batchSeenKeys.add(key);
+    toAdd.push({ key: key, record: rec });
+  });
+
+  return { category: cat, toAdd, skipped, invalid };
+}
+
+/**
+ * Staff RPC: Exports a single data category as structured JSON (PIN-verified).
+ * @param {string} pin
+ * @param {string} category
+ * @returns {Object} Result<T> envelope
+ */
+function apiAdminExportDataCategory(pin, category) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    verifyAdminGatewayPin_(pin);
+    const payload = serializeAdminExportCategory_(category);
+    const stamp = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmm');
+    const fileName = `scifair_${payload.category}_${stamp}.json`;
+    recordUsageStat_('ADMIN_EXPORT', 'StealthAdminGateway', `${payload.category}: ${payload.recordCount} row(s)`, roleInfo.role, email);
+    return {
+      data: {
+        category: payload.category,
+        fileName: fileName,
+        recordCount: payload.recordCount,
+        jsonText: JSON.stringify(payload, null, 2)
+      },
+      message: `Exported ${payload.recordCount} ${payload.category} record(s)`
+    };
+  });
+}
+
+/**
+ * Staff RPC: Dry-run validation & duplicate preview for missing-only JSON import (PIN-verified).
+ * @param {string} pin
+ * @param {string} category
+ * @param {string} jsonText
+ * @returns {Object} Result<T> envelope
+ */
+function apiAdminPreviewImportData(pin, category, jsonText) {
+  return executeRpc_(() => {
+    requireStaffAccess_();
+    verifyAdminGatewayPin_(pin);
+    const evalRes = evaluateAdminImportCategory_(category, jsonText);
+    return {
+      data: {
+        category: evalRes.category,
+        toAddCount: evalRes.toAdd.length,
+        skippedCount: evalRes.skipped.length,
+        invalidCount: evalRes.invalid.length,
+        toAddKeys: evalRes.toAdd.slice(0, 20).map(x => x.key),
+        skippedKeys: evalRes.skipped.slice(0, 20),
+        invalidSamples: evalRes.invalid.slice(0, 20)
+      },
+      message: `Preview ready: ${evalRes.toAdd.length} to add, ${evalRes.skipped.length} duplicate(s) skipped, ${evalRes.invalid.length} invalid`
+    };
+  });
+}
+
+/**
+ * Staff RPC: Appends missing valid records only from JSON import without overwriting existing rows (PIN-verified + locked).
+ * @param {string} pin
+ * @param {string} category
+ * @param {string} jsonText
+ * @returns {Object} Result<T> envelope
+ */
+function apiAdminCommitImportData(pin, category, jsonText) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    verifyAdminGatewayPin_(pin);
+
+    return withScriptLock_(15000, () => {
+      const evalRes = evaluateAdminImportCategory_(category, jsonText);
+      const cat = evalRes.category;
+      const backendSS = getBackendSS_();
+      const studentSS = getStudentSS_();
+      let addedCount = 0;
+
+      if (evalRes.toAdd.length > 0) {
+        if (cat === 'student_bookings' || cat === 'lab_classes') {
+          const qSheet = getValidatedQueueSheet_(backendSS);
+          ensureBackendHeaders_(qSheet, BACKEND_QUEUE_HEADERS_);
+          const rebuildPairs = new Set();
+          evalRes.toAdd.forEach(({ record: rec }) => {
+            const d = formatCellDateIso_(rec.date);
+            const p = String(rec.period || '').trim();
+            qSheet.appendRow([
+              String(rec.bookingId || '').trim(),
+              rec.timestamp || new Date(),
+              d,
+              p,
+              sanitizeFormulaCell_(String(rec.projectName || '')),
+              String(rec.grade || (cat === 'lab_classes' ? 'CLASS' : 'G10')).trim(),
+              sanitizeFormulaCell_(String(rec.members || '')),
+              sanitizeFormulaCell_(String(rec.memberEmails || '')),
+              sanitizeFormulaCell_(String(rec.teacher || '')),
+              String(rec.labRoom || '').trim(),
+              String(rec.supervisor || '').trim(),
+              String(rec.status || (cat === 'lab_classes' ? 'UNAVAILABLE (Lab Class)' : 'PENDING')).trim(),
+              JSON.stringify(Array.isArray(rec.equipment) ? rec.equipment : []),
+              JSON.stringify(Array.isArray(rec.chemicals) ? rec.chemicals : []),
+              String(rec.docUrl || '').trim(),
+              sanitizeFormulaCell_(String(rec.feedback || '')),
+              String(rec.tabTitle || '').trim(),
+              sanitizeFormulaCell_(String(rec.procedure || '')),
+              sanitizeFormulaCell_(String(rec.wasteDisposal || '')),
+              sanitizeFormulaCell_(String(rec.notes || '')),
+              JSON.stringify(Array.isArray(rec.clarificationLog) ? rec.clarificationLog : []),
+              sanitizeFormulaCell_(String(rec.subject || '')),
+              JSON.stringify(Array.isArray(rec.riskAssessment) ? rec.riskAssessment : []),
+              String(rec.sourceBookingId || '').trim()
+            ]);
+            addedCount++;
+            rebuildPairs.add(`${d}|${p}`);
+          });
+          rebuildPairs.forEach(pair => {
+            const parts = pair.split('|');
+            rebuildScheduleSlotRow_(parts[0], parts[1]);
+          });
+        } else if (cat === 'chemical_prep') {
+          const prepSheet = ensureChemicalPrepLogSheet_(backendSS);
+          evalRes.toAdd.forEach(({ record: b }) => {
+            prepSheet.appendRow([
+              b.batchId, b.preparedAt || '', sanitizeFormulaCell_(b.preparedBy || ''),
+              sanitizeFormulaCell_(b.chemicalName || ''), sanitizeFormulaCell_(b.formula || ''),
+              b.cabinetType || '', b.targetMaxConc || '', Number(b.totalUsageMl) || 0,
+              b.flaskSplit || '', Number(b.totalPreparedMl) || 0,
+              sanitizeFormulaCell_(b.soluteUsedText || ''), Number(b.remainingMl) || 0,
+              sanitizeFormulaCell_(b.prepNote || ''), JSON.stringify(Array.isArray(b.includedRequests) ? b.includedRequests : [])
+            ]);
+            addedCount++;
+          });
+        } else if (cat === 'audit_logs') {
+          let lSheet = backendSS.getSheetByName('Logs');
+          if (!lSheet) lSheet = backendSS.insertSheet('Logs');
+          ensureBackendHeaders_(lSheet, BACKEND_LOGS_HEADERS_);
+          evalRes.toAdd.forEach(({ record: l }) => {
+            lSheet.appendRow([
+              l.logTimestamp || new Date(), sanitizeFormulaCell_(l.reviewer || ''), l.bookingId || '',
+              l.date || '', l.period || '', sanitizeFormulaCell_(l.projectName || ''),
+              l.action || '', l.room || '', l.supervisor || '',
+              sanitizeFormulaCell_(l.feedback || ''), l.docUrl || '', l.tabTitle || ''
+            ]);
+            addedCount++;
+          });
+        } else if (cat === 'inventory') {
+          const invSheet = studentSS.getSheetByName('Lab Inventory');
+          if (!invSheet) throw new Error('Lab Inventory sheet not found');
+          evalRes.toAdd.forEach(({ record: it }) => {
+            invSheet.appendRow([
+              it.category || 'Equipment',
+              sanitizeFormulaCell_(it.name || ''),
+              it.type || 'Tool',
+              it.isUnlimited ? 'Unlimited' : (it.totalStock != null ? it.totalStock : 0),
+              it.unit || '',
+              sanitizeFormulaCell_(it.notes || '')
+            ]);
+            addedCount++;
+          });
+        } else if (cat === 'projects') {
+          const pSheet = studentSS.getSheetByName('Projects');
+          if (!pSheet) throw new Error('Projects sheet not found');
+          const headers = pSheet.getRange(1, 1, 1, pSheet.getLastColumn()).getValues()[0].map(h => String(h || '').trim());
+          evalRes.toAdd.forEach(({ record: p }) => {
+            pSheet.appendRow(headers.map(h => sanitizeFormulaCell_(p[h] !== undefined ? p[h] : '')));
+            addedCount++;
+          });
+        } else if (cat === 'schedule_temp') {
+          const tSheet = studentSS.getSheetByName('Temp');
+          if (!tSheet) throw new Error('Temp sheet not found');
+          evalRes.toAdd.forEach(({ record: t }) => {
+            tSheet.appendRow([formatCellDateIso_(t.date), String(t.dayType || '').trim(), String(t.bellSchedule || 'Regular').trim()]);
+            addedCount++;
+          });
+        }
+        SpreadsheetApp.flush();
+      }
+
+      recordUsageStat_('ADMIN_IMPORT', 'StealthAdminGateway', `${cat}: +${addedCount}, skipped ${evalRes.skipped.length}, invalid ${evalRes.invalid.length}`, roleInfo.role, email);
+      return {
+        data: {
+          category: cat,
+          addedCount: addedCount,
+          skippedCount: evalRes.skipped.length,
+          invalidCount: evalRes.invalid.length
+        },
+        message: `Imported ${addedCount} missing record(s) into ${cat} (${evalRes.skipped.length} duplicate(s) skipped, ${evalRes.invalid.length} invalid).`
+      };
+    });
   });
 }

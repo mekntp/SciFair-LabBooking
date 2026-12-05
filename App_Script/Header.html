@@ -1,4 +1,4 @@
-<!-- Header.html: Universal Lab Oops OS Header, Student Simulator Banner, Navigation Bar & Interactive Project Pill (v3.3.4a) -->
+<!-- Header.html: Universal Lab Oops OS Header, Student Simulator Banner, Navigation Bar & Interactive Project Pill (v3.3.5b) -->
 <div class="brand-header">
   <div class="brand-supertick">
     <span class="brand-tag">LAB OOPS OS</span>
@@ -27,6 +27,12 @@
       </div>
     </div>
     <div class="header-user-controls">
+      <button type="button" id="btnHeaderRefresh" class="header-icon-btn" onclick="refreshAppFromHeader(this)" aria-label="Refresh live data" title="Refresh live data">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <polyline points="21 3 21 9 15 9"/>
+        </svg>
+      </button>
       <button type="button" id="btnOnboardingGuide" class="tutorial-help-btn" onclick="startGuidedTutorial({ manual: true })" aria-label="Open Interactive Portal Tutorial" title="Interactive Portal Tutorial">?</button>
       <span class="badge" id="userBadge" onclick="toggleViewMode()" title="">Loading user profile...</span>
     </div>

@@ -4,7 +4,7 @@
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
    * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, formatDateYMD, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5b)
    */
 
   let APP_DATA = {};
@@ -44,11 +44,110 @@
   function getSupervisorDisplayName(rawSup) {
     const clean = String(rawSup || '').trim();
     if (!clean) return '';
+    const lower = clean.toLowerCase();
     const match = (APP_DATA.supervisors || []).find(s =>
-      (s.displayName && s.displayName.toLowerCase() === clean.toLowerCase()) ||
-      (s.name && s.name.toLowerCase() === clean.toLowerCase())
+      (s.email && s.email.toLowerCase() === lower) ||
+      (s.displayName && s.displayName.toLowerCase() === lower) ||
+      (s.name && s.name.toLowerCase() === lower)
     );
-    return match ? (match.displayName || match.name) : clean;
+    if (match) return match.displayName || match.name;
+    if (clean.includes('@')) {
+      return clean.split('@')[0].trim() || 'Lab Staff';
+    }
+    return clean;
+  }
+
+  function maskSupervisorEmailsInText(text) {
+    const raw = String(text || '');
+    if (!raw || !raw.includes('@')) return raw;
+    return raw.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, m => getSupervisorDisplayName(m) || 'Lab Staff');
+  }
+
+  function isClientDistilledWater(rawName) {
+    const clean = String(rawName || '').trim().toLowerCase();
+    if (!clean) return false;
+    return /\bdistilled\s*(water|h2o)\b/i.test(clean) || clean === 'di water' || clean === 'deionized water';
+  }
+
+  function hasClientAutoclaveOrIncubator(equipment, chemicals) {
+    const all = (Array.isArray(equipment) ? equipment : []).concat(Array.isArray(chemicals) ? chemicals : []);
+    return all.some(it => /\b(autoclave|incubator)\b/i.test(String((it && it.name) || '')));
+  }
+
+  function formatClientItemAvailability(item) {
+    const isDistilled = item && isClientDistilledWater(item.name);
+    const isLab = !isDistilled && item && (String(item.fromLab || '').trim() === 'Yes' || String(item.fromLab || '').trim().toLowerCase() === 'ask the lab');
+    const app = isDistilled ? 'Bring own' : String((item && item.approval) || (isLab ? 'Pending' : 'Bring own')).trim();
+    if (isDistilled || !isLab || app === 'Bring own') {
+      return { label: 'Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
+    }
+    if (app === 'Declined') {
+      return { label: 'Declined — Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
+    }
+    if (app === 'Approved') {
+      return { label: 'Lab can provide (Approved)', isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
+    }
+    return { label: 'Requested from lab (Pending TALT review)', isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
+  }
+
+  const CLIENT_RISK_TOPIC_GUIDES = [
+    {
+      topic: 'Chemical Hazards',
+      sub: 'Corrosives, flammables, irritants, toxic fumes, or incompatible mixtures.',
+      example: 'Risk: 1M HCl skin/eye burn | Measure: Wear goggles & gloves; handle in fume hood'
+    },
+    {
+      topic: 'Thermal (Heat & Cold) Hazards',
+      sub: 'Hotplates, boiling liquids, open flames, autoclaves, or dry ice/cryogens.',
+      example: 'Risk: Hotplate/beaker >100°C burn | Measure: Use heat-proof gloves & tongs; keep cords clear'
+    },
+    {
+      topic: 'Sharps & Glassware Hazards',
+      sub: 'Scalpels, needles, razor blades, or fragile/broken glass apparatus.',
+      example: 'Risk: Scalpel cut or broken glass laceration | Measure: Cut away on mat; sweep broken glass into glass bin'
+    },
+    {
+      topic: 'Biological & Microbial Hazards',
+      sub: 'Bacteria, fungi/yeast, mold, soil swabs, allergens, or biological tissue.',
+      example: 'Risk: Agar plate contamination or exposure | Measure: Disinfect bench with 70% ethanol; seal plates & autoclave waste'
+    },
+    {
+      topic: 'Electrical Hazards',
+      sub: 'Power supplies, exposed leads, heating elements, or liquids near outlets.',
+      example: 'Risk: Electric shock near wet bench | Measure: Keep liquids away from outlets; dry hands & check insulation'
+    },
+    {
+      topic: 'Mechanical & Physical Hazards',
+      sub: 'Centrifuges, magnetic stirrers, pressurized vessels, falling weights, or pinch points.',
+      example: 'Risk: Unbalanced centrifuge vibration | Measure: Balance rotor tubes, lock lid before start, tie back hair'
+    }
+  ];
+
+  function renderClientRiskAssessmentTable(tbodyId, existingList) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
+    const topics = (APP_DATA && Array.isArray(APP_DATA.riskTopics) && APP_DATA.riskTopics.length === 6)
+      ? APP_DATA.riskTopics
+      : CLIENT_RISK_TOPIC_GUIDES.map(g => g.topic);
+    const list = Array.isArray(existingList) ? existingList : [];
+    tbody.innerHTML = topics.map((topic, idx) => {
+      const tLow = topic.toLowerCase();
+      const match = list.find(e => e && String(e.topic || '').toLowerCase().trim() === tLow) || list[idx] || {};
+      const guide = CLIENT_RISK_TOPIC_GUIDES[idx] || {};
+      const subHtml = guide.sub ? `<div class="risk-topic-sub">${escapeHtml(guide.sub)}</div>` : '';
+      const exHtml = guide.example ? `<div class="risk-topic-example"><strong>e.g.,</strong> ${escapeHtml(guide.example)}</div>` : '';
+      return `
+        <tr data-topic="${escapeHtml(topic)}">
+          <td>
+            <div class="risk-topic-title">${escapeHtml(topic)}</div>
+            ${subHtml}
+            ${exHtml}
+          </td>
+          <td><input type="text" class="risk-desc-inp" value="${escapeHtml(match.risk || '')}" placeholder="Describe hazard (or leave blank if N/A)"></td>
+          <td><input type="text" class="risk-measure-inp" value="${escapeHtml(match.measure || '')}" placeholder="Safety control / PPE (or leave blank)"></td>
+        </tr>
+      `;
+    }).join('');
   }
 
   function isIosDevice() {
@@ -568,7 +667,7 @@
       if (navCalBtn.classList) navCalBtn.classList.remove('hidden');
     }
     if (navBookBtn && navBookBtn.classList) navBookBtn.classList.toggle('hidden', isObserver);
-    if (navMyBookingsBtn && navMyBookingsBtn.classList) navMyBookingsBtn.classList.toggle('hidden', isObserver);
+    if (navMyBookingsBtn && navMyBookingsBtn.classList) navMyBookingsBtn.classList.toggle('hidden', isObserver || showAdmin);
     if (navApproveBtn && navApproveBtn.classList) navApproveBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navChemPrepBtn && navChemPrepBtn.classList) navChemPrepBtn.classList.toggle('hidden', !showAdmin);
     if (navBlockBtn && navBlockBtn.classList) navBlockBtn.classList.toggle('hidden', !showAdmin);
@@ -630,9 +729,10 @@
         (document.getElementById('logsTab') && !document.getElementById('logsTab').classList.contains('hidden')) ||
         (document.getElementById('statsTab') && !document.getElementById('statsTab').classList.contains('hidden'))
       ))
+    )) || ((isObserver || showAdmin) && (
+      document.getElementById('myBookingsTab') && !document.getElementById('myBookingsTab').classList.contains('hidden')
     )) || (isObserver && (
       (document.getElementById('studentTab') && !document.getElementById('studentTab').classList.contains('hidden')) ||
-      (document.getElementById('myBookingsTab') && !document.getElementById('myBookingsTab').classList.contains('hidden')) ||
       (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
       (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden'))
     ));
@@ -643,20 +743,38 @@
   }
 
   function loadInitialData() {
-    callServer('apiGetInitialAppData')
+    return callServer('apiGetInitialAppData')
       .then(res => {
         hideGlobalSpinner();
         if (res && res.ok && res.data) {
           initForm(res.data);
+          return true;
         } else if (res && res.userEmail) {
           initForm(res);
+          return true;
         } else {
           showAlertModal('Failed to Load Application', (res ? res.message : 'Unknown error'), 'error');
+          return false;
         }
       })
       .catch(err => {
         hideGlobalSpinner();
         showAlertModal('Server Communication Error', err.message || String(err), 'error');
+        throw err;
+      });
+  }
+
+  function refreshAppFromHeader(btn) {
+    if (btn && btn.classList) btn.classList.add('is-spinning');
+    if (btn) btn.disabled = true;
+    return Promise.resolve(loadInitialData())
+      .then(ok => {
+        if (ok) showToast('Live schedule & booking data refreshed.', 'success', 4500);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (btn && btn.classList) btn.classList.remove('is-spinning');
+        if (btn) btn.disabled = false;
       });
   }
 
@@ -664,7 +782,7 @@
     APP_DATA = data;
     window.APP_DATA = data;
 
-    const ver = data.appVersion || 'v3.3.4a';
+    const ver = data.appVersion || 'v3.3.5b';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });
@@ -710,16 +828,27 @@
       if (data.isStaff || data.isTalt) {
         const blockRoomRadios = document.getElementById('blockRoomRadios');
         if (blockRoomRadios) {
-          blockRoomRadios.innerHTML = (data.rooms || []).map((r, idx) => `
+          blockRoomRadios.innerHTML = (data.rooms || []).map(r => `
             <label class="radio-pill">
-              <input type="radio" name="blockRoomRadio" value="${escapeHtml(r)}" ${idx === 0 ? 'checked' : ''}>
+              <input type="radio" name="blockRoomRadio" value="${escapeHtml(r)}">
               <span>${escapeHtml(r)}</span>
             </label>
           `).join('');
         }
+        const subjects = Array.isArray(data.labClassSubjects) ? data.labClassSubjects : [];
+        ['blockSubject', 'manageBlkSubject', 'massEditNewSubject', 'bulkAssignSubjectSelect'].forEach(selId => {
+          const sel = document.getElementById(selId);
+          if (sel) {
+            const firstOpt = selId === 'bulkAssignSubjectSelect' ? '-- Subject (BLK-) --' : '-- Select Subject --';
+            const prev = sel.value || '';
+            sel.innerHTML = `<option value="">${firstOpt}</option>` + subjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+            if (prev && subjects.includes(prev)) sel.value = prev;
+          }
+        });
         if (typeof populateEditDropdowns === 'function') populateEditDropdowns();
         if (typeof renderBlockWeekGrid === 'function') renderBlockWeekGrid();
       }
+      renderClientRiskAssessmentTable('riskAssessmentBody', []);
 
       if (typeof renderApprovalQueue === 'function') renderApprovalQueue();
       if (typeof renderChemicalPrep === 'function') renderChemicalPrep();

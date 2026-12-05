@@ -94,7 +94,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.4a',
+  APP_VERSION: 'v3.3.5b',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -122,8 +122,30 @@ const ECOSYSTEM_CONFIG = {
     'G12': 'P5'
   },
 
+  PERIOD_LUNCH_LABELS: {
+    'P4': 'P4 (G11 Lunch)',
+    'P5': 'P5 (G12 Lunch)',
+    'P6': 'P6 (G10 Lunch)'
+  },
+
+  LAB_CLASS_SUBJECTS: [
+    'Gen.Bio', 'Gen.Chem', 'Gen.Physics', 'Food',
+    'Anatomy11', 'Anatomy12', 'Health10', 'Health12',
+    'AP Bio', 'Int.Sci', 'Sport.Sci', 'AP Chem', 'AP Physics',
+    'SAS', 'Found.Chem', 'Found.Physics', 'Study Hall'
+  ],
+
+  RISK_TOPICS: [
+    'Chemical Hazards',
+    'Thermal (Heat & Cold) Hazards',
+    'Sharps & Glassware Hazards',
+    'Biological & Microbial Hazards',
+    'Electrical Hazards',
+    'Mechanical & Physical Hazards'
+  ],
+
   // Canonical Status Sets
-  QUEUE_STATUSES: ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'REJECTED', 'UNAVAILABLE (Lab Class)'],
+  QUEUE_STATUSES: ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'REJECTED', 'EXPIRED', 'UNAVAILABLE (Lab Class)'],
   SCHED_STATUSES: ['OPEN', 'PARTIAL / PENDING', 'BOOKED', 'UNAVAILABLE (Lab Class)'],
 
   // Lab Oops OS Canonical RBAC Roles (TALT is strictly an organizational team name, not a role string)
@@ -133,7 +155,7 @@ const ECOSYSTEM_CONFIG = {
   TALT_RADIO_ORDER: ['Fern', 'Kris', 'Mek', 'Win', 'Mai'],
 
   CACHE_KEY_CONFIG: 'CONFIG_MAP_V30',
-  CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V330',
+  CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V335B',
   CACHE_TTL_SECONDS: 21600, // 6 Hours
   VOLUMETRIC_FLASK_SIZES: [10, 100, 250, 500, 1000],
   LAB_INVENTORY_NEW_COLS: [
@@ -423,10 +445,12 @@ function getTutorialStatusMap_(forceRefresh = false) {
     for (let i = 1; i < rows.length; i++) {
       const email = String(rows[i][0] || '').replace(/^'/, '').toLowerCase().trim();
       if (!email) continue;
+      const rowVer = String(rows[i][7] || '').trim();
+      const verMatches = rowVer === ECOSYSTEM_CONFIG.APP_VERSION;
       map[email] = {
-        studentDone: rows[i][2] === true || String(rows[i][2]).toUpperCase() === 'TRUE',
-        teacherDone: rows[i][3] === true || String(rows[i][3]).toUpperCase() === 'TRUE',
-        staffDone: rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE'
+        studentDone: verMatches && (rows[i][2] === true || String(rows[i][2]).toUpperCase() === 'TRUE'),
+        teacherDone: verMatches && (rows[i][3] === true || String(rows[i][3]).toUpperCase() === 'TRUE'),
+        staffDone: verMatches && (rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE')
       };
     }
     cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL, JSON.stringify(map), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
@@ -479,9 +503,12 @@ function setUserTutorialStatus_(userEmail, roleLabel, track, action) {
     const rowEmail = String(rows[i][0] || '').replace(/^'/, '').toLowerCase().trim();
     if (rowEmail === cleanEmail) {
       targetRowIdx = i + 1;
-      studentDone = rows[i][2] === true || String(rows[i][2]).toUpperCase() === 'TRUE';
-      teacherDone = rows[i][3] === true || String(rows[i][3]).toUpperCase() === 'TRUE';
-      staffDone = rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE';
+      const verMatches = String(rows[i][7] || '').trim() === ECOSYSTEM_CONFIG.APP_VERSION;
+      if (verMatches) {
+        studentDone = rows[i][2] === true || String(rows[i][2]).toUpperCase() === 'TRUE';
+        teacherDone = rows[i][3] === true || String(rows[i][3]).toUpperCase() === 'TRUE';
+        staffDone = rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE';
+      }
       break;
     }
   }

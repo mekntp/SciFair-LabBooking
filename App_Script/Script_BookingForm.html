@@ -4,7 +4,7 @@
    * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, CLEAPSS concentration limits & grade gating, deterministic apparatus warnings, Autoclave rules, Wed P8 confirm, Auto-Save Draft, Book Again prefill, and submit/edit handlers.
    * @exports isClientLabRequest, normalizeClientConcUnit, convertClientConc, formatCompactClientNum, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, getBookingDraftStorageKey, updateDraftBanner, saveFormDraftNow, scheduleFormDraftSave, restoreFormDraftIfAvailable, clearFormDraft, initBookingDraftListeners, onProjectChange, refreshChemicalPickerCatalogForProject, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, stripAutoclavePrefix, isAutoclaveName, extractAutoclavePurpose, resolveClientStockKey, buildInventoryPickerOptions, toggleAutoclaveTouchInfo, toggleFromLabTouchInfo, syncAutoclaveRowUI, createEquipRowElement, addEquipRow, addEditEquipRow, onQuickPickEquip, toggleEquipInput, updateRowStockHint, createChemRowElement, addChemRow, addEditChemRow, onQuickPickChem, toggleChemInput, onChemStateChange, syncChemRowWithMeta, autoDetectChemState, validateChemRowUI, validateAllChemRowsInForm, toggleWedP8ProceedButton, isWednesdayShortP8Session, collectEquipRows, collectChemRows, checkBookingEquipmentCompleteness, duplicateBookingToForm, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit
    * @dependencies Script_State.html, Script_CalendarViews.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5b)
    */
 
   let DRAFT_SAVE_TIMER = null;
@@ -307,16 +307,22 @@
     const meta = APP_DATA.dateMetaMap[dateVal];
     const p8Label = (meta && meta.bellSchedule && meta.bellSchedule.toLowerCase() === 'wed') ? 'P8 (30min)' : 'P8';
 
+    const pLabels = (APP_DATA && APP_DATA.periodLunchLabels) || {
+      'P4': 'P4 (G11 Lunch)',
+      'P5': 'P5 (G12 Lunch)',
+      'P6': 'P6 (G10 Lunch)'
+    };
+    const formatPeriodLabel = p => pLabels[p] || p;
+
     if (!pSel) return;
     pSel.innerHTML = '';
     if (effectiveIsTalt()) {
       ['P4', 'P5', 'P6'].forEach(p => {
-        const suffix = p === proj.allowedLunch ? ` (${proj.grade} Lunch)` : '';
-        pSel.add(new Option(`${p}${suffix}`, p));
+        pSel.add(new Option(formatPeriodLabel(p), p));
       });
       pSel.add(new Option(`${p8Label} (After-School - All Grades)`, p8Label));
     } else {
-      pSel.add(new Option(`${proj.allowedLunch} (${proj.grade} Lunch)`, proj.allowedLunch));
+      pSel.add(new Option(formatPeriodLabel(proj.allowedLunch), proj.allowedLunch));
       pSel.add(new Option(`${p8Label} (After-School - All Grades)`, p8Label));
     }
     refreshSlotStock();
@@ -531,15 +537,37 @@
     updateRowStockHint(nameInput);
   }
 
+  function syncAutoclaveIncubatorFernBanner() {
+    const banner = document.getElementById('autoclaveIncubatorFernNote');
+    if (!banner || !banner.classList) return;
+    const eqNames = Array.from(document.querySelectorAll('#equipBody .eq-name')).map(el => el.value);
+    const chNames = Array.from(document.querySelectorAll('#chemBody .ch-name')).map(el => el.value);
+    const hasMatch = eqNames.concat(chNames).some(n => /\b(autoclave|incubator)\b/i.test(String(n || '')));
+    banner.classList.toggle('hidden', !hasMatch);
+  }
+
   function updateRowStockHint(input) {
     const tr = input.closest ? input.closest('tr') : null;
     if (!tr || !tr.querySelector) return;
     const isMainForm = Boolean(tr.closest('#equipBody'));
+    const fromSel = tr.querySelector('.eq-from');
+    if (isClientDistilledWater(input.value) && fromSel && fromSel.value === 'Yes') {
+      fromSel.value = 'No, Bring your own';
+      toggleEquipInput(fromSel);
+    }
     syncAutoclaveRowUI(tr, isMainForm);
+    if (isMainForm) syncAutoclaveIncubatorFernBanner();
     const hint = tr.querySelector('.stock-hint');
     if (!hint) return;
-    const fromLab = tr.querySelector('.eq-from').value;
+    const fromLab = fromSel ? fromSel.value : 'No, Bring your own';
     const qtyInput = tr.querySelector('.eq-qty');
+    if (isClientDistilledWater(input.value)) {
+      hint.innerText = 'Distilled water — Student must bring their own (BRING OWN)';
+      if (hint.style) hint.style.color = '#dc2626';
+      if (qtyInput && typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
+      return;
+    }
+    if (hint.style) hint.style.color = '';
     const stockKey = fromLab === 'Yes' ? resolveClientStockKey(LIVE_STOCK, input.value) : null;
     if (stockKey) {
       const avail = LIVE_STOCK[stockKey];
@@ -790,6 +818,12 @@
   function autoDetectChemState(input, resetConcValue) {
     const tr = input && input.closest ? input.closest('tr') : null;
     if (!tr) return;
+    const fromSel = tr.querySelector('.ch-from');
+    if (isClientDistilledWater(input.value) && fromSel && fromSel.value === 'Yes') {
+      fromSel.value = 'No, Bring your own';
+      toggleChemInput(fromSel);
+    }
+    if (tr.closest('#chemBody')) syncAutoclaveIncubatorFernBanner();
     const match = findClientChemMeta(input.value);
     if (match) {
       syncChemRowWithMeta(tr, match, Boolean(resetConcValue));
@@ -973,9 +1007,13 @@
     const procEl = document.getElementById('procedureField');
     const wasteEl = document.getElementById('wasteField');
     const notesEl = document.getElementById('notesField');
+    const srcEl = document.getElementById('sourceBookingIdField');
     if (procEl) procEl.value = source.procedure || '';
     if (wasteEl) wasteEl.value = source.wasteDisposal || '';
     if (notesEl) notesEl.value = source.notes || '';
+    if (srcEl) srcEl.value = source.bookingId || '';
+    renderClientRiskAssessmentTable('riskAssessmentBody', source.riskAssessment || []);
+    syncAutoclaveIncubatorFernBanner();
 
     populateBookingDateDropdown(true);
     saveFormDraftNow();
@@ -984,16 +1022,20 @@
     showToast(`Copied items & procedure from ${source.bookingId || 'previous booking'}. Select a new Date & Period to submit.`, 'info', 9000);
   }
 
-  function showBookingResultModal(bookingId, tabTitle, docUrl) {
+  function showBookingResultModal(bookingId, tabTitle, docUrl, hasFernNote) {
     const safeUrl = safeDocUrl(docUrl);
     const titleEl = document.getElementById('resultModalTitle');
     const bodyEl = document.getElementById('resultModalBody');
     if (titleEl) titleEl.innerText = `✅ Booking Submitted (${bookingId})`;
     if (bodyEl) {
+      const fernBanner = hasFernNote
+        ? `<div style="margin-top:10px; padding:8px 10px; background:#fef3c7; border-left:4px solid #d97706; border-radius:6px; font-size:12.5px; color:#92400e;"><strong>⚠️ Availability Check:</strong> Includes Autoclave / Incubator — please check availability with <b>Ms. Fern</b>.</div>`
+        : '';
       bodyEl.innerHTML = `
         <p style="margin-top:0;">Your booking request has been queued as <strong>PENDING</strong> and added to your Project Google Doc.</p>
         <div class="detail-row"><strong>Booking ID:</strong><span>${renderBookingIdBadge(bookingId, docUrl)}</span></div>
         ${tabTitle ? `<div class="detail-row"><strong>Doc Tab Title:</strong><span>${escapeHtml(tabTitle)}</span></div>` : ''}
+        ${fernBanner}
       `;
     }
     const linkBtn = document.getElementById('resultDocLinkBtn');
@@ -1201,7 +1243,49 @@
       btn.innerText = 'Submit Lab Booking';
       if (btn.dataset) btn.dataset.origHtml = 'Submit Lab Booking';
     }
+    const srcEl = document.getElementById('sourceBookingIdField');
+    if (srcEl) srcEl.value = '';
     restoreFormDraftIfAvailable();
+  }
+
+  function collectRiskAssessmentRows(tbodySelector) {
+    const trs = Array.from(document.querySelectorAll(`${tbodySelector || '#riskAssessmentBody'} tr`));
+    return trs.map(tr => {
+      const topic = tr.getAttribute ? (tr.getAttribute('data-topic') || '') : '';
+      const riskInp = tr.querySelector('.risk-desc-inp');
+      const measInp = tr.querySelector('.risk-measure-inp');
+      return {
+        topic: topic,
+        risk: riskInp ? riskInp.value.trim() : '',
+        measure: measInp ? measInp.value.trim() : ''
+      };
+    });
+  }
+
+  function collectUnlistedLabRequests(equipment, chemicals) {
+    const invList = (APP_DATA && Array.isArray(APP_DATA.inventory)) ? APP_DATA.inventory : [];
+    const isListed = (rawName, cat) => {
+      const clean = stripAutoclavePrefix(rawName).toLowerCase();
+      if (!clean) return false;
+      return invList.some(it => {
+        if (cat && String(it.category || '').toLowerCase() !== cat.toLowerCase()) return false;
+        const n = String(it.name || '').trim().toLowerCase();
+        const f = String(it.formula || '').trim().toLowerCase();
+        return n === clean || (f && `${n} (${f})` === clean);
+      });
+    };
+    const unlisted = [];
+    (equipment || []).forEach(eq => {
+      if (isClientLabRequest(eq.fromLab) && !isClientDistilledWater(eq.name) && !isListed(eq.name, 'Equipment')) {
+        unlisted.push(`Equipment: ${eq.name}`);
+      }
+    });
+    (chemicals || []).forEach(ch => {
+      if (isClientLabRequest(ch.fromLab) && !isClientDistilledWater(ch.name) && !isListed(ch.name, 'Chemical')) {
+        unlisted.push(`Chemical: ${ch.name}`);
+      }
+    });
+    return unlisted;
   }
 
   function handleStudentSubmit(e) {
@@ -1242,7 +1326,9 @@
       chemicals: chemicals,
       procedure: document.getElementById('procedureField').value,
       wasteDisposal: document.getElementById('wasteField').value,
-      notes: document.getElementById('notesField').value
+      notes: document.getElementById('notesField').value,
+      riskAssessment: collectRiskAssessmentRows('#riskAssessmentBody'),
+      sourceBookingId: (document.getElementById('sourceBookingIdField') ? document.getElementById('sourceBookingIdField').value : '').trim()
     };
 
     const continueSubmission = function() {
@@ -1256,7 +1342,8 @@
             chemicals: chemicals,
             procedure: payload.procedure,
             wasteDisposal: payload.wasteDisposal,
-            notes: payload.notes
+            notes: payload.notes,
+            riskAssessment: payload.riskAssessment
           })
         ).then(res => {
           setGlobalLoading(false);
@@ -1282,6 +1369,22 @@
       executeStudentBookingSubmission(payload);
     };
 
+    const runUnlistedOrSubmit = function() {
+      const unlistedItems = collectUnlistedLabRequests(equipment, chemicals);
+      if (unlistedItems.length > 0) {
+        showConfirmModal(
+          'Unlisted Lab Request Notice',
+          'The following item(s) are not listed in Lab Inventory:\n• ' + unlistedItems.join('\n• ') +
+          '\n\nThey may not be provided by the lab. Please check each item\'s approval status after TALT review — you may need to bring them yourself.',
+          { isConfirm: true, okText: 'Acknowledge & Submit', cancelText: 'Go Back & Edit', tone: 'warn' }
+        ).then(ack => {
+          if (ack) continueSubmission();
+        });
+        return;
+      }
+      continueSubmission();
+    };
+
     const equipWarnings = checkBookingEquipmentCompleteness(equipment, chemicals);
     if (equipWarnings.length > 0) {
       showConfirmModal(
@@ -1289,12 +1392,12 @@
         equipWarnings.join('\n\n') + '\n\nClick "Go Back & Add Equipment" to add missing items, or "Proceed Anyway" to submit as-is.',
         { isConfirm: true, okText: 'Proceed Anyway', cancelText: 'Go Back & Add Equipment', tone: 'warn' }
       ).then(proceed => {
-        if (proceed) continueSubmission();
+        if (proceed) runUnlistedOrSubmit();
       });
       return;
     }
 
-    continueSubmission();
+    runUnlistedOrSubmit();
   }
 
   function executeStudentBookingSubmission(payload) {
@@ -1313,12 +1416,15 @@
         document.getElementById('procedureField').value = '';
         document.getElementById('wasteField').value = '';
         document.getElementById('notesField').value = '';
+        if (document.getElementById('sourceBookingIdField')) document.getElementById('sourceBookingIdField').value = '';
+        renderClientRiskAssessmentTable('riskAssessmentBody', []);
         document.getElementById('equipBody').innerHTML = '';
         document.getElementById('chemBody').innerHTML = '';
         addEquipRow();
         addChemRow();
+        syncAutoclaveIncubatorFernBanner();
         validateAllChemRowsInForm();
-        showBookingResultModal(bookingId, tabTitle, docUrl);
+        showBookingResultModal(bookingId, tabTitle, docUrl, hasClientAutoclaveOrIncubator(payload.equipment, payload.chemicals));
         showToast(`Booking ${bookingId} submitted and added to your Google Doc.`, 'success', 9500);
         loadInitialData();
       } else {

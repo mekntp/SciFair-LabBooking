@@ -2,9 +2,9 @@
   /**
    * @file Script_StaffWorkflows.html
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
-   * @exports renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
+   * @exports renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, addBlockSlot, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, formatLogItemsCompactCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.4a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5b)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
@@ -64,6 +64,7 @@
     const baseP = String(period || '').startsWith('P8') ? 'P8' : String(period || '').trim();
     const roomCounts = {};
     const supCounts = {};
+    const labClassSupMap = {};
     (APP_DATA.activeBookings || []).forEach(b => {
       if (Number(b.rowNum) === Number(excludeRowNum)) return;
       const bP = String(b.period || '').startsWith('P8') ? 'P8' : String(b.period || '').trim();
@@ -81,9 +82,15 @@
         if (supEntry && supEntry.name) {
           supCounts[supEntry.name.toLowerCase()] = (supCounts[supEntry.name.toLowerCase()] || 0) + 1;
         }
+        const isBlkSlot = String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)';
+        if (isBlkSlot && supDisp.toLowerCase() !== 'staff') {
+          const blkDesc = `${b.projectName || b.bookingId}${b.labRoom ? ' (' + b.labRoom + ')' : ''}`;
+          labClassSupMap[supDisp.toLowerCase()] = blkDesc;
+          if (supEntry && supEntry.name) labClassSupMap[supEntry.name.toLowerCase()] = blkDesc;
+        }
       }
     });
-    return { roomCounts, supCounts };
+    return { roomCounts, supCounts, labClassSupMap };
   }
 
   function getApprovalColorClass(val) {
@@ -107,6 +114,23 @@
         if (kind === 'Yes' && sel.value === 'Approved') p.classList.add('active-yes');
         if (kind === 'No' && (sel.value === 'Bring own' || sel.value === 'Declined')) p.classList.add('active-no');
       });
+    }
+    const tr = sel.closest ? sel.closest('tr') : null;
+    if (tr && tr.classList) {
+      const isBringOwn = sel.value === 'Bring own' || sel.value === 'Declined';
+      tr.classList.toggle('rev-row-bring-own', isBringOwn);
+      tr.classList.toggle('rev-row-lab-request', !isBringOwn);
+      const availEl = tr.querySelector('.rev-item-avail-text');
+      if (availEl) {
+        availEl.className = 'rev-item-avail-text ' + (isBringOwn ? 'txt-bring-own' : 'txt-lab-provide');
+        availEl.innerText = sel.value === 'Bring own'
+          ? 'Student must bring their own'
+          : sel.value === 'Declined'
+            ? 'Declined — Student must bring their own'
+            : sel.value === 'Approved'
+              ? 'Lab can provide (Approved)'
+              : 'Requested from lab (Pending TALT review)';
+      }
     }
   }
 
@@ -276,7 +300,30 @@
       <div><strong>Tab ID:</strong> ${renderBookingIdBadge(item.bookingId, item.docUrl)}</div>
     `;
 
+    const sourceId = String(item.sourceBookingId || '').trim();
+    const sourceRec = sourceId
+      ? ((APP_DATA.allQueueRecords || []).find(r => r.bookingId === sourceId) || (APP_DATA.activeBookings || []).find(r => r.bookingId === sourceId) || null)
+      : null;
+    const srcBox = document.getElementById('revSourceContextBox');
+    if (srcBox) {
+      if (sourceRec) {
+        const srcSup = getSupervisorDisplayName(sourceRec.supervisor) || sourceRec.supervisor || '-';
+        srcBox.innerHTML = `<strong>🔁 Continued from ${escapeHtml(sourceRec.bookingId)}</strong> (${escapeHtml(sourceRec.status)} • ${escapeHtml(sourceRec.labRoom || '-')} • ${escapeHtml(srcSup)})` +
+          (sourceRec.feedback ? `<div style="margin-top:3px;"><strong>Prior Staff Feedback:</strong> ${escapeHtml(maskSupervisorEmailsInText(sourceRec.feedback))}</div>` : '') +
+          (sourceRec.notes ? `<div style="margin-top:2px;"><strong>Prior Student Notes:</strong> ${escapeHtml(sourceRec.notes)}</div>` : '');
+        if (srcBox.classList) srcBox.classList.remove('hidden');
+      } else {
+        if (srcBox.classList) srcBox.classList.add('hidden');
+        srcBox.innerHTML = '';
+      }
+    }
+    const fernBox = document.getElementById('revFernNoteBox');
+    if (fernBox && fernBox.classList) {
+      fernBox.classList.toggle('hidden', !hasClientAutoclaveOrIncubator(item.equipment, item.chemicals));
+    }
+
     const occ = computeSlotOccupancyCounts(item.date, item.period, rowNum);
+    const conflictNames = [];
 
     document.getElementById('revRoomRadios').innerHTML = (APP_DATA.rooms || []).map(r => {
       const cnt = occ.roomCounts[r] || 0;
@@ -309,11 +356,16 @@
     document.getElementById('revSupRadios').innerHTML = taltList.map(tName => {
       const supVal = getSupervisorDisplayName(tName) || tName;
       const cnt = occ.supCounts[supVal.toLowerCase()] || occ.supCounts[tName.toLowerCase()] || 0;
-      const checked = existingShortLower === tName.toLowerCase() ? 'checked' : '';
+      const blkConflict = (occ.labClassSupMap && (occ.labClassSupMap[supVal.toLowerCase()] || occ.labClassSupMap[tName.toLowerCase()])) || '';
+      if (blkConflict) conflictNames.push(`${supVal}: ${blkConflict}`);
+      const checked = !blkConflict && existingShortLower === tName.toLowerCase() ? 'checked' : '';
+      const disabledAttr = blkConflict ? 'disabled' : '';
+      const pillTitle = blkConflict ? ` title="Unavailable — supervising Lab Class: ${escapeHtml(blkConflict)}"` : '';
+      const tag = blkConflict ? ' 🔒 Lab Class' : ` (${cnt})`;
       return `
-        <label class="radio-pill">
-          <input type="radio" name="revSupRadio" value="${escapeHtml(supVal)}" onchange="onReviewSupRadioChange(this.value)" ${checked}>
-          <span>${escapeHtml(tName)} (${cnt})</span>
+        <label class="radio-pill" style="${blkConflict ? 'opacity:0.5; cursor:not-allowed; background:#f1f5f9;' : ''}"${pillTitle}>
+          <input type="radio" name="revSupRadio" value="${escapeHtml(supVal)}" onchange="onReviewSupRadioChange(this.value)" ${checked} ${disabledAttr}>
+          <span>${escapeHtml(tName)}${tag}</span>
         </label>
       `;
     }).join('') + `
@@ -323,31 +375,54 @@
       </label>
     `;
 
+    const conflictWarnEl = document.getElementById('revSupConflictWarn');
+    if (conflictWarnEl) {
+      if (conflictNames.length > 0) {
+        conflictWarnEl.innerText = 'Unavailable (Supervising Lab Class): ' + conflictNames.join(' • ');
+        if (conflictWarnEl.classList) conflictWarnEl.classList.remove('hidden');
+      } else {
+        conflictWarnEl.innerText = '';
+        if (conflictWarnEl.classList) conflictWarnEl.classList.add('hidden');
+      }
+    }
+
     const teacherSel = document.getElementById('revSupTeacher');
     teacherSel.innerHTML = ['<option value="">-- Select Teacher --</option>']
       .concat(teacherSupervisors.map(s => {
         const supDisplay = s.displayName || s.name;
         const cnt = occ.supCounts[supDisplay.toLowerCase()] || occ.supCounts[String(s.name || '').toLowerCase()] || 0;
-        const isSelected = existingSup && (existingSup.toLowerCase() === supDisplay.toLowerCase() || existingSup.toLowerCase() === String(s.name || '').toLowerCase());
-        return `<option value="${escapeHtml(supDisplay)}" ${isSelected ? 'selected' : ''}>${escapeHtml(supDisplay)} (${cnt})</option>`;
+        const blkConflict = (occ.labClassSupMap && (occ.labClassSupMap[supDisplay.toLowerCase()] || occ.labClassSupMap[String(s.name || '').toLowerCase()])) || '';
+        const isSelected = !blkConflict && existingSup && (existingSup.toLowerCase() === supDisplay.toLowerCase() || existingSup.toLowerCase() === String(s.name || '').toLowerCase());
+        return `<option value="${escapeHtml(supDisplay)}" ${isSelected ? 'selected' : ''} ${blkConflict ? 'disabled' : ''}>${escapeHtml(supDisplay)}${blkConflict ? ' (Unavailable — Lab Class)' : ` (${cnt})`}</option>`;
       }))
       .join('');
     document.getElementById('revSupTeacherWrap').classList.toggle('hidden', !isExistingTeacher);
 
     const eqBody = document.getElementById('revEquipBody');
     const eqList = Array.isArray(item.equipment) ? item.equipment : [];
+    const findSourceMatch = (arr, rawName) => Array.isArray(arr)
+      ? arr.find(x => x && String(x.name || '').trim().toLowerCase() === String(rawName || '').trim().toLowerCase())
+      : null;
+
     if (eqList.length === 0) {
       eqBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b;">No equipment requested</td></tr>';
     } else {
       eqBody.innerHTML = eqList.map((eq, idx) => {
-        const askedLab = isClientLabRequest(eq.fromLab);
-        const defApp = eq.approval || (askedLab ? 'Pending' : 'Bring own');
+        const isDistilled = isClientDistilledWater(eq.name);
+        const askedLab = !isDistilled && isClientLabRequest(eq.fromLab);
+        const defApp = isDistilled ? 'Bring own' : (eq.approval || (askedLab ? 'Pending' : 'Bring own'));
+        const avail = formatClientItemAvailability(Object.assign({}, eq, { approval: defApp }));
+        const prevItem = sourceRec ? findSourceMatch(sourceRec.equipment, eq.name) : null;
+        const prevBadge = prevItem ? `<div style="font-size:10.5px; color:#1e40af; margin-top:2px;">Prev: <b>${escapeHtml(prevItem.approval || '-')}</b>${prevItem.remark ? ' — ' + escapeHtml(prevItem.remark) : ''}</div>` : '';
         const cKey = `eq_${idx}`;
         const label = `Equipment: ${eq.name} (x${eq.qty})`;
         return `
-          <tr data-idx="${idx}">
-            <td>${askedLab ? '<span style="color:#0369a1; font-weight:700;">Ask the lab</span>' : 'No, Bring own'}</td>
-            <td><b>${escapeHtml(eq.name)}</b></td>
+          <tr data-idx="${idx}" class="${avail.rowCls}">
+            <td>
+              ${askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab</span>' : '<span class="txt-bring-own">No, Bring own</span>'}
+              <div class="rev-item-avail-text ${avail.cls}" style="font-size:10.5px; margin-top:2px;">${escapeHtml(avail.label)}</div>
+            </td>
+            <td><b>${escapeHtml(eq.name)}</b>${prevBadge}</td>
             <td>${escapeHtml(eq.qty)}</td>
             <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
             <td><input type="text" class="rev-item-remark" value="${escapeHtml(eq.remark || '')}" placeholder="Item comment..."></td>
@@ -366,8 +441,12 @@
       chBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No chemicals requested</td></tr>';
     } else {
       chBody.innerHTML = chList.map((ch, idx) => {
-        const askedLab = isClientLabRequest(ch.fromLab);
-        const defApp = ch.approval || (askedLab ? 'Pending' : 'Bring own');
+        const isDistilled = isClientDistilledWater(ch.name);
+        const askedLab = !isDistilled && isClientLabRequest(ch.fromLab);
+        const defApp = isDistilled ? 'Bring own' : (ch.approval || (askedLab ? 'Pending' : 'Bring own'));
+        const avail = formatClientItemAvailability(Object.assign({}, ch, { approval: defApp }));
+        const prevItem = sourceRec ? findSourceMatch(sourceRec.chemicals, ch.name) : null;
+        const prevBadge = prevItem ? `<div style="font-size:10.5px; color:#1e40af; margin-top:2px;">Prev: <b>${escapeHtml(prevItem.approval || '-')}</b>${prevItem.remark ? ' — ' + escapeHtml(prevItem.remark) : ''}</div>` : '';
         const concRaw = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
         const stDisp = (ch.state === 'Liquid' && concRaw) ? `${ch.state} (${concRaw})` : (ch.state || '-');
         const taltBadgeHtml = computeClientRevChemTaltBadgeHtml(ch);
@@ -375,9 +454,12 @@
         const cKey = `ch_${idx}`;
         const label = `Chemical: ${ch.name} (${qtyDisp})`;
         return `
-          <tr data-idx="${idx}">
-            <td>${askedLab ? '<span style="color:#0369a1; font-weight:700;">Ask the lab</span>' : 'No, Bring own'}</td>
-            <td><b>${renderChemNameWithHazcard(ch.name)}</b></td>
+          <tr data-idx="${idx}" class="${avail.rowCls}">
+            <td>
+              ${askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab</span>' : '<span class="txt-bring-own">No, Bring own</span>'}
+              <div class="rev-item-avail-text ${avail.cls}" style="font-size:10.5px; margin-top:2px;">${escapeHtml(avail.label)}</div>
+            </td>
+            <td><b>${renderChemNameWithHazcard(ch.name)}</b>${prevBadge}</td>
             <td>${escapeHtml(stDisp)}${taltBadgeHtml}</td>
             <td>${escapeHtml(qtyDisp)}</td>
             <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
@@ -625,6 +707,7 @@
       return;
     }
     const title = document.getElementById('blockTitle').value.trim();
+    const subject = document.getElementById('blockSubject') ? document.getElementById('blockSubject').value : '';
     const roomRadio = document.querySelector('#blockRoomRadios input[name="blockRoomRadio"]:checked');
     const labRoom = roomRadio ? roomRadio.value : '';
     if (!title || !labRoom || BLOCK_SLOTS.length === 0) {
@@ -643,6 +726,7 @@
     withButtonLock(submitEl, '⏳ Blocking Slots...', () =>
       callServer('apiBlockLabClassSlots', {
         classTitle: title,
+        subject: subject,
         labRoom: labRoom,
         slots: BLOCK_SLOTS,
         equipment: equipment,
@@ -728,6 +812,15 @@
     const countBadge = document.getElementById('bookedBlkCountBadge');
     if (countBadge) countBadge.innerText = String(allBlks.length);
 
+    const massTitleSel = document.getElementById('massEditTitleSelect');
+    if (massTitleSel) {
+      const prevT = massTitleSel.value || '';
+      const distinctTitles = [...new Set(allBlks.map(b => b.projectName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      massTitleSel.innerHTML = '<option value="">-- Select Lab Class Title --</option>' +
+        distinctTitles.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+      if (prevT && distinctTitles.includes(prevT)) massTitleSel.value = prevT;
+    }
+
     const roomFilter = document.getElementById('blkFilterRoom');
     if (roomFilter && typeof roomFilter.add === 'function') {
       const prevRoom = roomFilter.value || '';
@@ -758,16 +851,17 @@
     tbody.innerHTML = filtered.map(b => {
       const supDisp = getSupervisorDisplayName(b.supervisor) || b.supervisor || 'Staff';
       const eqHtml = formatLogItemsCell(b.equipment, b.equipmentSummary, false);
+      const subjBadge = b.subject ? `<div style="margin-top:2px;"><span class="badge-chip" style="background:#ede9fe; color:#5b21b6;">${escapeHtml(b.subject)}</span></div>` : '';
       return `
         <tr>
           <td style="white-space:nowrap;">
             <b>${escapeHtml(formatFrontendDate(b.date))}</b> (${escapeHtml(b.period)})<br>
             <span class="booking-id-pill">${escapeHtml(b.bookingId)}</span>
           </td>
-          <td><b>${escapeHtml(b.projectName)}</b></td>
+          <td><b>${escapeHtml(b.projectName)}</b>${subjBadge}</td>
           <td><b>${escapeHtml(b.labRoom || '-')}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisp)}</span></td>
           <td style="font-size:12px;">${eqHtml}</td>
-          <td style="font-size:12px;">${escapeHtml(b.feedback || '-')}</td>
+          <td style="font-size:12px;">${escapeHtml(maskSupervisorEmailsInText(b.feedback || '-'))}</td>
           <td style="white-space:nowrap;">
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="openLabClassManageModal(${Number(b.rowNum)})">View / Edit</button>
@@ -777,6 +871,51 @@
         </tr>
       `;
     }).join('');
+  }
+
+  async function previewAndMassEditSubject() {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const titleSel = document.getElementById('massEditTitleSelect');
+    const subjSel = document.getElementById('massEditNewSubject');
+    const matchTitle = titleSel ? titleSel.value.trim() : '';
+    const subject = subjSel ? subjSel.value.trim() : '';
+    if (!matchTitle || !subject) {
+      showAlertModal('Selection Required', 'Please select both a Lab Class Title and a target Subject.', 'warn');
+      return;
+    }
+    const matching = (APP_DATA.allQueueRecords || []).filter(r =>
+      String(r.bookingId || '').startsWith('BLK-') &&
+      String(r.projectName || '').trim().toLowerCase() === matchTitle.toLowerCase()
+    );
+    if (matching.length === 0) {
+      showAlertModal('No Matching Slots', 'No Lab Class slots match that title.', 'warn');
+      return;
+    }
+    const previewLines = matching.slice(0, 8).map(m => `• ${formatFrontendDate(m.date)} (${m.period}) — ${m.labRoom} [Current: ${m.subject || 'None'}]`);
+    if (matching.length > 8) previewLines.push(`...and ${matching.length - 8} more slot(s)`);
+    const ok = await showConfirmModal(
+      `Mass-Update Subject (${matching.length} Slot${matching.length > 1 ? 's' : ''})`,
+      `Set Subject to "${subject}" for all ${matching.length} slot(s) titled "${matchTitle}"?\n\n${previewLines.join('\n')}`,
+      { isConfirm: true, okText: 'Apply Subject to All', tone: 'info' }
+    );
+    if (!ok) return;
+    showGlobalSpinner('Updating Lab Class Subjects...', `Setting "${subject}" across ${matching.length} slot(s)`);
+    callServer('apiMassUpdateLabClassSubject', {
+      matchTitle: matchTitle,
+      subject: subject,
+      rowNums: matching.map(m => Number(m.rowNum))
+    }).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        showToast(res.message || 'Subjects updated.', 'success', 9000);
+        loadInitialData();
+      } else {
+        showAlertModal('Mass Edit Failed', (res ? res.message : 'Unable to update subjects'), 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', (err && err.message) || 'Mass update failed', 'error');
+    });
   }
 
   function addManageBlkEquipRow(item) {
@@ -807,6 +946,8 @@
     document.getElementById('manageBlkModalTitle').innerText = `🏫 Manage Lab Class: ${rec.bookingId}`;
     document.getElementById('manageBlkModalSub').innerText = `${formatFrontendDate(rec.date)} (${rec.period}) • ${rec.labRoom || 'Unassigned'}`;
     document.getElementById('manageBlkTitle').value = rec.projectName || '';
+    const subjSel = document.getElementById('manageBlkSubject');
+    if (subjSel) subjSel.value = rec.subject || '';
     document.getElementById('manageBlkRemark').value = rec.feedback || '';
 
     const dateSel = document.getElementById('manageBlkDate');
@@ -833,11 +974,17 @@
 
     const supSel = document.getElementById('manageBlkSup');
     if (supSel) {
+      const occ = computeSlotOccupancyCounts(rec.date, rec.period, rec.rowNum);
       supSel.innerHTML = '';
       supSel.add(new Option('Staff', 'Staff'));
       (APP_DATA.supervisors || []).forEach(s => {
         const lbl = s.displayName || s.name;
-        if (lbl && lbl !== 'Staff') supSel.add(new Option(lbl, lbl));
+        if (lbl && lbl !== 'Staff') {
+          const blkConflict = occ.labClassSupMap && (occ.labClassSupMap[lbl.toLowerCase()] || occ.labClassSupMap[String(s.name || '').toLowerCase()]);
+          const opt = new Option(blkConflict ? `${lbl} (Unavailable — Lab Class)` : lbl, lbl);
+          if (blkConflict) opt.disabled = true;
+          supSel.add(opt);
+        }
       });
       supSel.value = getSupervisorDisplayName(rec.supervisor) || rec.supervisor || 'Staff';
     }
@@ -865,6 +1012,7 @@
     if (isObserverView() || !effectiveIsTalt()) return;
     const rowNum = Number(document.getElementById('manageBlkRowNum').value);
     const classTitle = document.getElementById('manageBlkTitle').value.trim();
+    const subject = document.getElementById('manageBlkSubject') ? document.getElementById('manageBlkSubject').value : '';
     const date = document.getElementById('manageBlkDate').value;
     const period = document.getElementById('manageBlkPeriod').value;
     const labRoom = document.getElementById('manageBlkRoom').value;
@@ -889,6 +1037,7 @@
         rowNum,
         action: 'update',
         classTitle,
+        subject,
         date,
         period,
         labRoom,
@@ -1128,6 +1277,7 @@
   function getStatusTagClass(status) {
     const st = String(status || '').toUpperCase();
     if (st.includes('APPROVED')) return 'st-APPROVED';
+    if (st === 'EXPIRED') return 'st-EXPIRED';
     if (st.includes('REJECTED') || st.includes('UNAVAILABLE')) return 'st-REJECTED';
     if (st.includes('CLARIF')) return 'st-CLARIFY';
     return 'st-PENDING';
@@ -1145,6 +1295,36 @@
     }
     const clean = String(fallbackText || '').trim();
     return clean ? `<span style="color:#475569;">${escapeHtml(clean)}</span>` : '<span style="color:#94a3b8;">None</span>';
+  }
+
+  function formatLogItemsCompactCell(items, fallbackText, isChem, rowNum, focusKey) {
+    const label = isChem ? 'Chem' : 'Eq';
+    const hasItems = Array.isArray(items) && items.length > 0;
+    let previewHtml = '<span style="color:#94a3b8;">None</span>';
+    let showExpand = false;
+    if (hasItems) {
+      const joined = items.map(it => {
+        const prefix = isClientLabRequest(it.fromLab) ? '[Ask Lab]' : '[Own]';
+        const concRaw = it.desiredConcValue ? `${it.desiredConcValue} ${it.desiredConcUnit || ''}`.trim() : (it.concentration || '');
+        const conc = (isChem && it.state === 'Liquid' && concRaw) ? ` (${concRaw})` : '';
+        const unit = isChem ? ` ${it.unit || (it.state === 'Liquid' ? 'mL' : 'g')}` : '';
+        return `${prefix} ${it.name}${conc} × ${it.qty}${unit}`;
+      }).join(', ');
+      previewHtml = `<div class="log-cell-clamp" title="${escapeHtml(joined)}"><strong>${label} (${items.length}):</strong> ${escapeHtml(joined)}</div>`;
+      showExpand = true;
+    } else {
+      const clean = String(fallbackText || '').trim();
+      if (clean && clean !== 'None') {
+        previewHtml = `<div class="log-cell-clamp" style="color:#475569;" title="${escapeHtml(clean)}"><strong>${label}:</strong> ${escapeHtml(clean)}</div>`;
+        showExpand = true;
+      } else {
+        previewHtml = `<div style="color:#94a3b8;"><strong>${label}:</strong> None</div>`;
+      }
+    }
+    const expandBtn = showExpand
+      ? `<button type="button" class="log-expand-btn" onclick="openObserverQueueDetail(${Number(rowNum)}, '${escapeHtml(focusKey)}')" title="Open modal & scroll to ${label}">Expand &#8599;</button>`
+      : '';
+    return `<div class="log-item-row"><div style="min-width:0; flex:1;">${previewHtml}</div>${expandBtn}</div>`;
   }
 
   function setLogStatusFilter(statusVal) {
@@ -1166,6 +1346,7 @@
         'NEEDS CLARIFICATION': 0,
         'APPROVED': 0,
         'REJECTED': 0,
+        'EXPIRED': 0,
         'UNAVAILABLE (Lab Class)': 0
       };
       allRecs.forEach(r => { if (counts[r.status] !== undefined) counts[r.status]++; });
@@ -1175,6 +1356,7 @@
         { val: 'NEEDS CLARIFICATION', label: 'Needs Clarify' },
         { val: 'APPROVED', label: 'Approved' },
         { val: 'REJECTED', label: 'Rejected' },
+        { val: 'EXPIRED', label: 'Expired' },
         { val: 'UNAVAILABLE (Lab Class)', label: 'Lab Class' }
       ];
       pillsBox.innerHTML = specs.map(sp => `
@@ -1222,31 +1404,51 @@
       return Number(b.rowNum || 0) - Number(a.rowNum || 0);
     });
 
+    const isObserver = isObserverView();
+    const bulkBar = document.getElementById('logBulkToolbar');
+    const selectAllTh = document.getElementById('logSelectAllTh');
+    if (bulkBar && bulkBar.classList) bulkBar.classList.toggle('hidden', isObserver);
+    if (selectAllTh && selectAllTh.classList) selectAllTh.classList.toggle('hidden', isObserver);
+    populateBulkTaltSelect();
+
     if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b; padding:20px;">No matching bookings found for the selected filters.</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="${isObserver ? 7 : 8}" style="text-align:center; color:#64748b; padding:20px;">No matching bookings found for the selected filters.</td></tr>`;
+      updateBulkToolbarSelectionUI();
       return;
     }
 
-    const isObserver = isObserverView();
+    window.LOG_VISIBLE_ROW_NUMS = rows.map(r => Number(r.rowNum));
     tbody.innerHTML = rows.map(r => {
+      const rNum = Number(r.rowNum);
       const supDisplay = getSupervisorDisplayName(r.supervisor);
-      const eqHtml = formatLogItemsCell(r.equipment, r.equipmentSummary, false);
-      const chHtml = formatLogItemsCell(r.chemicals, r.chemicalsSummary, true);
+      const eqHtml = formatLogItemsCompactCell(r.equipment, r.equipmentSummary, false, rNum, 'equipment');
+      const chHtml = formatLogItemsCompactCell(r.chemicals, r.chemicalsSummary, true, rNum, 'chemicals');
       const stCls = getStatusTagClass(r.status);
       const isBlkRow = String(r.bookingId || '').startsWith('BLK-') || r.status === 'UNAVAILABLE (Lab Class)';
+      const isChecked = window.SELECTED_LOG_ROWS && window.SELECTED_LOG_ROWS.has(rNum);
+      const chkCell = isObserver
+        ? ''
+        : `<td class="log-chk-col" style="text-align:center;"><input type="checkbox" class="log-row-chk" data-rownum="${rNum}" ${isChecked ? 'checked' : ''} onchange="toggleBookingLogRowSelection(${rNum}, this.checked)" aria-label="Select ${escapeHtml(r.bookingId)}"></td>`;
+      const subjChip = (isBlkRow && r.subject) ? `<div style="margin-top:2px;"><span class="badge-chip" style="background:#ede9fe; color:#5b21b6;">${escapeHtml(r.subject)}</span></div>` : '';
+      const maskedFeedback = maskSupervisorEmailsInText(r.feedback || '-');
+      const hasFeedbackText = Boolean(maskedFeedback && maskedFeedback !== '-');
+      const fbCellHtml = hasFeedbackText
+        ? `<div class="log-item-row"><div class="log-cell-clamp log-cell-clamp-3" style="flex:1; min-width:0;" title="${escapeHtml(maskedFeedback)}">${escapeHtml(maskedFeedback)}</div><button type="button" class="log-expand-btn" onclick="openObserverQueueDetail(${rNum}, 'feedback')" title="Open modal & scroll to Feedback">Expand &#8599;</button></div>`
+        : '<span style="color:#94a3b8;">-</span>';
       const actionBtn = isObserver
-        ? `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openObserverQueueDetail(${Number(r.rowNum)})">View Details</button>`
+        ? `<button type="button" class="btn btn-secondary btn-compact" onclick="openObserverQueueDetail(${rNum})">View Details</button>`
         : (isBlkRow
-          ? `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openLabClassManageModal(${Number(r.rowNum)})">Manage Class</button>`
-          : `<button type="button" class="btn btn-secondary" style="min-height:36px; padding:6px 10px; font-size:12px;" onclick="openReviewBookingModal(${Number(r.rowNum)})">Edit</button>`);
+          ? `<div style="display:flex; flex-direction:column; gap:4px;"><button type="button" class="btn btn-secondary btn-compact" onclick="openObserverQueueDetail(${rNum})">Details</button><button type="button" class="btn btn-secondary btn-compact" onclick="openLabClassManageModal(${rNum})">Manage Class</button></div>`
+          : `<div style="display:flex; flex-direction:column; gap:4px;"><button type="button" class="btn btn-secondary btn-compact" onclick="openObserverQueueDetail(${rNum})">Details</button><button type="button" class="btn btn-secondary btn-compact" onclick="openEditBookingModal(${rNum})">Edit (PIN)</button></div>`);
       return `
         <tr>
+          ${chkCell}
           <td style="white-space:nowrap;">
             <b>${escapeHtml(formatFrontendDate(r.date))}</b> (${escapeHtml(r.period)})<br>
             ${renderBookingIdBadge(r.bookingId, r.docUrl)}
           </td>
           <td>
-            <b>${escapeHtml(r.projectName)}</b><br>
+            <b style="cursor:pointer;" onclick="openObserverQueueDetail(${rNum})" title="Click to open Booking Details">${escapeHtml(r.projectName)}</b>${subjChip}<br>
             <span style="font-size:11.5px; color:#475569;">${escapeHtml(r.projectId || '-')} &bull; ${escapeHtml(r.grade || '-')}</span>
           </td>
           <td>
@@ -1254,15 +1456,156 @@
             <span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisplay || 'Unassigned')}</span>
           </td>
           <td style="font-size:12px;">
-            <div><strong>Eq:</strong> ${eqHtml}</div>
-            <div style="margin-top:4px;"><strong>Chem:</strong> ${chHtml}</div>
+            ${eqHtml}
+            ${isBlkRow ? '' : chHtml}
           </td>
           <td><span class="status-tag ${stCls}">${escapeHtml(r.status)}</span></td>
-          <td style="font-size:12px;">${escapeHtml(r.feedback || '-')}</td>
+          <td style="font-size:12px;">${fbCellHtml}</td>
           <td>${actionBtn}</td>
         </tr>
       `;
     }).join('');
+    updateBulkToolbarSelectionUI();
+  }
+
+  function populateBulkTaltSelect() {
+    const sel = document.getElementById('bulkAssignTaltSelect');
+    if (!sel) return;
+    const prev = sel.value || '';
+    sel.innerHTML = '<option value="">-- Assign TALT (BLK-) --</option>';
+    sel.add(new Option('Staff', 'Staff'));
+    (APP_DATA.supervisors || []).forEach(s => {
+      const lbl = s.displayName || s.name;
+      if (lbl && lbl !== 'Staff') sel.add(new Option(lbl, lbl));
+    });
+    if (prev) sel.value = prev;
+  }
+
+  function toggleBookingLogRowSelection(rowNum, checked) {
+    if (!window.SELECTED_LOG_ROWS) window.SELECTED_LOG_ROWS = new Set();
+    if (checked) window.SELECTED_LOG_ROWS.add(Number(rowNum));
+    else window.SELECTED_LOG_ROWS.delete(Number(rowNum));
+    updateBulkToolbarSelectionUI();
+  }
+
+  function toggleAllVisibleBookingLogs(checked) {
+    if (!window.SELECTED_LOG_ROWS) window.SELECTED_LOG_ROWS = new Set();
+    (window.LOG_VISIBLE_ROW_NUMS || []).forEach(rNum => {
+      if (checked) window.SELECTED_LOG_ROWS.add(Number(rNum));
+      else window.SELECTED_LOG_ROWS.delete(Number(rNum));
+    });
+    document.querySelectorAll('#allBookingsLogBody .log-row-chk').forEach(c => { c.checked = Boolean(checked); });
+    updateBulkToolbarSelectionUI();
+  }
+
+  function clearSelectedBookingLogs() {
+    window.SELECTED_LOG_ROWS = new Set();
+    const allChk = document.getElementById('logSelectAllChk');
+    if (allChk) allChk.checked = false;
+    document.querySelectorAll('#allBookingsLogBody .log-row-chk').forEach(c => { c.checked = false; });
+    updateBulkToolbarSelectionUI();
+  }
+
+  function updateBulkToolbarSelectionUI() {
+    const cnt = window.SELECTED_LOG_ROWS ? window.SELECTED_LOG_ROWS.size : 0;
+    const pill = document.getElementById('logSelectedCountPill');
+    if (pill) pill.innerText = `${cnt} selected`;
+  }
+
+  function exportSelectedLogsJson() {
+    const rowNums = window.SELECTED_LOG_ROWS ? Array.from(window.SELECTED_LOG_ROWS) : [];
+    if (rowNums.length === 0) {
+      showAlertModal('No Selection', 'Select at least one row to export.', 'warn');
+      return;
+    }
+    const recs = (APP_DATA.allQueueRecords || []).filter(r => rowNums.includes(Number(r.rowNum)));
+    const payload = { schemaVersion: APP_DATA.appVersion || 'v3.3.5b', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
+    if (typeof downloadTextAsFile === 'function') {
+      downloadTextAsFile(`scifair_selected_logs_${recs.length}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      showToast(`Exported ${recs.length} selected log record(s) to JSON.`, 'success', 5000);
+    }
+  }
+
+  function promptBulkInlineInput(titleText, placeholderText, isPassword) {
+    return new Promise(resolve => {
+      const bar = document.getElementById('logBulkToolbar');
+      if (!bar) { resolve(null); return; }
+      let wrap = document.getElementById('logBulkPromptInline');
+      if (wrap) wrap.remove();
+      wrap = document.createElement('div');
+      wrap.id = 'logBulkPromptInline';
+      wrap.style.cssText = 'width:100%; margin-top:8px; padding:8px 10px; background:#fff; border:1px solid #93c5fd; border-radius:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+      wrap.innerHTML = `<strong style="font-size:12px; color:#0f3d68;">${escapeHtml(titleText)}</strong>` +
+        `<input id="logBulkPromptInp" type="${isPassword ? 'password' : 'text'}" placeholder="${escapeHtml(placeholderText)}" style="flex:1; min-width:220px; margin:0;">` +
+        `<button type="button" id="logBulkPromptOk" class="btn btn-primary btn-compact">Confirm</button>` +
+        `<button type="button" id="logBulkPromptCancel" class="btn btn-secondary btn-compact">Cancel</button>`;
+      bar.appendChild(wrap);
+      const inp = document.getElementById('logBulkPromptInp');
+      const cleanup = val => { if (wrap) wrap.remove(); resolve(val); };
+      document.getElementById('logBulkPromptOk').onclick = () => cleanup(inp ? inp.value.trim() : '');
+      document.getElementById('logBulkPromptCancel').onclick = () => cleanup(null);
+      if (inp) {
+        inp.focus();
+        inp.onkeydown = e => { if (e.key === 'Enter') cleanup(inp.value.trim()); };
+      }
+    });
+  }
+
+  async function runBulkLogAction(action) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const rowNums = window.SELECTED_LOG_ROWS ? Array.from(window.SELECTED_LOG_ROWS) : [];
+    if (rowNums.length === 0) {
+      showAlertModal('No Rows Selected', 'Check at least one Booking Log row first.', 'warn');
+      return;
+    }
+    const selectedRecs = (APP_DATA.allQueueRecords || []).filter(r => rowNums.includes(Number(r.rowNum)));
+    const payload = { action: action, rowNums: rowNums };
+
+    if (['ASSIGN_TALT', 'ASSIGN_SUBJECT', 'RELEASE_LAB_CLASS', 'DELETE_FROM_LOGS'].includes(action)) {
+      const nonBlk = selectedRecs.filter(r => !String(r.bookingId || '').startsWith('BLK-'));
+      if (nonBlk.length > 0) {
+        showAlertModal('Lab Classes Only', `Action ${action} only applies to Lab Class (BLK-) entries. Uncheck student booking(s): ${nonBlk.map(r => r.bookingId).join(', ')}.`, 'warn');
+        return;
+      }
+    }
+
+    if (action === 'ASSIGN_TALT') {
+      const sup = document.getElementById('bulkAssignTaltSelect') ? document.getElementById('bulkAssignTaltSelect').value.trim() : '';
+      if (!sup) { showAlertModal('Select Supervisor', 'Choose a TALT/Supervisor from the dropdown first.', 'warn'); return; }
+      payload.supervisor = sup;
+    } else if (action === 'ASSIGN_SUBJECT') {
+      const subj = document.getElementById('bulkAssignSubjectSelect') ? document.getElementById('bulkAssignSubjectSelect').value.trim() : '';
+      if (!subj) { showAlertModal('Select Subject', 'Choose a Subject from the dropdown first.', 'warn'); return; }
+      payload.subject = subj;
+    } else if (action === 'REJECT') {
+      const reason = await promptBulkInlineInput(`Bulk Reject (${rowNums.length} row(s), no notifications):`, 'Enter rejection reason / feedback...', false);
+      if (!reason) return;
+      payload.feedback = reason;
+    } else if (action === 'RELEASE_LAB_CLASS') {
+      const ok = await showConfirmModal('Bulk Release Lab Classes?', `Release ${rowNums.length} Lab Class slot(s) back to OPEN (no notifications sent)?`, { isConfirm: true, okText: 'Release Slots', tone: 'warn' });
+      if (!ok) return;
+    } else if (action === 'DELETE_FROM_LOGS') {
+      const pin = await promptBulkInlineInput(`Delete ${rowNums.length} Lab Class row(s) from Queue (Admin Password required):`, 'Enter Admin PIN...', true);
+      if (!pin) return;
+      payload.adminPin = pin;
+    }
+
+    showGlobalSpinner(`Running Bulk ${action}...`, 'Updating Queue, Schedule & Audit Logs (No notifications sent)...');
+    callServer('apiBulkManageBookingLogs', payload)
+      .then(res => {
+        hideGlobalSpinner();
+        if (res && res.ok) {
+          clearSelectedBookingLogs();
+          showToast(res.message || 'Bulk action completed.', 'success', 9000);
+          loadInitialData();
+        } else {
+          showAlertModal('Bulk Action Failed', (res ? res.message : 'Unable to complete bulk action'), 'error');
+        }
+      })
+      .catch(err => {
+        hideGlobalSpinner();
+        showAlertModal('Server Error', (err && err.message) || 'Bulk action failed', 'error');
+      });
   }
 
   function filterLogsNeedClarification() {
@@ -1338,7 +1681,18 @@
 
     document.getElementById('editBookingStatus').value = rec.status || 'PENDING';
     document.getElementById('editBookingRoom').value = rec.labRoom || '';
+    const occEdit = computeSlotOccupancyCounts(rec.date, rec.period, rec.rowNum);
+    const editSupSel = document.getElementById('editBookingSup');
+    if (editSupSel && editSupSel.options) {
+      Array.from(editSupSel.options).forEach(opt => {
+        const v = String(opt.value || '').trim().toLowerCase();
+        const blkConflict = v && v !== 'staff' && occEdit.labClassSupMap && occEdit.labClassSupMap[v];
+        opt.disabled = Boolean(blkConflict);
+      });
+    }
     document.getElementById('editBookingSup').value = getSupervisorDisplayName(rec.supervisor) || '';
+    const pinEl = document.getElementById('editBookingAdminPin');
+    if (pinEl) pinEl.value = '';
     const fbEl = document.getElementById('editBookingFeedback');
     fbEl.value = rec.feedback || '';
     if (fbEl.classList) fbEl.classList.remove('input-invalid');
@@ -1377,6 +1731,7 @@
       labRoom: document.getElementById('editBookingRoom').value,
       supervisor: document.getElementById('editBookingSup').value,
       feedback: document.getElementById('editBookingFeedback').value,
+      adminPin: document.getElementById('editBookingAdminPin') ? document.getElementById('editBookingAdminPin').value.trim() : '',
       equipment: collectEquipRows('#editEquipBody'),
       chemicals: collectChemRows('#editChemBody')
     };
@@ -1385,6 +1740,12 @@
   function promptEditBookingEmailChoice() {
     const state = collectEditBookingFormState();
     const fbEl = document.getElementById('editBookingFeedback');
+    if (!state.adminPin) {
+      const pinEl = document.getElementById('editBookingAdminPin');
+      if (pinEl && typeof pinEl.focus === 'function') pinEl.focus();
+      showAlertModal('Admin Password Required', 'Enter the Admin PIN to authorize editing this Booking Log entry.', 'warn');
+      return;
+    }
     if (state.status === 'APPROVED' && (!state.labRoom || !state.supervisor)) {
       showAlertModal('Room & Supervisor Required', 'Approved bookings require both an Assigned Lab Room and a Supervisor.', 'warn');
       return;
@@ -1463,16 +1824,17 @@
     tbody.innerHTML = logs.map(l => {
       const stCls = getStatusTagClass(l.action);
       const supDisplay = getSupervisorDisplayName(l.supervisor);
+      const revDisplay = getSupervisorDisplayName(l.reviewer) || l.reviewer;
       return `
         <tr>
           <td style="white-space:nowrap;">${escapeHtml(l.logTimestamp)}</td>
-          <td>${escapeHtml(l.reviewer)}</td>
+          <td>${escapeHtml(revDisplay)}</td>
           <td>${renderBookingIdBadge(l.bookingId, l.docUrl)}</td>
           <td style="white-space:nowrap;"><b>${escapeHtml(formatFrontendDate(l.date))}</b> (${escapeHtml(l.period)})</td>
           <td>${escapeHtml(l.projectName)}</td>
           <td><span class="status-tag ${stCls}">${escapeHtml(l.action)}</span></td>
           <td>${escapeHtml(l.room || '-')}<br><span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisplay || '-')}</span></td>
-          <td>${escapeHtml(l.feedback || '-')}</td>
+          <td>${escapeHtml(maskSupervisorEmailsInText(l.feedback || '-'))}</td>
         </tr>
       `;
     }).join('');
@@ -1833,7 +2195,7 @@
             <div class="chem-prep-locked-batch">
               <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px;">
                 <div><span class="status-tag st-APPROVED">✓ ${escapeHtml(b.batchId)}</span> <b>${escapeHtml(b.soluteUsedText || '')}</b> in <b>${escapeHtml(b.flaskSplit || '')}</b></div>
-                <div style="color:#64748b;">Prepared ${escapeHtml(b.preparedAt || '')} by ${escapeHtml(b.preparedBy || '')}</div>
+                <div style="color:#64748b;">Prepared ${escapeHtml(b.preparedAt || '')} by ${escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')}</div>
               </div>
               <div style="font-size:11.5px; color:#334155; margin-bottom:6px;">${escapeHtml(b.prepNote || '')}</div>
               <ul class="chem-prep-list">${reqRows}</ul>

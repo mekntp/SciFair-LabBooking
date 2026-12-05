@@ -1,6 +1,6 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.4a)",
-  "generated_at": "2026-11-28T07:33:00+07:00",
+  "suite": "Science Fair Lab Booking System (v3.3.5b)",
+  "generated_at": "2026-12-05T06:44:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
     {
@@ -732,6 +732,78 @@
       "preconditions": "Booked BLK- Lab Class slot across Student!Schedule and Backend!Queue; Student vs Staff callers",
       "steps": [{ "action": "call", "fn": "apiManageLabClassBlock" }, { "action": "call", "fn": "openLabClassManageModal" }],
       "expected": "Student denied AUTH_DENIED; non-BLK rows rejected; Staff reschedules Date/Period/Room/Supervisor/Equipment/Remark rebuilding both old and new Schedule rows; release restores OPEN status; Client list, modal, Daily View & Logs route BLK- slots cleanly"
+    },
+    {
+      "id": "TC-V335A-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/00_Config.js",
+      "target_function": "ECOSYSTEM_CONFIG",
+      "preconditions": "Node GAS VM loaded with 00_Config.js",
+      "steps": [{ "action": "read", "fn": "ECOSYSTEM_CONFIG" }],
+      "expected": "APP_VERSION is v3.3.5b, QUEUE_STATUSES includes EXPIRED, LAB_CLASS_SUBJECTS has 17 entries, RISK_TOPICS has 6 Hazards-suffixed entries"
+    },
+    {
+      "id": "TC-V335A-02",
+      "layer": "unit-gas",
+      "target_file": "App_Script/07_BookingMutations.js",
+      "target_function": "apiBulkManageBookingLogs, apiUpdateBookingFromLog",
+      "preconditions": "Queue containing student booking + BLK- Lab Class row",
+      "steps": [{ "action": "call", "fn": "apiBulkManageBookingLogs" }],
+      "expected": "Rejects Bulk Approve, blocks student deletion, requires ADMIN_GATEWAY_PIN for BLK- deletion and Log edits, sends 0 emails/Space alerts"
+    },
+    {
+      "id": "TC-V335A-03",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js, 07_BookingMutations.js",
+      "target_function": "findTaltSlotConflicts_, apiProcessTaltDecision",
+      "preconditions": "TALT supervising active BLK- Lab Class at same Date+Period",
+      "steps": [{ "action": "call", "fn": "apiProcessTaltDecision" }],
+      "expected": "Hard-blocks assigning that TALT to another booking in the same (Date, Period)"
+    },
+    {
+      "id": "TC-V335A-04",
+      "layer": "unit-gas",
+      "target_file": "App_Script/03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 07_BookingMutations.js",
+      "target_function": "apiSubmitStudentBooking, populateRiskAssessmentTable_, formatSpaceStatusMessage_, dispatchBookingDecisionNotification_",
+      "preconditions": "Booking with unlisted item, Distilled water, [Prep] Autoclave, Incubator, partial Risk Assessment, sourceBookingId",
+      "steps": [{ "action": "call", "fn": "apiSubmitStudentBooking" }, { "action": "call", "fn": "apiProcessTaltDecision" }],
+      "expected": "Unlisted item allowed, Distilled water coerced to BRING OWN, Risk blanks use Not specified by students, Space sends 3-line text, Email uses green/pink/red availability + single Ms. Fern note"
+    },
+    {
+      "id": "TC-V335A-05",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js, 05_NotificationService.js, 07_BookingMutations.js",
+      "target_function": "expireStaleClarificationRows_, sendDailyTaltDigest, apiManageLabClassBlock",
+      "preconditions": "Past-date NEEDS CLARIFICATION row + active BLK- row",
+      "steps": [{ "action": "call", "fn": "sendDailyTaltDigest" }, { "action": "call", "fn": "apiManageLabClassBlock" }],
+      "expected": "Past-date clarification transitions to EXPIRED (Expired — no reply); BLK- release records supervisor display name"
+    },
+    {
+      "id": "TC-V335A-06",
+      "layer": "unit-gas",
+      "target_file": "App_Script/06_Router.js, 07_BookingMutations.js",
+      "target_function": "apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData, apiMassUpdateLabClassSubject",
+      "preconditions": "Staff caller with ADMIN_GATEWAY_PIN",
+      "steps": [{ "action": "call", "fn": "apiAdminExportDataCategory" }, { "action": "call", "fn": "apiAdminCommitImportData" }, { "action": "call", "fn": "apiMassUpdateLabClassSubject" }],
+      "expected": "Exports JSON, previews & commits missing-only rows with PIN, mass-updates Subject on matching Lab Class title"
+    },
+    {
+      "id": "TC-V335A-07",
+      "layer": "integration-ui",
+      "target_file": "App_Script/Header.html, WeeklyView.html, DailyView.html, BookingLogs.html, 99_ProductionReset.js, Script_State.html, Script_BookingForm.html, Script_StaffWorkflows.html",
+      "target_function": "initForm, onBookingDateChange, getSupervisorDisplayName",
+      "preconditions": "Client VM initialized in Staff Admin mode",
+      "steps": [{ "action": "call", "fn": "initForm" }, { "action": "call", "fn": "onBookingDateChange" }],
+      "expected": "Refresh icon & green pills present, Bulk Approve & clearBookedLabClasses absent, My Bookings hidden in Staff view, no default block room, P4/P5/P6 lunch labels & display names match"
+    },
+    {
+      "id": "TC-V335B-01",
+      "layer": "integration-ui",
+      "target_file": "App_Script/00_Config.js, BookingForm.html, BookingLogs.html, Styles.html, Script_State.html, Script_CalendarViews.html, Script_StaffWorkflows.html, Script_Tutorial.html",
+      "target_function": "getTutorialStatusMap_, setUserTutorialStatus_, renderClientRiskAssessmentTable, renderAllBookingsLogTable, openObserverQueueDetail, openSlotDetailModal",
+      "preconditions": "Stale v3.3.0a TutorialStatus row + Client VM in v3.3.5b with Risk table & multi-item Booking Log row",
+      "steps": [{ "action": "call", "fn": "getUserTutorialStatus_" }, { "action": "call", "fn": "renderAllBookingsLogTable" }, { "action": "call", "fn": "openObserverQueueDetail" }],
+      "expected": "Old-version TutorialStatus restarts cleanly; 6 Hazards topics render subtitles/examples + ? risk help; Booking Logs clamp 2-3 lines; Expand↗ opens #slotDetailModal, expands Recorded Form, and auto-scrolls to target section; Student (7) & Staff (9) tutorial steps include v3.3+ coverage"
     }
   ]
 }

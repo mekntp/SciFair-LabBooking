@@ -31,7 +31,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ## 2. Workbook B: TALT Backend (`BACKEND_SHEET_ID`)
 
-### `Queue` (21 Columns A–U — Canonical Contract)
+### `Queue` (24 Columns A–X — Canonical Contract)
 
 | Col | Header | Format / Notes |
 | :---: | :--- | :--- |
@@ -46,7 +46,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 | **I** | `Science Teacher` | Project advisor |
 | **J** | `Lab Room` | `Chem Lab 2`, `Bio Lab 1`, `Bio Lab 2` |
 | **K** | `Assigned Supervisor` | Titled display name (`Mr.Mek`, `Ms.Fay`, etc.) |
-| **L** | `Approval Status` | `PENDING`, `APPROVED`, `NEEDS CLARIFICATION`, `REJECTED`, `UNAVAILABLE (Lab Class)` |
+| **L** | `Approval Status` | `PENDING`, `APPROVED`, `NEEDS CLARIFICATION`, `REJECTED`, `EXPIRED`, `UNAVAILABLE (Lab Class)` |
 | **M** | `Equipment JSON` | JSON array `{ fromLab, name, qty, approval, remark }` |
 | **N** | `Chemicals JSON` | JSON array `{ fromLab, name, state, concentration, desiredConcValue, desiredConcUnit, calcMaxEqVolMl, qty, unit, approval, remark, prepBatchId, preparedBy, preparedAt }` |
 | **O** | `Booking Tab URL` | Deep-linked Doc URL `?tab=<tabId>` |
@@ -56,6 +56,9 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 | **S** | `Waste Disposal` | Sanitized waste disposal plan |
 | **T** | `Student Notes` | Sanitized notes |
 | **U** | `Clarification Log JSON` | Array of `{ round, askedAt, askedBy, items[], generalQuestion, answeredAt, answeredBy, answers[], generalAnswer }` |
+| **V** | `Subject` | Lab Class subject (`Gen.Bio`, `Gen.Chem`, ..., `Study Hall`) |
+| **W** | `Risk Assessment JSON` | 6-row JSON array `[{ topic, risk, measure }]` (`Chemical Hazards`..`Mechanical & Physical Hazards`) |
+| **X** | `Source Booking ID` | Optional `sourceBookingId` from **Book Again** (`duplicateBookingToForm`) for TALT review carry-forward |
 
 ### `Logs` (12 Columns A–L — Append-Only)
 `A: Log Timestamp` | `B: Reviewer Email` | `C: Booking ID` | `D: Date` | `E: Period` | `F: Project Name` | `G: Action / Decision` | `H: Assigned Room` | `I: Assigned Supervisor` | `J: TALT Feedback` | `K: Booking Tab URL` | `L: Booking Tab`
@@ -71,13 +74,14 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 ### `Stats` (6 Columns — Telemetry)
 `Timestamp` | `ActorEmail` | `Role` | `EventType` | `TargetView` | `Details` *(includes `CHEM_PREP_BATCH` events)*
 
-### `TutorialStatus` (8 Columns — 1 Row/User, Cached 6h TTL)
+### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.3.5b`) so all returning users restart major tutorial updates cleanly.
 
 ---
 
 ## 3. Master Template Doc Placeholders (`TEMPLATE_DOC_ID`)
 
 - **Body Tokens:** `{{Tab Booking Title}}`, `{{Booking_ID}}`, `{{Project}}`, `{{Grade}}`, `{{Members}}`, `{{Teacher}}`, `{{Formatted_Date}}`, `{{Date}}`, `{{Period}}`, `{{Procedure}}`, `{{Waste_Disposal}}`, `{{Notes}}`, `{{Status}}`, `{{Lab_Room}}`, `{{Supervisor}}`, `{{TALT_Comments}}`, `{{Equipment_Table}}`, `{{Chemicals_Table}}`, `{{Clarification_Table}}`.
-- **Table Clone Tokens:** Equipment `{{#Mat1.1..1.5}}`, Chemicals `{{#Chem1.1..1.6}}`, Clarification `{{#Clarify1.1..1.2}}`.
+- **Table Clone Tokens:** Equipment `{{#Mat1.1..1.5}}`, Chemicals `{{#Chem1.1..1.6}}`, Clarification `{{#Clarify1.1..1.2}}`, Risk Assessment `{{#Risk1.1..6.1}}` / `{{#Measure1.2..6.2}}` (`"Not specified by students"` fallback when blank).
 - **Tab-Scoped `NamedRange`s:** `BOOKING_STATUS`, `BOOKING_LAB_ROOM`, `BOOKING_SUPERVISOR`, `BOOKING_TALT_COMMENTS`.

@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, countApprovedRoomBookings_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, verifyAdminGatewayPin_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -11,7 +11,8 @@ const BACKEND_QUEUE_HEADERS_ = [
   'Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members',
   'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status',
   'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab',
-  'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON'
+  'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON',
+  'Subject', 'Risk Assessment JSON', 'Source Booking ID'
 ];
 
 const BACKEND_LOGS_HEADERS_ = [
@@ -225,7 +226,7 @@ function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass
   if (row > queueSheet.getLastRow()) {
     throw new Error('VALIDATION_ERROR: Target booking does not exist');
   }
-  const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+  const rowWidth = Math.max(24, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24);
   const r = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
   const rec = parseQueueRow_(r, row);
   const isOwner = (matchedProjects || []).some(p =>
@@ -366,7 +367,7 @@ function rebuildScheduleSlotRow_(dateStr, period) {
     const p = String(r[3]).trim();
     const pBase = p.startsWith('P8') ? 'P8' : p;
     const st = String(r[11]).trim();
-    return d === dateStr && pBase === basePeriod && st !== 'REJECTED';
+    return d === dateStr && pBase === basePeriod && st !== 'REJECTED' && st !== 'EXPIRED';
   });
 
   const schedData = schedSheet.getDataRange().getValues();
@@ -457,7 +458,90 @@ function summarizeItemsList_(items, isChemical) {
 }
 
 /**
- * Normalizes a 21-column Backend!Queue row into a consistent booking record object.
+ * Verifies the Stealth Admin / SuperAdmin security PIN against ScriptProperties.
+ * Throws AUTH_DENIED on mismatch.
+ * @param {string} pin
+ * @returns {string}
+ */
+function verifyAdminGatewayPin_(pin) {
+  const expectedPin = getScriptProp_('ADMIN_GATEWAY_PIN');
+  const submitted = String(pin || '').trim();
+  if (!submitted || submitted !== expectedPin) {
+    throw new Error('AUTH_DENIED: Invalid security PIN');
+  }
+  return submitted;
+}
+
+/**
+ * Detects slot overlaps for a supervisor (displayName, shortName, or email) on (dateStr, period).
+ * Separates BLK- Lab Class conflicts (which hard-block selection) from student booking overlaps.
+ * @param {Array<Array>} queueRows - Rows excluding header row (row 2+)
+ * @param {string} dateStr
+ * @param {string} period
+ * @param {string} supervisorLabel
+ * @param {number} [excludeRowNum]
+ * @returns {{ labClassConflicts: Array<Object>, studentConflicts: Array<Object> }}
+ */
+function findTaltSlotConflicts_(queueRows, dateStr, period, supervisorLabel, excludeRowNum) {
+  const cleanSup = String(supervisorLabel || '').trim();
+  if (!cleanSup || cleanSup.toLowerCase() === 'staff') {
+    return { labClassConflicts: [], studentConflicts: [] };
+  }
+  const directory = readSupervisorsDirectory_();
+  const targetEntry = findSupervisorDirectoryEntry_(cleanSup, directory);
+  const targetTokens = new Set([cleanSup.toLowerCase()]);
+  if (targetEntry) {
+    if (targetEntry.displayName) targetTokens.add(targetEntry.displayName.toLowerCase());
+    if (targetEntry.name) targetTokens.add(targetEntry.name.toLowerCase());
+    if (targetEntry.email) targetTokens.add(targetEntry.email.toLowerCase());
+  }
+
+  const basePeriod = String(period || '').startsWith('P8') ? 'P8' : String(period || '').trim();
+  const labClassConflicts = [];
+  const studentConflicts = [];
+
+  (queueRows || []).forEach((r, idx) => {
+    const rNum = idx + 2;
+    if (excludeRowNum && rNum === Number(excludeRowNum)) return;
+    const rDate = formatCellDateIso_(r[2]);
+    const rPeriod = String(r[3] || '').trim();
+    const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
+    const rStatus = String(r[11] || '').trim();
+    if (rDate !== dateStr || rBase !== basePeriod) return;
+    if (['REJECTED', 'EXPIRED'].includes(rStatus)) return;
+
+    const rSup = String(r[10] || '').trim();
+    if (!rSup || rSup.toLowerCase() === 'staff') return;
+    const rEntry = findSupervisorDirectoryEntry_(rSup, directory);
+    const matches = targetTokens.has(rSup.toLowerCase()) ||
+      (rEntry && (
+        (rEntry.displayName && targetTokens.has(rEntry.displayName.toLowerCase())) ||
+        (rEntry.name && targetTokens.has(rEntry.name.toLowerCase())) ||
+        (rEntry.email && targetTokens.has(rEntry.email.toLowerCase()))
+      ));
+    if (!matches) return;
+
+    const bId = String(r[0] || '').trim();
+    const info = {
+      rowNum: rNum,
+      bookingId: bId,
+      projectName: String(r[4] || '').trim(),
+      labRoom: String(r[9] || '').trim(),
+      status: rStatus,
+      supervisor: rEntry ? rEntry.displayName : rSup
+    };
+    if (bId.startsWith('BLK-') || rStatus === 'UNAVAILABLE (Lab Class)') {
+      labClassConflicts.push(info);
+    } else {
+      studentConflicts.push(info);
+    }
+  });
+
+  return { labClassConflicts, studentConflicts };
+}
+
+/**
+ * Normalizes a 24-column Backend!Queue row into a consistent booking record object.
  * @param {Array} r
  * @param {number} rowNum
  * @returns {Object}
@@ -503,7 +587,10 @@ function parseQueueRow_(r, rowNum) {
     procedure: String(r[17] || '').trim(),
     wasteDisposal: String(r[18] || '').trim(),
     notes: String(r[19] || '').trim(),
-    clarificationLog: Array.isArray(clarifyRaw) ? clarifyRaw : []
+    clarificationLog: Array.isArray(clarifyRaw) ? clarifyRaw : [],
+    subject: String(r[21] || '').trim(),
+    riskAssessment: parseJsonSafe_(r[22], []),
+    sourceBookingId: String(r[23] || '').trim()
   };
 }
 
@@ -546,7 +633,7 @@ function appendAuditLogRow_(backendSS, reviewer, entry) {
  * @param {Object} [prevSnapshot]
  */
 function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorEmail, prevSnapshot, docSyncExtra) {
-  const rowWidth = Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21);
+  const rowWidth = Math.max(24, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24);
   const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
   const parsedRec = parseQueueRow_(rowValues, row);
   const bookingId = parsedRec.bookingId;
@@ -612,14 +699,87 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
     dateStr: dateStr,
     period: period,
     projectName: projectName,
+    members: parsedRec.members,
     labRoom: labRoom,
     supervisor: supervisor,
     feedback: feedback,
     docUrl: docUrl,
     memberEmails: memberEmails,
+    equipment: parsedRec.equipment,
+    chemicals: parsedRec.chemicals,
     clarificationItems: (docSyncExtra && docSyncExtra.clarificationItems) || null,
     cancelledByStudent: Boolean(docSyncExtra && docSyncExtra.cancelledByStudent),
     actorEmail: reviewer
+  });
+}
+
+/**
+ * Marks past-date NEEDS CLARIFICATION rows as EXPIRED ("Expired — no reply"),
+ * rebuilds Student!Schedule, updates Doc status best-effort, and logs to Backend!Logs.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [backendSS]
+ * @param {string} [todayStr]
+ * @returns {number}
+ */
+function expireStaleClarificationRows_(backendSS, todayStr) {
+  const today = todayStr || Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  const ss = backendSS || getBackendSS_();
+  const queueSheet = ss.getSheetByName('Queue');
+  if (!queueSheet || queueSheet.getLastRow() < 2) return 0;
+
+  const rowWidth = Math.max(24, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24);
+  const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, rowWidth).getValues();
+  const stale = [];
+  rows.forEach((r, idx) => {
+    const rDate = formatCellDateIso_(r[2]);
+    const st = String(r[11] || '').trim();
+    const bId = String(r[0] || '').trim();
+    if (st === 'NEEDS CLARIFICATION' && rDate && rDate < today && !bId.startsWith('BLK-')) {
+      stale.push({ rowNum: idx + 2, rec: parseQueueRow_(r, idx + 2) });
+    }
+  });
+  if (stale.length === 0) return 0;
+
+  return withScriptLock_(15000, () => {
+    stale.forEach(({ rowNum, rec }) => {
+      const curStatus = String(queueSheet.getRange(rowNum, 12).getValue() || '').trim();
+      if (curStatus !== 'NEEDS CLARIFICATION') return;
+      const nextFeedback = rec.feedback ? `${rec.feedback} | Expired — no reply` : 'Expired — no reply';
+      queueSheet.getRange(rowNum, 12).setValue('EXPIRED');
+      queueSheet.getRange(rowNum, 16).setValue(sanitizeFormulaCell_(nextFeedback));
+      rebuildScheduleSlotRow_(rec.date, rec.period);
+      if (rec.docUrl) {
+        try {
+          syncBookingDocTab_(rec.docUrl, {
+            reviewUpdates: {
+              status: 'EXPIRED',
+              labRoom: rec.labRoom,
+              supervisor: rec.supervisor,
+              feedback: nextFeedback,
+              prevStatus: 'NEEDS CLARIFICATION',
+              prevRoom: rec.labRoom,
+              prevSupervisor: rec.supervisor,
+              prevFeedback: rec.feedback
+            }
+          });
+        } catch (docErr) {
+          Logger.log('[DatabaseService] EXPIRED Doc sync warning: ' + docErr.message);
+        }
+      }
+      appendAuditLogRow_(ss, 'System Auto-Expire', {
+        bookingId: rec.bookingId,
+        dateStr: rec.date,
+        period: rec.period,
+        projectName: rec.projectName,
+        actionLabel: 'EXPIRED',
+        labRoom: rec.labRoom,
+        supervisor: rec.supervisor,
+        feedback: nextFeedback,
+        docUrl: rec.docUrl,
+        tabTitle: rec.tabTitle
+      });
+    });
+    SpreadsheetApp.flush();
+    return stale.length;
   });
 }
 

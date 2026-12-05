@@ -1,7 +1,7 @@
 /**
  * @file 01_AuthService.js
  * @purpose Multi-domain authentication, fail-closed Web App identity, Teacher/HoD read-only Observer & Staff/Student RBAC.
- * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireBookableAccess_, getMatchedProjects_
+ * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, resolveActorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireBookableAccess_, getMatchedProjects_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_), 02_DatabaseService.js (mapHeaders_)
  * @sheets Student!Supervisors, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -102,6 +102,31 @@ function formatSupervisorDisplayName_(title, name) {
   if (!cleanTitle) return cleanName;
   if (cleanName.toLowerCase().startsWith(cleanTitle.toLowerCase())) return cleanName;
   return `${cleanTitle}${cleanName}`;
+}
+
+/**
+ * Resolves an email address or short/titled name into a safe display name without exposing raw emails.
+ * @param {string} rawActor
+ * @param {Array<Object>} [directory]
+ * @param {string} [fallbackLabel]
+ * @returns {string}
+ */
+function resolveActorDisplayName_(rawActor, directory, fallbackLabel) {
+  const clean = String(rawActor || '').trim();
+  if (!clean) return fallbackLabel || '';
+  const dir = Array.isArray(directory) ? directory : readSupervisorsDirectory_();
+  const lower = clean.toLowerCase();
+  const match = dir.find(s =>
+    (s.email && s.email.toLowerCase() === lower) ||
+    (s.displayName && s.displayName.toLowerCase() === lower) ||
+    (s.name && s.name.toLowerCase() === lower)
+  );
+  if (match && match.displayName) return match.displayName;
+  if (clean.includes('@')) {
+    const localPart = clean.split('@')[0].trim();
+    return localPart || fallbackLabel || 'Lab Staff';
+  }
+  return clean;
 }
 
 /**
