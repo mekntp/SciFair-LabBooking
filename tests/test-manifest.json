@@ -1,6 +1,6 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.5b)",
-  "generated_at": "2026-12-05T06:44:00+07:00",
+  "suite": "Science Fair Lab Booking System (v3.3.5c)",
+  "generated_at": "2026-12-08T12:55:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
     {
@@ -740,7 +740,7 @@
       "target_function": "ECOSYSTEM_CONFIG",
       "preconditions": "Node GAS VM loaded with 00_Config.js",
       "steps": [{ "action": "read", "fn": "ECOSYSTEM_CONFIG" }],
-      "expected": "APP_VERSION is v3.3.5b, QUEUE_STATUSES includes EXPIRED, LAB_CLASS_SUBJECTS has 17 entries, RISK_TOPICS has 6 Hazards-suffixed entries"
+      "expected": "APP_VERSION is v3.3.5c, QUEUE_STATUSES includes EXPIRED, LAB_CLASS_SUBJECTS has 17 entries, RISK_TOPICS has 6 Hazards-suffixed entries"
     },
     {
       "id": "TC-V335A-02",

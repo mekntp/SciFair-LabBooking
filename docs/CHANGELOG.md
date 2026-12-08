@@ -4,6 +4,14 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.3.5c] — 2026-12-08 *(On branch `chore/v3.3.5-optimize`, pre-release verified offline)*
+### Codebase Optimization, Dead-Code Cleanup & Pre-Release Sync
+- **Dead-Code Removal (`03_InventoryService.js`, `04_DocService.js`, `05_NotificationService.js`, `Script_StaffWorkflows.html`):** Removed 4 unused functions (`isInventoryListedItem_`, `updateBookingTabItems_`, `buildBookingChatActionButtons_`, `addBlockSlot`) and updated `@exports` / `CODEBASE_MAP.md`.
+- **Single-Source `RISK_TOPICS` Helper (`00_Config.js`, `04_DocService.js`, `07_BookingMutations.js`):** Extracted `getRiskTopics_()` in `00_Config.js` and replaced duplicated 6-item fallback arrays in `04_DocService.js` and `07_BookingMutations.js`.
+- **Version & Docs Synchronization (`v3.3.5c`):** Incremented pre-release suffix `v3.3.5b` -> `v3.3.5c` across `00_Config.js`, all HTML headers/fallbacks, test suites, `README.md`, and `docs/*` (`INDEX.md`, `RUNBOOK.md`, `DevLog.md`, `CODEBASE_MAP.md`, `Project_Profile.md`, `SCHEMA_CONTRACT.md`, `ERROR_CODES.md`, `Planning.md`, `CHANGELOG.md`).
+
+---
+
 ## [v3.3.5b] — 2026-12-05 *(On branch `feat/v3.3`, verified offline)*
 ### Risk Topic `"Hazards"` Rename + Subtitles, Compact Booking Logs Auto-Scroll & Versioned Tutorial Upgrade
 - **Renamed 6 Risk Topics (`"Hazards"`) + Subtitles & Examples (`00_Config.js`, `04_DocService.js`, `07_BookingMutations.js`, `BookingForm.html`, `Script_State.html`, `Styles.html`):** Standardized all 6 topics in `ECOSYSTEM_CONFIG.RISK_TOPICS` (`Chemical Hazards`, `Thermal (Heat & Cold) Hazards`, `Sharps & Glassware Hazards`, `Biological & Microbial Hazards`, `Electrical Hazards`, `Mechanical & Physical Hazards`) and rendered concise student subtitles + Risk/Measure examples under each row plus a `?` help trigger (`#btnHelpRiskSection`).

@@ -104,7 +104,7 @@ function loadV335GasEnv(opts = {}) {
   const backendSheets = {
     Config: makeSheet('Config', [
       ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'],
-      ['APP_VERSION', 'v3.3.5b', 'STRING', '', ''],
+      ['APP_VERSION', 'v3.3.5c', 'STRING', '', ''],
       ['MIN_ADVANCE_BOOKING_DAYS', 0, 'NUMBER', '', ''],
       ['ENABLE_ADVANCE_LEAD_TIME_LOCK', false, 'BOOLEAN', '', ''],
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.ac.th', 'COMMA_LIST', '', ''],
@@ -255,10 +255,10 @@ function runV335Tests() {
     catch (err) { results.push({ id, passed: false, err }); console.error(`FAIL: ${id} ${desc} -> ${err.stack || err.message}`); }
   };
 
-  test('TC-V335A-01', 'Version v3.3.5b, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
+  test('TC-V335A-01', 'Version v3.3.5c, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
     const env = loadV335GasEnv();
     const cfg = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfg.APP_VERSION, 'v3.3.5b');
+    assert.strictEqual(cfg.APP_VERSION, 'v3.3.5c');
     assert(cfg.QUEUE_STATUSES.includes('EXPIRED'));
     assert.strictEqual(cfg.LAB_CLASS_SUBJECTS.length, 17);
     assert.deepStrictEqual(Array.from(cfg.RISK_TOPICS), [
@@ -476,7 +476,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.5b',
+        appVersion: 'v3.3.5c',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -594,7 +594,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.5b',
+        appVersion: 'v3.3.5c',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -640,7 +640,7 @@ function runV335Tests() {
   });
 
   const failed = results.filter(r => !r.passed);
-  console.log(`\n=== v3.3.5b Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+  console.log(`\n=== v3.3.5c Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
   if (failed.length > 0) process.exit(1);
 }
 

@@ -1,7 +1,7 @@
 /**
  * @file 00_Config.js
  * @purpose Master configuration engine, ScriptProperties loader, 2-tier cache, Config/Stats/TutorialStatus initializers & Sheets menu.
- * @exports ECOSYSTEM_CONFIG, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
+ * @exports ECOSYSTEM_CONFIG, getRiskTopics_, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
  * @dependencies 02_DatabaseService.js (sanitizeFormulaCell_, setupLabInventoryColumns_, convertCleapssYearToMinGrade_)
  * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus, Backend!ChemicalPrepLog
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -31,6 +31,16 @@ function openSpreadsheetCached_(sheetId) {
 
 function getStudentSS_() { return openSpreadsheetCached_(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID); }
 function getBackendSS_() { return openSpreadsheetCached_(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID); }
+
+/**
+ * Returns the canonical 6 Risk Assessment hazard topics from ECOSYSTEM_CONFIG.
+ * @returns {string[]}
+ */
+function getRiskTopics_() {
+  return (ECOSYSTEM_CONFIG && Array.isArray(ECOSYSTEM_CONFIG.RISK_TOPICS))
+    ? ECOSYSTEM_CONFIG.RISK_TOPICS
+    : [];
+}
 
 /**
  * Retrieves a required configuration property from PropertiesService.getScriptProperties().
@@ -94,7 +104,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.5b',
+  APP_VERSION: 'v3.3.5c',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',

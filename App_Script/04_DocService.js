@@ -1,7 +1,7 @@
 /**
  * @file 04_DocService.js
  * @purpose Google Docs Tabs API automation, table parsing, 2-column clarification sync, NamedRange sync & silent Drive sharing.
- * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, syncBookingDocTab_, applyReviewFieldsToBody_, updateBookingTabReviewFields_, updateBookingTabItems_, updateBookingTabClarificationTable_, grantSilentDocEditors_
+ * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, syncBookingDocTab_, applyReviewFieldsToBody_, updateBookingTabReviewFields_, updateBookingTabClarificationTable_, grantSilentDocEditors_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 01_AuthService.js, 02_DatabaseService.js
  * @sheets Student!Projects (Google Doc targets)
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -361,9 +361,7 @@ function fillChemicalDocRow_(row, chem, rowNum) {
  */
 function populateRiskAssessmentTable_(body, riskAssessment) {
   if (!body) return;
-  const topics = (typeof ECOSYSTEM_CONFIG !== 'undefined' && Array.isArray(ECOSYSTEM_CONFIG.RISK_TOPICS))
-    ? ECOSYSTEM_CONFIG.RISK_TOPICS
-    : ['Chemical Hazards', 'Thermal (Heat & Cold) Hazards', 'Sharps & Glassware Hazards', 'Biological & Microbial Hazards', 'Electrical Hazards', 'Mechanical & Physical Hazards'];
+  const topics = getRiskTopics_();
   const entries = Array.isArray(riskAssessment) ? riskAssessment : [];
 
   const getEntryFor = (topic, idx) => {
@@ -753,16 +751,6 @@ function syncBookingDocTab_(docUrl, opts) {
   }
 
   doc.saveAndClose();
-}
-
-/**
- * Updates Equipment and Chemicals tables (including plain-text Approval & Remark cells) in an existing booking Doc tab.
- * @param {string} docUrl
- * @param {Array<Object>} equipmentList
- * @param {Array<Object>} chemicalsList
- */
-function updateBookingTabItems_(docUrl, equipmentList, chemicalsList) {
-  syncBookingDocTab_(docUrl, { equipment: equipmentList || [], chemicals: chemicalsList || [], requireTabId: true });
 }
 
 /**

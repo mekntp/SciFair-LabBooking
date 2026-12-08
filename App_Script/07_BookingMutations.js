@@ -36,9 +36,7 @@ function normalizeBookingItemsPayload_(arr, resetToInitial) {
 }
 
 function normalizeRiskAssessmentPayload_(rawList) {
-  const topics = (typeof ECOSYSTEM_CONFIG !== 'undefined' && Array.isArray(ECOSYSTEM_CONFIG.RISK_TOPICS))
-    ? ECOSYSTEM_CONFIG.RISK_TOPICS
-    : ['Chemical Hazards', 'Thermal (Heat & Cold) Hazards', 'Sharps & Glassware Hazards', 'Biological & Microbial Hazards', 'Electrical Hazards', 'Mechanical & Physical Hazards'];
+  const topics = getRiskTopics_();
   const list = Array.isArray(rawList) ? rawList : [];
   return topics.map((topic, idx) => {
     const tLow = topic.toLowerCase();

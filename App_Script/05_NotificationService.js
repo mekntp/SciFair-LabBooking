@@ -438,13 +438,6 @@ function testTaltChatWebhookOnce() {
   return sendTaltGoogleChatCard_(buildGChatTestCardOpts_(cfg, '', true), cfg);
 }
 
-function buildBookingChatActionButtons_(portalCardUrl, docUrl, cardBtnLabel) {
-  const btns = [];
-  if (portalCardUrl) btns.push({ label: cardBtnLabel || 'Open Booking Card', url: portalCardUrl });
-  if (docUrl && docUrl !== portalCardUrl) btns.push({ label: 'Google Doc Tab', url: docUrl });
-  return btns;
-}
-
 /**
  * Posts a concise Google Chat Space message when a student/staff submits a new booking request.
  * @param {Object} info
