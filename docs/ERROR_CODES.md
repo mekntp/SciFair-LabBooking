@@ -23,7 +23,7 @@ All browser-callable `api*` functions return a universal `Result<T>` envelope:
 
 ---
 
-## Client UX Presentation Matrix (`v3.3.0b`–`v3.3.5c`)
+## Client UX Presentation Matrix (`v3.3.0b`–`v3.3.6b`)
 
 - **Native OS `alert()` / `confirm()`:** **Zero allowed** anywhere in `App_Script/*.html`.
 - **In-App Modal (`#appDialogModal` via `showAlertModal` / `showConfirmModal`):** Validation errors, server errors, Cancel Booking confirmation, Room Soft-Cap override (`needsConfirm`), and Stealth PIN errors.

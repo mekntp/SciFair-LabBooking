@@ -1,4 +1,4 @@
-# Codebase Map — Files, Modules, RPCs & Tests (`v3.3.5c`)
+# Codebase Map — Files, Modules, RPCs & Tests (`v3.3.6b`)
 
 All private Apps Script helper functions MUST end in a trailing underscore (`_`) and pass the public function allowlist test in [tests/core-security.test.js](../tests/core-security.test.js).
 

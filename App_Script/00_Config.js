@@ -104,7 +104,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.5c',
+  APP_VERSION: 'v3.3.6b',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -283,7 +283,8 @@ function createConfigSheetIfMissing_(backendSS) {
     ['SENDER_ALIAS_EMAIL', ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS, 'STRING', 'Gmail Send-As alias used for outgoing notifications', nowStr],
     ['WEBAPP_EXEC_URL', ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL, 'STRING', 'Production Web App /exec URL used in automated emails (falls back to /dev if blank)', nowStr],
     ['SUPERADMIN_EMAIL', ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL, 'STRING', 'Primary architect and emergency fallback email', nowStr],
-    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr]
+    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr],
+    ['GCHAT_TALT_WEBHOOK_URL', '', 'STRING', 'TALT Google Chat Space Webhook URL (or ScriptProperties fallback)', nowStr]
   ];
 
   if (!sheet) {

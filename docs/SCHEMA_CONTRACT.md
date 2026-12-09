@@ -53,7 +53,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 | **P** | `Feedback` | TALT comments / rejection reason / clarification summary |
 | **Q** | `Booking Tab` | Canonical tab title `DDD P$, MMM-dd` |
 | **R** | `Procedure` | Sanitized procedure text |
-| **S** | `Waste Disposal` | Sanitized waste disposal plan |
+| **S** | `Waste Disposal` | JSON array `[{ item, treatment, disposal }]` (backward-compatible with legacy plain-text rows) |
 | **T** | `Student Notes` | Sanitized notes |
 | **U** | `Clarification Log JSON` | Array of `{ round, askedAt, askedBy, items[], generalQuestion, answeredAt, answeredBy, answers[], generalAnswer }` |
 | **V** | `Subject` | Lab Class subject (`Gen.Bio`, `Gen.Chem`, ..., `Study Hall`) |
@@ -76,12 +76,12 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
-- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.3.5c`) so all returning users restart major tutorial updates cleanly.
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.3.6b`) so all returning users restart major tutorial updates cleanly.
 
 ---
 
 ## 3. Master Template Doc Placeholders (`TEMPLATE_DOC_ID`)
 
 - **Body Tokens:** `{{Tab Booking Title}}`, `{{Booking_ID}}`, `{{Project}}`, `{{Grade}}`, `{{Members}}`, `{{Teacher}}`, `{{Formatted_Date}}`, `{{Date}}`, `{{Period}}`, `{{Procedure}}`, `{{Waste_Disposal}}`, `{{Notes}}`, `{{Status}}`, `{{Lab_Room}}`, `{{Supervisor}}`, `{{TALT_Comments}}`, `{{Equipment_Table}}`, `{{Chemicals_Table}}`, `{{Clarification_Table}}`.
-- **Table Clone Tokens:** Equipment `{{#Mat1.1..1.5}}`, Chemicals `{{#Chem1.1..1.6}}`, Clarification `{{#Clarify1.1..1.2}}`, Risk Assessment `{{#Risk1.1..6.1}}` / `{{#Measure1.2..6.2}}` (`"Not specified by students"` fallback when blank).
+- **Table Clone Tokens:** Equipment `{{#Mat1.1..1.5}}`, Chemicals `{{#Chem1.1..1.6}}`, Waste Disposal `{{waste1.1}}` / `{{treat2.1}}` / `{{dispose3.1}}`, Clarification `{{#Clarify1.1..1.2}}`, Risk Assessment `{{#Risk1.1..6.1}}` / `{{#Measure1.2..6.2}}` (`"Students haven't identified the relevant risk"` / `"a safety measure"` fallback when blank).
 - **Tab-Scoped `NamedRange`s:** `BOOKING_STATUS`, `BOOKING_LAB_ROOM`, `BOOKING_SUPERVISOR`, `BOOKING_TALT_COMMENTS`.

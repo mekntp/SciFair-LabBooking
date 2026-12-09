@@ -224,7 +224,7 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
   targetBody.replaceText('\\{\\{Lab_Room\\}\\}', 'Pending Staff Assignment');
   targetBody.replaceText('\\{\\{Supervisor\\}\\}', 'Pending Staff Assignment');
   targetBody.replaceText('\\{\\{Procedure\\}\\}', escapeReplacementText_(payload.procedure || '-'));
-  targetBody.replaceText('\\{\\{Waste_Disposal\\}\\}', escapeReplacementText_(payload.wasteDisposal || '-'));
+  populateWasteDisposalTable_(targetBody, payload.wasteDisposal || '');
   targetBody.replaceText('\\{\\{Notes\\}\\}', escapeReplacementText_(payload.notes || '-'));
   targetBody.replaceText('\\{\\{TALT_Comments\\}\\}', '-');
 
@@ -354,13 +354,87 @@ function fillChemicalDocRow_(row, chem, rowNum) {
 }
 
 /**
+ * Parses structured Waste Disposal JSON rows or falls back to a legacy single-row entry.
+ * @param {string|Array<Object>} rawWaste
+ * @returns {Array<{ item: string, treatment: string, disposal: string }>}
+ */
+function parseWasteDisposalEntries_(rawWaste) {
+  if (Array.isArray(rawWaste)) {
+    return rawWaste.map(w => ({
+      item: String((w && w.item) || '').trim(),
+      treatment: String((w && w.treatment) || '').trim(),
+      disposal: String((w && w.disposal) || '').trim()
+    })).filter(w => w.item || w.treatment || w.disposal);
+  }
+  const str = String(rawWaste || '').trim();
+  if (!str) return [];
+  if (str.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(str);
+      if (Array.isArray(parsed)) return parseWasteDisposalEntries_(parsed);
+    } catch (e) {}
+  }
+  return [{ item: str, treatment: '-', disposal: '-' }];
+}
+
+/**
+ * Formats waste entries as readable plain text for legacy {{Waste_Disposal}} fallback.
+ * @param {string|Array<Object>} rawWaste
+ * @returns {string}
+ */
+function formatWasteDisposalPlain_(rawWaste) {
+  const str = String(rawWaste || '').trim();
+  if (str && !str.startsWith('[') && !Array.isArray(rawWaste)) return str;
+  const entries = parseWasteDisposalEntries_(rawWaste);
+  if (entries.length === 0) return '-';
+  return entries.map(w => `${w.item} — Treatment: ${w.treatment} | Dispose: ${w.disposal}`).join('\n');
+}
+
+/**
+ * Populates the 3-column Waste Disposal table ({{waste1.1}}, {{treat2.1}}, {{dispose3.1}})
+ * and/or legacy {{Waste_Disposal}} paragraph token.
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {string|Array<Object>} rawWaste
+ */
+function populateWasteDisposalTable_(body, rawWaste) {
+  if (!body) return;
+  const entries = parseWasteDisposalEntries_(rawWaste);
+  if (typeof body.getTables === 'function') {
+    const targetTable = body.getTables().find(t => {
+      const txt = t.getText();
+      return txt.includes('{{waste1.1}}') || txt.includes('{{treat2.1}}') || txt.includes('{{dispose3.1}}') ||
+        (txt.toLowerCase().includes('waste') && txt.toLowerCase().includes('treatment') && txt.toLowerCase().includes('dispose'));
+    });
+    if (targetTable && targetTable.getNumRows() >= 2) {
+      while (targetTable.getNumRows() > 2) {
+        targetTable.removeRow(targetTable.getNumRows() - 1);
+      }
+      const rowsToWrite = entries.length > 0 ? entries : [{ item: '-', treatment: '-', disposal: '-' }];
+      const templateRow = targetTable.getRow(1);
+      for (let i = 1; i < rowsToWrite.length; i++) {
+        targetTable.appendTableRow(templateRow.copy());
+      }
+      rowsToWrite.forEach((entry, idx) => {
+        const row = targetTable.getRow(idx + 1);
+        replaceCellRegex_(row, '\\{\\{waste1\\.1\\}\\}', entry.item || '-', 0);
+        replaceCellRegex_(row, '\\{\\{treat2\\.1\\}\\}', entry.treatment || '-', 1);
+        replaceCellRegex_(row, '\\{\\{dispose3\\.1\\}\\}', entry.disposal || '-', 2);
+      });
+    }
+  }
+  body.replaceText('\\{\\{Waste_Disposal\\}\\}', escapeReplacementText_(formatWasteDisposalPlain_(rawWaste)));
+}
+
+/**
  * Populates the 6-row Risk Assessment table ({{#Risk1.1}}..{{#Measure6.2}}).
- * Empty risk/measure entries default to "Not specified by students".
+ * Empty risk/measure entries default to distinct student-not-identified messages.
  * @param {GoogleAppsScript.Document.Body} body
  * @param {Array<Object>} riskAssessment
  */
 function populateRiskAssessmentTable_(body, riskAssessment) {
   if (!body) return;
+  const BLANK_RISK_TEXT = "Students haven't identified the relevant risk";
+  const BLANK_MEASURE_TEXT = "Students haven't identified a safety measure";
   const topics = getRiskTopics_();
   const entries = Array.isArray(riskAssessment) ? riskAssessment : [];
 
@@ -379,8 +453,8 @@ function populateRiskAssessmentTable_(body, riskAssessment) {
       topics.forEach((topic, idx) => {
         const rowNum = idx + 1;
         const entry = getEntryFor(topic, idx);
-        const riskVal = String(entry.risk || '').trim() || 'Not specified by students';
-        const measureVal = String(entry.measure || '').trim() || 'Not specified by students';
+        const riskVal = String(entry.risk || '').trim() || BLANK_RISK_TEXT;
+        const measureVal = String(entry.measure || '').trim() || BLANK_MEASURE_TEXT;
         if (targetTable.getNumRows() > rowNum) {
           const row = targetTable.getRow(rowNum);
           replaceCellRegex_(row, `\\{\\{#Risk${rowNum}\\.1\\}\\}`, riskVal, 1);
@@ -393,8 +467,8 @@ function populateRiskAssessmentTable_(body, riskAssessment) {
   topics.forEach((topic, idx) => {
     const rowNum = idx + 1;
     const entry = getEntryFor(topic, idx);
-    const riskVal = escapeReplacementText_(String(entry.risk || '').trim() || 'Not specified by students');
-    const measureVal = escapeReplacementText_(String(entry.measure || '').trim() || 'Not specified by students');
+    const riskVal = escapeReplacementText_(String(entry.risk || '').trim() || BLANK_RISK_TEXT);
+    const measureVal = escapeReplacementText_(String(entry.measure || '').trim() || BLANK_MEASURE_TEXT);
     body.replaceText(`\\{\\{#Risk${rowNum}\\.1\\}\\}`, riskVal);
     body.replaceText(`\\{\\{#Measure${rowNum}\\.2\\}\\}`, measureVal);
   });
@@ -745,6 +819,9 @@ function syncBookingDocTab_(docUrl, opts) {
       }),
       bindRow: fillClarifyDocRow_
     });
+  }
+  if (opts && opts.wasteDisposal !== undefined) {
+    populateWasteDisposalTable_(body, opts.wasteDisposal);
   }
   if (opts && opts.riskAssessment !== undefined) {
     populateRiskAssessmentTable_(body, opts.riskAssessment || []);

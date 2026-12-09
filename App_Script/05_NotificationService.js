@@ -1,7 +1,7 @@
 /**
  * @file 05_NotificationService.js
  * @purpose Rich-text Gmail Send-As alias delivery, Google Chat card webhooks, clarification & daily digest dispatches.
- * @exports authorizeGmailAliasOnce, testTaltChatWebhookOnce, sendTaltGoogleChatCard_, sendTaltGoogleChatText_, formatSpaceStatusMessage_, buildGChatTestCardOpts_, dispatchBookingDecisionNotification_, dispatchBookingEditDiffEmail_, dispatchBookingEditDiffChat_, dispatchStudentClarificationEmail_, dispatchStudentSubmissionChat_, dispatchLabClassBlockedChat_, sendDailyTaltDigest
+ * @exports authorizeGmailAliasOnce, testTaltChatWebhookOnce, sendTaltGoogleChatCard_, buildSpaceStatusCardOpts_, buildGChatTestCardOpts_, dispatchBookingDecisionNotification_, dispatchBookingEditDiffEmail_, dispatchBookingEditDiffChat_, dispatchStudentClarificationEmail_, dispatchStudentSubmissionChat_, dispatchLabClassBlockedChat_, sendDailyTaltDigest
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_, getPortalWebAppUrl_), 01_AuthService.js, 02_DatabaseService.js, 04_DocService.js
  * @sheets Backend!Queue, Student!Supervisors
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -68,12 +68,12 @@ function getSafeSheetWebUrl_(propKey) {
   }
 }
 
-function buildPortalBookingLink_(portalUrl, bookingId) {
+function buildPortalBookingLink_(portalUrl, bookingId, openDoc) {
   const base = String(portalUrl || '').trim();
   const id = String(bookingId || '').trim();
   if (!base || !id || id.startsWith('BLK-')) return base;
   const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}bookingId=${encodeURIComponent(id)}`;
+  return `${base}${sep}bookingId=${encodeURIComponent(id)}${openDoc ? '&openDoc=1' : ''}`;
 }
 
 function buildPortalSignature_(portalUrl) {
@@ -171,6 +171,11 @@ function sendTaltGoogleChatCard_(opts, cfg) {
   }
 
   const widgets = [];
+  (opts.paragraphs || []).forEach(p => {
+    const html = String(p || '').trim();
+    if (!html) return;
+    widgets.push({ textParagraph: { text: html.slice(0, 2000) } });
+  });
   (opts.fields || []).forEach(f => {
     if (!f) return;
     const rawHtml = f.html !== undefined && f.html !== null ? String(f.html).trim() : '';
@@ -242,78 +247,88 @@ function sendTaltGoogleChatCard_(opts, cfg) {
 }
 
 const SPACE_STATUS_PREFIX_MAP_ = {
-  SUBMIT: '📥 Submit',
-  APPROVED: '✅ Approve',
-  REJECTED: '❌ Reject',
-  'NEEDS CLARIFICATION': '❓ Clarify',
-  CLARIFY_ANSWERED: '💬 Clarify Answered',
-  CANCELLED: '🚫 Cancel',
-  STUDENT_UPDATED: '✏️ Updated',
-  STAFF_UPDATED: '🛠️ Updated',
-  BLOCKED: '🔒 Blocked'
+  SUBMIT: '📥 Booking Submitted',
+  APPROVED: '✅ Booking Approved',
+  REJECTED: '❌ Booking Declined',
+  'NEEDS CLARIFICATION': '❓ Needs Clarification',
+  CLARIFY_ANSWERED: '💬 Clarification Answered',
+  CANCELLED: '🚫 Booking Cancelled',
+  STUDENT_UPDATED: '✏️ Booking Updated',
+  STAFF_UPDATED: '🛠️ Booking Updated by Staff',
+  BLOCKED: '🔒 Lab Class Blocked'
 };
 
+function parseMembersAndSection_(rawMembers, explicitSection) {
+  const s = String(rawMembers || '').trim();
+  const secExplicit = String(explicitSection || '').trim();
+  if (secExplicit) return { members: s || '-', section: secExplicit };
+  const m = s.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (m) return { members: m[1].trim() || '-', section: m[2].trim() };
+  return { members: s || '-', section: '' };
+}
+
 /**
- * Formats a concise 3-line Google Chat Space notification preserving codebase emoticons
- * without brackets or separators:
- *   <Emoticon> <Status>:
- *   <Group ID> <Title>
- *   <Member nicknames>
+ * Builds the canonical 5-line Google Chat cardsV2 payload options:
+ *   Line 1 (Header): [emoticon] [Condition Text]
+ *   Line 2: [Group ID]: [Project Title]
+ *   Line 3 (smaller gray font): [Members] | [Sections]
+ *   Line 4: [Booking Period] | [Booking Date]
+ *   Line 5: Button linking to portal review/detail modal (?bookingId=...&openDoc=1)
  * @param {string} statusKey
  * @param {Object} info
- * @returns {string}
+ * @param {Object} [cfg]
+ * @returns {Object}
  */
-function formatSpaceStatusMessage_(statusKey, info) {
+function buildSpaceStatusCardOpts_(statusKey, info, cfg) {
   const key = String(statusKey || '').trim().toUpperCase();
-  const statusLine = SPACE_STATUS_PREFIX_MAP_[key] || `🔄 ${String(statusKey || 'Status').trim()}`;
+  const line1Title = SPACE_STATUS_PREFIX_MAP_[key] || `🔄 ${String(statusKey || 'Status').trim()}`;
+
   const rawProject = String((info && (info.projectName || info.classTitle)) || '').trim();
   const colonIdx = rawProject.indexOf(':');
   const groupId = colonIdx > 0 ? rawProject.slice(0, colonIdx).trim() : String((info && info.projectId) || '').trim();
   const title = colonIdx > 0 ? rawProject.slice(colonIdx + 1).trim() : rawProject;
-  const line2 = [groupId, title].filter(Boolean).join(' ').trim() || rawProject || '-';
-  const nicknames = String((info && info.members) || '').trim() || '-';
-  return `${statusLine}:\n${line2}\n${nicknames}`;
-}
+  const line2Text = (groupId && title && groupId !== title)
+    ? `${groupId}: ${title}`
+    : (rawProject || '-');
 
-/**
- * Sends a plain-text message to the configured TALT Google Chat Space Webhook.
- * @param {string} text
- * @param {Object} [cfg]
- * @param {boolean} [throwOnError]
- * @returns {Object}
- */
-function sendTaltGoogleChatText_(text, cfg, throwOnError) {
-  const webhookUrl = getTaltChatWebhookUrl_(cfg);
-  if (!webhookUrl) {
-    if (throwOnError) {
-      throw new Error('CONFIG_MISSING_PROP:GCHAT_TALT_WEBHOOK_URL (Save the webhook in Stealth Admin Gateway or ScriptProperties first)');
+  const ms = parseMembersAndSection_(info && info.members, info && info.section);
+  const line3Text = ms.section ? `${ms.members} | ${ms.section}` : ms.members;
+
+  let periodTxt = String((info && info.period) || '').trim();
+  let dateTxt = (info && info.dateStr) ? formatBookingDisplayDate_(info.dateStr) : '';
+  if (!periodTxt && Array.isArray(info && info.slots) && info.slots.length > 0) {
+    if (info.slots.length === 1) {
+      periodTxt = String(info.slots[0].period || '').trim();
+      dateTxt = formatBookingDisplayDate_(info.slots[0].date);
+    } else {
+      periodTxt = `${info.slots.length} Slots`;
+      const dates = [...new Set(info.slots.map(s => formatBookingDisplayDate_(s.date)).filter(Boolean))];
+      dateTxt = dates.length > 1 ? `${dates[0]} – ${dates[dates.length - 1]}` : (dates[0] || '');
     }
-    return { ok: false, skipped: true };
   }
-  if (typeof UrlFetchApp === 'undefined' || typeof UrlFetchApp.fetch !== 'function') {
-    return { ok: false, skipped: true };
-  }
-  try {
-    const resp = UrlFetchApp.fetch(webhookUrl, {
-      method: 'post',
-      contentType: 'application/json',
-      payload: JSON.stringify({ text: String(text || '').trim() }),
-      muteHttpExceptions: true
-    });
-    const code = resp && typeof resp.getResponseCode === 'function' ? resp.getResponseCode() : 200;
-    if (code >= 300) {
-      const errBody = typeof resp.getContentText === 'function' ? resp.getContentText() : '';
-      const msg = `Google Chat webhook HTTP ${code}: ${String(errBody).slice(0, 200)}`;
-      Logger.log('[Chat] ' + msg);
-      if (throwOnError) throw new Error(msg);
-      return { ok: false, code: code, message: msg };
-    }
-    return { ok: true, code: code };
-  } catch (err) {
-    Logger.log('[Chat] Webhook delivery warning: ' + err.message);
-    if (throwOnError) throw err;
-    return { ok: false, message: err.message };
-  }
+  const line4Text = [periodTxt, dateTxt].filter(Boolean).join(' | ') || '-';
+
+  const resolvedCfg = cfg || getConfigMap_();
+  const portalUrl = getPortalWebAppUrl_(resolvedCfg);
+  const bookingId = info && info.bookingId ? String(info.bookingId).trim() : '';
+  const hasDoc = Boolean(info && info.docUrl && /^https:\/\/docs\.google\.com\//i.test(String(info.docUrl).trim()));
+  const reviewLink = (info && info.portalCardUrl)
+    || (bookingId ? buildPortalBookingLink_(portalUrl, bookingId, hasDoc) : '')
+    || portalUrl;
+  const btnLabel = (key === 'SUBMIT' || key === 'CLARIFY_ANSWERED')
+    ? 'Open Review Modal'
+    : (key === 'BLOCKED' ? 'Open Lab Portal' : 'Open Booking Modal');
+
+  return {
+    title: line1Title,
+    subtitle: '',
+    paragraphs: [
+      `<b>${escapeEmailHtml_(line2Text)}</b>`,
+      `<font color="#64748b">${escapeEmailHtml_(line3Text)}</font>`,
+      escapeEmailHtml_(line4Text)
+    ],
+    buttons: reviewLink ? [{ label: btnLabel, url: reviewLink }] : []
+  };
 }
 
 function hasAutoclaveOrIncubatorItems_(equipment, chemicals) {
@@ -444,23 +459,24 @@ function testTaltChatWebhookOnce() {
  */
 function dispatchStudentSubmissionChat_(info) {
   const cfg = getConfigMap_();
-  sendTaltGoogleChatText_(formatSpaceStatusMessage_('SUBMIT', info), cfg);
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('SUBMIT', info, cfg), cfg);
 }
 
 /**
- * Posts a concise Google Chat Space message when Staff blocks out curriculum Lab Class slots.
+ * Posts a Google Chat Space Card when Staff blocks out curriculum Lab Class slots.
  * @param {Object} info
  */
 function dispatchLabClassBlockedChat_(info) {
   const cfg = getConfigMap_();
-  sendTaltGoogleChatText_(formatSpaceStatusMessage_('BLOCKED', {
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('BLOCKED', {
     classTitle: info && info.classTitle,
-    members: (info && info.labRoom) || 'Lab Class'
-  }), cfg);
+    members: (info && info.labRoom) || 'Lab Class',
+    slots: info && info.slots
+  }, cfg), cfg);
 }
 
 /**
- * Posts a concise Google Chat Space message when a booking is edited.
+ * Posts a Google Chat Space Card when a booking is edited.
  * @param {Object} info
  */
 function dispatchBookingEditDiffChat_(info) {
@@ -468,7 +484,7 @@ function dispatchBookingEditDiffChat_(info) {
   if (changes.length === 0) return;
   const cfg = getConfigMap_();
   const statusKey = info.editedBy === 'student' ? 'STUDENT_UPDATED' : 'STAFF_UPDATED';
-  sendTaltGoogleChatText_(formatSpaceStatusMessage_(statusKey, info), cfg);
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(statusKey, info, cfg), cfg);
 }
 
 /**
@@ -505,9 +521,9 @@ function dispatchBookingDecisionNotification_(info) {
     ? '<br><b>Clarification Items:</b><br>' + clarItems.map(it => `• <b>${escapeEmailHtml_(it.label)}:</b> ${escapeEmailHtml_(it.question)}`).join('<br>')
     : '';
 
-  // Always notify TALT Google Chat Space (shortened 3-line status summary)
+  // Always notify TALT Google Chat Space (cardsV2 5-line template)
   const spaceKey = info.cancelledByStudent ? 'CANCELLED' : info.status;
-  sendTaltGoogleChatText_(formatSpaceStatusMessage_(spaceKey, info), cfg);
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(spaceKey, info, cfg), cfg);
 
   if (recipients.length === 0) return;
 
@@ -667,8 +683,8 @@ function dispatchStudentClarificationEmail_(info) {
     .join('<br>');
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
 
-  // Notify TALT Google Chat Space (shortened 3-line status summary)
-  sendTaltGoogleChatText_(formatSpaceStatusMessage_('CLARIFY_ANSWERED', info), cfg);
+  // Notify TALT Google Chat Space (cardsV2 5-line template)
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('CLARIFY_ANSWERED', info, cfg), cfg);
 
   // Email only assigned non-staff supervisor (Teacher / HoD)
   const recipients = [];

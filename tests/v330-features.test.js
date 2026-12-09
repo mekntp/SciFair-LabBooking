@@ -325,7 +325,7 @@ function createV330Env(options = {}) {
     assert(h.elements['myBookingsCountPills'].innerHTML.includes('All') && h.elements['myBookingsBody'].innerHTML.includes('Book Again'));
     h.clientCtx.duplicateBookingToForm(3); // t.approved1 rowNum=3
     assert.strictEqual(h.elements['procedureField'].value, 'Step 1');
-    assert.strictEqual(h.elements['wasteField'].value, 'Organic waste');
+    assert(h.elements['wasteBody'].children.length >= 1 && h.elements['wasteBody'].children[0].innerHTML.includes('Organic waste'));
     assert.strictEqual(h.elements['dateSelect'].value, '', 'Book Again must clear Date selector');
     assert.strictEqual(h.elements['periodSelect'].value, '', 'Book Again must clear Period selector');
     h.clientCtx.handleStudentSubmit();
@@ -334,9 +334,10 @@ function createV330Env(options = {}) {
     // 3. Auto-save draft saved in localStorage & restored cleanly
     const draftKey = h.clientCtx.getBookingDraftStorageKey();
     assert(draftKey.includes('student1@student.mahidol.ac.th:G10-01'));
-    assert(h.storageMap[draftKey] && h.storageMap[draftKey].includes('Organic waste'));
+    assert(h.storageMap[draftKey] && h.storageMap[draftKey].includes('Step 1'));
     h.elements['procedureField'].value = '';
-    h.elements['wasteField'].value = '';
+    h.elements['wasteBody'].innerHTML = '';
+    h.elements['wasteBody'].children = [];
     h.clientCtx.restoreFormDraftIfAvailable();
     assert.strictEqual(h.elements['procedureField'].value, 'Step 1');
 

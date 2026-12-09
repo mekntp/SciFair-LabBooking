@@ -4,7 +4,7 @@
    * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, CLEAPSS concentration limits & grade gating, deterministic apparatus warnings, Autoclave rules, Wed P8 confirm, Auto-Save Draft, Book Again prefill, and submit/edit handlers.
    * @exports isClientLabRequest, normalizeClientConcUnit, convertClientConc, formatCompactClientNum, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, getBookingDraftStorageKey, updateDraftBanner, saveFormDraftNow, scheduleFormDraftSave, restoreFormDraftIfAvailable, clearFormDraft, initBookingDraftListeners, onProjectChange, refreshChemicalPickerCatalogForProject, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, stripAutoclavePrefix, isAutoclaveName, extractAutoclavePurpose, resolveClientStockKey, buildInventoryPickerOptions, toggleAutoclaveTouchInfo, toggleFromLabTouchInfo, syncAutoclaveRowUI, createEquipRowElement, addEquipRow, addEditEquipRow, onQuickPickEquip, toggleEquipInput, updateRowStockHint, createChemRowElement, addChemRow, addEditChemRow, onQuickPickChem, toggleChemInput, onChemStateChange, syncChemRowWithMeta, autoDetectChemState, validateChemRowUI, validateAllChemRowsInForm, toggleWedP8ProceedButton, isWednesdayShortP8Session, collectEquipRows, collectChemRows, checkBookingEquipmentCompleteness, duplicateBookingToForm, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit
    * @dependencies Script_State.html, Script_CalendarViews.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5c)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
    */
 
   let DRAFT_SAVE_TIMER = null;
@@ -96,26 +96,113 @@
     if (banner && banner.classList) banner.classList.toggle('hidden', !visible);
   }
 
+  function addWasteRow(prefill) {
+    const tbody = document.getElementById('wasteBody');
+    if (!tbody) return;
+    const tr = document.createElement('tr');
+    const itemVal = prefill && prefill.item ? prefill.item : '';
+    const treatVal = prefill && prefill.treatment ? prefill.treatment : '';
+    const dispVal = prefill && prefill.disposal ? prefill.disposal : '';
+    tr.innerHTML = `
+      <td><input type="text" class="waste-item-inp" value="${escapeHtml(itemVal)}" placeholder="e.g., 1M HCl solution, Agar plates" oninput="this.classList.remove('input-invalid'); scheduleFormDraftSave()"></td>
+      <td><input type="text" class="waste-treat-inp" value="${escapeHtml(treatVal)}" placeholder="e.g., Neutralize with NaHCO3 (or 'None')" oninput="this.classList.remove('input-invalid'); scheduleFormDraftSave()"></td>
+      <td><input type="text" class="waste-disp-inp" list="wasteDisposalPresets" value="${escapeHtml(dispVal)}" placeholder="e.g., Sink with excess water / Yellow bin" oninput="this.classList.remove('input-invalid'); scheduleFormDraftSave()"></td>
+      <td style="text-align:center;"><button type="button" class="btn btn-danger" style="padding:4px 8px; min-height:32px;" onclick="removeWasteRow(this)" title="Remove row">X</button></td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  function removeWasteRow(btn) {
+    const tbody = document.getElementById('wasteBody');
+    if (!tbody) return;
+    if (tbody.children && tbody.children.length <= 1) {
+      const tr = btn ? btn.closest('tr') : null;
+      if (tr) {
+        tr.querySelectorAll('input').forEach(inp => { inp.value = ''; });
+      }
+      scheduleFormDraftSave();
+      return;
+    }
+    const tr = btn ? btn.closest('tr') : null;
+    if (tr) tr.remove();
+    scheduleFormDraftSave();
+  }
+
+  function renderWasteTableRows(rawOrRows) {
+    const tbody = document.getElementById('wasteBody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    const parsed = parseClientWasteDisposal(rawOrRows);
+    if (parsed.isStructured && parsed.rows.length > 0) {
+      parsed.rows.forEach(r => addWasteRow(r));
+    } else if (parsed.legacyText) {
+      addWasteRow({ item: parsed.legacyText, treatment: '', disposal: '' });
+    } else {
+      addWasteRow();
+    }
+  }
+
+  function collectWasteRows(tbodySelector) {
+    const trs = Array.from(document.querySelectorAll(`${tbodySelector || '#wasteBody'} tr`));
+    return trs.map(tr => ({
+      tr,
+      item: (tr.querySelector('.waste-item-inp') ? tr.querySelector('.waste-item-inp').value : '').trim(),
+      treatment: (tr.querySelector('.waste-treat-inp') ? tr.querySelector('.waste-treat-inp').value : '').trim(),
+      disposal: (tr.querySelector('.waste-disp-inp') ? tr.querySelector('.waste-disp-inp').value : '').trim()
+    }));
+  }
+
+  function validateWasteRowsInForm() {
+    const rows = collectWasteRows('#wasteBody');
+    if (rows.length === 0) {
+      const legacyEl = document.getElementById('wasteField');
+      if (legacyEl && String(legacyEl.value || '').trim()) {
+        return { ok: true, items: null, serialized: String(legacyEl.value).trim() };
+      }
+      return { ok: false, message: 'Please add at least one Waste Disposal row and complete all 3 columns.' };
+    }
+    const askTeacherRe = /\bask\s+(the\s+)?(teacher|teachers|staff|talt|lab\s*staff|lab\s*tech)\b/i;
+    const clean = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r.item || !r.treatment || !r.disposal) {
+        if (r.tr) {
+          if (!r.item && r.tr.querySelector('.waste-item-inp')) r.tr.querySelector('.waste-item-inp').classList.add('input-invalid');
+          if (!r.treatment && r.tr.querySelector('.waste-treat-inp')) r.tr.querySelector('.waste-treat-inp').classList.add('input-invalid');
+          if (!r.disposal && r.tr.querySelector('.waste-disp-inp')) r.tr.querySelector('.waste-disp-inp').classList.add('input-invalid');
+        }
+        return { ok: false, message: `Waste Disposal row #${i + 1} has a blank field. Fill Waste Item, Treatment/Neutralization (write "None" if not needed), and How to Dispose.` };
+      }
+      if (askTeacherRe.test(r.item) || askTeacherRe.test(r.treatment) || askTeacherRe.test(r.disposal)) {
+        return { ok: false, message: `Waste Disposal row #${i + 1}: Do NOT write "Ask teacher" or "Ask lab staff". Please research and enter the actual treatment and disposal method.` };
+      }
+      clean.push({ item: r.item, treatment: r.treatment, disposal: r.disposal });
+    }
+    return { ok: true, items: clean, serialized: JSON.stringify(clean) };
+  }
+
   function saveFormDraftNow() {
     if (window.STUDENT_EDIT_ROW_NUM || isObserverView()) return;
     const key = getBookingDraftStorageKey();
     if (!key) return;
     const procEl = document.getElementById('procedureField');
-    const wasteEl = document.getElementById('wasteField');
     const notesEl = document.getElementById('notesField');
     const equipment = collectEquipRows('#equipBody', false);
     const chemicals = collectChemRows('#chemBody');
+    const wasteRows = collectWasteRows('#wasteBody')
+      .map(r => ({ item: r.item, treatment: r.treatment, disposal: r.disposal }))
+      .filter(r => r.item || r.treatment || r.disposal);
     const payload = {
       savedAt: new Date().toISOString(),
       procedure: procEl ? procEl.value : '',
-      wasteDisposal: wasteEl ? wasteEl.value : '',
+      wasteDisposal: wasteRows.length > 0 ? JSON.stringify(wasteRows) : '',
       notes: notesEl ? notesEl.value : '',
       equipment: equipment || [],
       chemicals: chemicals || []
     };
     const hasContent = Boolean(
       payload.procedure.trim() ||
-      payload.wasteDisposal.trim() ||
+      wasteRows.length > 0 ||
       payload.notes.trim() ||
       payload.equipment.length > 0 ||
       payload.chemicals.length > 0
@@ -151,12 +238,11 @@
     updateDraftBanner(false);
     if (!silent) {
       const procEl = document.getElementById('procedureField');
-      const wasteEl = document.getElementById('wasteField');
       const notesEl = document.getElementById('notesField');
       const eqBody = document.getElementById('equipBody');
       const chBody = document.getElementById('chemBody');
       if (procEl) procEl.value = '';
-      if (wasteEl) wasteEl.value = '';
+      renderWasteTableRows([]);
       if (notesEl) notesEl.value = '';
       if (eqBody) { eqBody.innerHTML = ''; addEquipRow(); }
       if (chBody) { chBody.innerHTML = ''; addChemRow(); }
@@ -179,17 +265,17 @@
       const draft = JSON.parse(raw);
       if (!draft || typeof draft !== 'object') return;
       const procEl = document.getElementById('procedureField');
-      const wasteEl = document.getElementById('wasteField');
       const notesEl = document.getElementById('notesField');
+      const existingWaste = collectWasteRows('#wasteBody').some(r => r.item || r.treatment || r.disposal);
       const formHasText = Boolean(
         (procEl && procEl.value.trim()) ||
-        (wasteEl && wasteEl.value.trim()) ||
+        existingWaste ||
         (notesEl && notesEl.value.trim())
       );
       if (formHasText) return;
 
       if (procEl) procEl.value = draft.procedure || '';
-      if (wasteEl) wasteEl.value = draft.wasteDisposal || '';
+      if (draft.wasteDisposal) renderWasteTableRows(draft.wasteDisposal);
       if (notesEl) notesEl.value = draft.notes || '';
       const eqBody = document.getElementById('equipBody');
       const chBody = document.getElementById('chemBody');
@@ -1005,11 +1091,10 @@
     }
 
     const procEl = document.getElementById('procedureField');
-    const wasteEl = document.getElementById('wasteField');
     const notesEl = document.getElementById('notesField');
     const srcEl = document.getElementById('sourceBookingIdField');
     if (procEl) procEl.value = source.procedure || '';
-    if (wasteEl) wasteEl.value = source.wasteDisposal || '';
+    renderWasteTableRows(source.wasteDisposal || '');
     if (notesEl) notesEl.value = source.notes || '';
     if (srcEl) srcEl.value = source.bookingId || '';
     renderClientRiskAssessmentTable('riskAssessmentBody', source.riskAssessment || []);
@@ -1312,6 +1397,12 @@
     const chemicals = collectChemRows('#chemBody', true);
     if (chemicals === null) return;
 
+    const wasteCheck = validateWasteRowsInForm();
+    if (!wasteCheck.ok) {
+      showAlertModal('Waste Disposal Plan Incomplete', wasteCheck.message, 'warn');
+      return;
+    }
+
     const payload = {
       projectId: proj.projectId,
       projectName: proj.name,
@@ -1325,7 +1416,8 @@
       equipment: equipment,
       chemicals: chemicals,
       procedure: document.getElementById('procedureField').value,
-      wasteDisposal: document.getElementById('wasteField').value,
+      wasteDisposal: wasteCheck.serialized,
+      wasteDisposalItems: wasteCheck.items,
       notes: document.getElementById('notesField').value,
       riskAssessment: collectRiskAssessmentRows('#riskAssessmentBody'),
       sourceBookingId: (document.getElementById('sourceBookingIdField') ? document.getElementById('sourceBookingIdField').value : '').trim()
@@ -1342,6 +1434,7 @@
             chemicals: chemicals,
             procedure: payload.procedure,
             wasteDisposal: payload.wasteDisposal,
+            wasteDisposalItems: payload.wasteDisposalItems,
             notes: payload.notes,
             riskAssessment: payload.riskAssessment
           })
@@ -1414,7 +1507,7 @@
         const tabTitle = (res.data && res.data.tabTitle) || '';
         clearFormDraft(true);
         document.getElementById('procedureField').value = '';
-        document.getElementById('wasteField').value = '';
+        renderWasteTableRows([]);
         document.getElementById('notesField').value = '';
         if (document.getElementById('sourceBookingIdField')) document.getElementById('sourceBookingIdField').value = '';
         renderClientRiskAssessmentTable('riskAssessmentBody', []);

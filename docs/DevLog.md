@@ -1,10 +1,10 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.5c`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.6b`.
 
 ---
 
-## 2026-12-08 — `v3.3.5c`: Pre-Release Optimization, Dead-Code Cleanup & `v3.3.5a/b` Consolidation
+## 2026-12-08 — `v3.3.6b`: Pre-Release Optimization, Dead-Code Cleanup & `v3.3.5a/b` Consolidation
 - Removed 4 unused functions (`isInventoryListedItem_`, `updateBookingTabItems_`, `buildBookingChatActionButtons_`, `addBlockSlot`) and centralized `RISK_TOPICS` lookup via `getRiskTopics_()` in `00_Config.js` across `04_DocService.js` and `07_BookingMutations.js`.
 - Consolidated `v3.3.5a–v3.3.5b` features: 24-col `Backend!Queue` (V: `Subject`, W: `Risk Assessment JSON`, X: `Source Booking ID`), `EXPIRED` status auto-transition, PIN-free Booking Logs `Details`/`Expand ↗` section auto-scroll + bulk toolbar (no Bulk Approve), `"Hazards"`-suffixed 6 Risk Topics with subtitles/examples, and version-scoped `Backend!TutorialStatus` reset (`AppVersion === APP_VERSION`).
 

@@ -535,7 +535,11 @@ function runV312Tests() {
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
     assert.strictEqual(env.chatSent.length, 1, 'Submission must post Google Chat Space card');
-    assert.strictEqual(env.chatSent[0].payload.text, '📥 Submit:\nDummy Test\nMek (Test) (1001)');
+    const card = env.chatSent[0].payload.cardsV2[0].card;
+    assert.strictEqual(card.header.title, '📥 Booking Submitted');
+    assert(card.sections[0].widgets[0].textParagraph.text.includes('Dummy: Test'));
+    assert(card.sections[0].widgets[1].textParagraph.text.includes('Mek (Test) | 1001'));
+    assert(card.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('bookingId='));
     assert.strictEqual(env.gmailSent.length, 0, 'Submission must send 0 emails to TALT');
 
     const newTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
@@ -776,7 +780,7 @@ function runV312Tests() {
     assert(envStu.gmailSent[0].to.includes('fay@mahidol.ac.th'), 'Assigned non-staff Teacher supervisor still receives email');
     assert(envStu.gmailSent[0].body.includes('Updated to 0.5M HCl (25mL).'));
     assert.strictEqual(envStu.chatSent.length, 1, 'Google Chat Space must receive clarification card');
-    assert(envStu.chatSent[0].payload.text.startsWith('💬 Clarify Answered:\n'));
+    assert.strictEqual(envStu.chatSent[0].payload.cardsV2[0].card.header.title, '💬 Clarification Answered');
 
     const docTab = envStu.docsStore['1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'][1];
     assert(docTab.children[0].getText().includes('Status: PENDING'), 'Google Doc status must revert to PENDING');

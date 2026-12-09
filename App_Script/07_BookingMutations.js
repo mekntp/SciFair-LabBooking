@@ -35,6 +35,40 @@ function normalizeBookingItemsPayload_(arr, resetToInitial) {
   });
 }
 
+function normalizeWasteDisposalPayload_(rawWaste, rawWasteItems) {
+  let rows = null;
+  if (Array.isArray(rawWasteItems)) {
+    rows = rawWasteItems;
+  } else if (typeof rawWaste === 'string' && rawWaste.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(rawWaste.trim());
+      if (Array.isArray(parsed)) rows = parsed;
+    } catch (e) {}
+  }
+
+  if (rows !== null) {
+    if (rows.length === 0) {
+      throw new Error('VALIDATION_ERROR: Please add at least one Waste Disposal row and fill all 3 columns.');
+    }
+    const askTeacherRe = /\bask\s+(the\s+)?(teacher|teachers|staff|talt|lab\s*staff|lab\s*tech)\b/i;
+    const cleaned = rows.map((r, idx) => {
+      const item = String((r && r.item) || '').trim();
+      const treatment = String((r && r.treatment) || '').trim();
+      const disposal = String((r && r.disposal) || '').trim();
+      if (!item || !treatment || !disposal) {
+        throw new Error(`VALIDATION_ERROR: Waste Disposal row #${idx + 1} has a blank field. Fill Waste Item, Treatment/Neutralization (write "None" if not needed), and How to Dispose.`);
+      }
+      if (askTeacherRe.test(item) || askTeacherRe.test(treatment) || askTeacherRe.test(disposal)) {
+        throw new Error(`VALIDATION_ERROR: Waste Disposal row #${idx + 1}: Do not write "Ask teacher" or "Ask lab staff". Please research and specify the actual treatment and disposal method.`);
+      }
+      return { item, treatment, disposal };
+    });
+    return JSON.stringify(cleaned);
+  }
+
+  return String(rawWaste || '').trim();
+}
+
 function normalizeRiskAssessmentPayload_(rawList) {
   const topics = getRiskTopics_();
   const list = Array.isArray(rawList) ? rawList : [];
@@ -96,7 +130,7 @@ function apiSubmitStudentBooking(payload) {
       equipment: normalizeBookingItemsPayload_(payload.equipment, true),
       chemicals: normalizeBookingItemsPayload_(payload.chemicals, true),
       procedure: String(payload.procedure || ''),
-      wasteDisposal: String(payload.wasteDisposal || ''),
+      wasteDisposal: normalizeWasteDisposalPayload_(payload.wasteDisposal, payload.wasteDisposalItems),
       notes: String(payload.notes || ''),
       riskAssessment: normalizeRiskAssessmentPayload_(payload.riskAssessment),
       sourceBookingId: String(payload.sourceBookingId || '').trim()
@@ -929,13 +963,14 @@ function apiStudentUpdateBooking(editPayload) {
       validateBookingEquipmentRules_(rec.period, equip);
       const normEquip = normalizeBookingItemsPayload_(equip, false);
       const validatedChems = validateBookingChemicalRules_(normalizeBookingItemsPayload_(chems, false), rec.grade, roleInfo.isStaff);
+      const nextWaste = normalizeWasteDisposalPayload_(waste, editPayload.wasteDisposalItems);
       const nextRisk = Array.isArray(editPayload.riskAssessment)
         ? normalizeRiskAssessmentPayload_(editPayload.riskAssessment)
         : rec.riskAssessment;
       queueSheet.getRange(row, 13, 1, 2).setValues([[JSON.stringify(normEquip), JSON.stringify(validatedChems)]]);
       queueSheet.getRange(row, 18, 1, 3).setValues([[
         sanitizeFormulaCell_(proc),
-        sanitizeFormulaCell_(waste),
+        sanitizeFormulaCell_(nextWaste),
         sanitizeFormulaCell_(notes)
       ]]);
       queueSheet.getRange(row, 23).setValue(JSON.stringify(nextRisk));
@@ -946,6 +981,7 @@ function apiStudentUpdateBooking(editPayload) {
           syncBookingDocTab_(rec.docUrl, {
             equipment: normEquip,
             chemicals: validatedChems,
+            wasteDisposal: nextWaste,
             riskAssessment: nextRisk,
             requireTabId: true
           });

@@ -4,6 +4,16 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.3.6b] — 2026-12-09 *(Pre-Release on `chore/v3.3.5-optimize`, `/dev` synced)*
+### Prep Print Sheets, Approval Sorting & Unlisted Cue, Multiline Clarify, Waste Table, Space Cards & Stealth UI Polish
+- **Equipment Prep Print Sheets (`DailyView.html`, `Script_CalendarViews.html`):** Added **Daily Room Prep Sheet** (approved student bookings only, dynamic Period-grouped `P4`–`P8` columns omitting empty periods/slots, `Group ID` sub-headers, merged overlapping items with `Total` + `☐ Picked` column, auto-landscape for 5+ groups) and **Individual Approved Booking Slot Print** (`🖨️ Print Prep Sheet` inside `#slotDetailModal`).
+- **Approval Modal Sorting & Unlisted Cue (`Script_StaffWorkflows.html`, `Modals.html`, `Styles.html`):** Sorted Equipment and Chemicals **"Ask the lab" first** above **"No, Bring own"** (preserving original indices); highlighted unlisted `"Ask the lab"` items with an amber row (`.rev-row-unlisted`) and `⚠️ Not in Inventory — Check Lab Stock` badge.
+- **Multiline Clarification Boxes (`Modals.html`, `Script_State.html`, `Script_StaffWorkflows.html`, `Script_CalendarViews.html`):** Converted all Staff & Student clarification fields to multiline `<textarea>` with `Ctrl+Enter` (`Cmd+Enter`) newline insertion.
+- **3-Column Waste Disposal Table & Blank Risk Copy (`BookingForm.html`, `Script_BookingForm.html`, `04_DocService.js`, `07_BookingMutations.js`):** Replaced Waste textarea with a required 3-column table (`Waste Item`, `Treatment / Neutralization`, `How to Dispose?`) + **"DO NOT write 'Ask teacher'"** warning banner, blocking blank cells or "Ask teacher/staff" on client & server, and cloning Google Doc rows via `{{waste1.1}}`, `{{treat2.1}}`, `{{dispose3.1}}`. Updated blank Risk/Measure fallbacks to `"Students haven't identified the relevant risk"` and `"Students haven't identified a safety measure"`.
+- **Google Space `cardsV2` Template & Stealth Admin Polish (`00_Config.js`, `05_NotificationService.js`, `06_Router.js`, `Index.html`, `Modals.html`, `Styles.html`):** Restored 5-line `cardsV2` Space cards with `?bookingId=...&openDoc=1` deep-link; moved `GCHAT_TALT_WEBHOOK_URL` to `Backend!Config` with direct **`💬 Test GChat Webhook`** button; rebuilt Stealth Export/Import UI using native portal `.stealth-pill` toggles.
+
+---
+
 ## [v3.3.5c] — 2026-12-08 *(On branch `chore/v3.3.5-optimize`, pre-release verified offline)*
 ### Codebase Optimization, Dead-Code Cleanup & Pre-Release Sync
 - **Dead-Code Removal (`03_InventoryService.js`, `04_DocService.js`, `05_NotificationService.js`, `Script_StaffWorkflows.html`):** Removed 4 unused functions (`isInventoryListedItem_`, `updateBookingTabItems_`, `buildBookingChatActionButtons_`, `addBlockSlot`) and updated `@exports` / `CODEBASE_MAP.md`.

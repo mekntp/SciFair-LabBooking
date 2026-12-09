@@ -129,6 +129,7 @@ function doGet(e) {
   template.appVersion = ECOSYSTEM_CONFIG.APP_VERSION;
   template.appName = ECOSYSTEM_CONFIG.APP_NAME;
   template.initialBookingId = String((e && e.parameter && e.parameter.bookingId) || '').trim();
+  template.initialOpenDoc = String((e && e.parameter && e.parameter.openDoc) || '').trim() === '1' ? '1' : '';
 
   return template.evaluate()
     .setTitle('Science Fair Lab Booking — Lab Oops OS')

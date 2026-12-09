@@ -99,7 +99,8 @@
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
       <label style="font-size:13px; color:#0f3d68; margin:0;">Requesting Equipment</label>
       <div style="display:flex; gap:8px; font-size:11.5px; flex-wrap:wrap;">
-        <span class="rev-legend-chip" style="background:#dcfce7; color:#15803d; border:1px solid #86efac;">&#9632; Lab can provide / Requested from lab</span>
+        <span class="rev-legend-chip" style="background:#dcfce7; color:#15803d; border:1px solid #86efac;">&#9632; Lab can provide (Listed)</span>
+        <span class="rev-legend-chip" style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d;">&#9632; Unlisted in Inventory (Check Stock)</span>
         <span class="rev-legend-chip" style="background:#fce7f3; color:#dc2626; border:1px solid #f9a8d4;">&#9632; Student must bring their own (incl. Distilled water)</span>
       </div>
     </div>
@@ -143,7 +144,7 @@
         <div id="revProcedureText" class="review-sec-body">-</div>
         <div id="revClarifyProcWrap" class="rev-clarify-panel hidden">
           <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_proc" onchange="toggleReviewClarifyInput('proc')"> Need Clarify</label>
-          <input type="text" id="revClarQ_proc" class="hidden" placeholder="Question about procedure...">
+          <textarea id="revClarQ_proc" class="rev-clar-q hidden" rows="2" placeholder="Question about procedure... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
         </div>
       </div>
       <div class="review-section-card">
@@ -151,7 +152,7 @@
         <div id="revWasteText" class="review-sec-body">-</div>
         <div id="revClarifyWasteWrap" class="rev-clarify-panel hidden">
           <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_waste" onchange="toggleReviewClarifyInput('waste')"> Need Clarify</label>
-          <input type="text" id="revClarQ_waste" class="hidden" placeholder="Question about waste plan...">
+          <textarea id="revClarQ_waste" class="rev-clar-q hidden" rows="2" placeholder="Question about waste plan... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
         </div>
       </div>
       <div class="review-section-card">
@@ -159,7 +160,7 @@
         <div id="revNotesText" class="review-sec-body">-</div>
         <div id="revClarifyNotesWrap" class="rev-clarify-panel hidden">
           <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_notes" onchange="toggleReviewClarifyInput('notes')"> Need Clarify</label>
-          <input type="text" id="revClarQ_notes" class="hidden" placeholder="Question about notes...">
+          <textarea id="revClarQ_notes" class="rev-clar-q hidden" rows="2" placeholder="Question about notes... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
         </div>
       </div>
     </div>
@@ -424,42 +425,38 @@
         <button type="button" class="btn btn-secondary" onclick="triggerClientRefresh()" style="justify-content:center;">🔄 Force Reload Client App State</button>
         <button type="button" class="btn btn-secondary" onclick="toggleViewMode(); closeStealthModal();" style="justify-content:center;">👁️ Toggle View Simulator (Staff ⇄ Student)</button>
         <button type="button" id="resetTutorialBtn" class="btn btn-secondary" onclick="resetMyTutorialFromStealth()" style="justify-content:center;">🎓 Reset My Onboarding Tutorial</button>
+        <button type="button" id="testGChatBtn" class="btn btn-secondary" onclick="testGChatWebhookFromModal()" style="justify-content:center;">💬 Test GChat Webhook</button>
       </div>
 
       <!-- Self-Contained Workbook Health Audit Summary (Student <-> Backend Workbooks only) -->
       <div id="stealthAuditResultBox" class="hidden" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;"></div>
 
-      <!-- Google Chat Space Webhook Controls -->
-      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <strong style="color:#0f3d68;">💬 TALT Google Chat Webhook</strong>
-          <span id="stealthGChatStatus" style="font-weight:700; color:#64748b;">Checking...</span>
+      <!-- Stealth Admin Data Export / Import (Native Portal Pill Design) -->
+      <div class="review-section-card" style="margin-bottom:14px; background:#f8fafc;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div class="review-sec-title" style="margin:0;">Data Export (Individual JSON)</div>
+          <div style="display:flex; gap:10px; font-size:11.5px;">
+            <button type="button" class="stealth-link-btn" onclick="toggleAllStealthExportCategories(true)">Select All</button>
+            <button type="button" class="stealth-link-btn" onclick="toggleAllStealthExportCategories(false)">Clear</button>
+          </div>
         </div>
-        <input type="url" id="stealthGChatWebhookInput" placeholder="https://chat.googleapis.com/v1/spaces/.../messages?key=...&token=..." style="margin-bottom:8px; font-size:12px;">
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="saveGChatBtn" class="btn btn-primary" onclick="saveGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Save Webhook</button>
-          <button type="button" id="testGChatBtn" class="btn btn-secondary" onclick="testGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Send Test Ping</button>
+        <div id="stealthExportCategoryList" class="stealth-pill-group">
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="student_bookings"><span>Student Bookings</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="lab_classes"><span>Block Lab Classes</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="chemical_prep"><span>Chemical Prep Log</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="audit_logs"><span>Audit Logs</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="inventory"><span>Lab Inventory</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="projects"><span>Projects Roster</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="schedule_temp"><span>Schedule Temp</span></label>
         </div>
-      </div>
+        <button type="button" id="stealthExportBtn" class="btn btn-primary btn-compact" onclick="exportSelectedStealthCategories()" style="width:100%; justify-content:center; margin-top:10px;">Export Selected (.json)</button>
 
-      <!-- Stealth Admin Data Export / Import (JSON, Individual Export, Missing-Only Import) -->
-      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
-        <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📦 Data Export / Import (JSON — Individual &amp; Missing-Only)</div>
-        <div style="font-size:11px; color:#64748b; margin-bottom:6px;">Select categories to export individually (1 JSON file per category):</div>
-        <div id="stealthExportCategoryList" style="display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; margin-bottom:8px;">
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="student_bookings"> Student Bookings</label>
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="lab_classes"> Block Lab Classes</label>
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="chemical_prep"> Chemical Prep Log</label>
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="audit_logs"> Audit Logs</label>
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="inventory"> Lab Inventory</label>
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="projects"> Projects Roster</label>
-          <label style="font-weight:400; display:flex; align-items:center; gap:5px;"><input type="checkbox" class="stealth-exp-chk" value="schedule_temp"> Schedule Temp Dates</label>
-        </div>
-        <button type="button" id="stealthExportBtn" class="btn btn-primary btn-compact" onclick="exportSelectedStealthCategories()" style="width:100%; justify-content:center; margin-bottom:10px;">⬇️ Export Selected Individually (.json)</button>
-
-        <div style="border-top:1px solid #e2e8f0; padding-top:8px;">
-          <div style="font-weight:700; color:#334155; margin-bottom:4px;">Import Missing Records Only (Never Overwrites):</div>
-          <select id="stealthImportCategory" style="margin-bottom:6px; font-size:12px;">
+        <div style="border-top:1px solid #e2e8f0; margin-top:12px; padding-top:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <div class="review-sec-title" style="margin:0;">Import Missing Records</div>
+            <span style="font-size:11px; color:#15803d; font-weight:600;">Append-only &bull; Never overwrites</span>
+          </div>
+          <select id="stealthImportCategory" style="margin-bottom:8px; font-size:12.5px;">
             <option value="student_bookings">Student Bookings</option>
             <option value="lab_classes">Block Lab Classes</option>
             <option value="chemical_prep">Chemical Prep Log</option>
@@ -468,12 +465,12 @@
             <option value="projects">Projects Roster</option>
             <option value="schedule_temp">Schedule Temp Dates</option>
           </select>
-          <input type="file" id="stealthImportFile" accept=".json,application/json" style="margin-bottom:6px; font-size:11.5px;">
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <input type="file" id="stealthImportFile" class="stealth-file-input" accept=".json,application/json">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
             <button type="button" id="stealthImportPreviewBtn" class="btn btn-secondary btn-compact" onclick="previewStealthJsonImport()" style="flex:1; justify-content:center;">Preview Import</button>
-            <button type="button" id="stealthImportCommitBtn" class="btn btn-primary btn-compact hidden" onclick="commitStealthJsonImport()" style="flex:1; justify-content:center; background:#15803d;">Confirm Import Missing</button>
+            <button type="button" id="stealthImportCommitBtn" class="btn btn-success btn-compact hidden" onclick="commitStealthJsonImport()" style="flex:1; justify-content:center;">Confirm Import</button>
           </div>
-          <div id="stealthImportPreviewBox" class="hidden" style="margin-top:8px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; padding:8px; font-size:11.5px;"></div>
+          <div id="stealthImportPreviewBox" class="hidden" style="margin-top:8px; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:12px;"></div>
         </div>
       </div>
 

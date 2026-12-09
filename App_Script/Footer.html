@@ -1,4 +1,4 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.5c) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.6b) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
@@ -121,7 +121,7 @@
       const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
       document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
       document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.5c';
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.6b';
       document.getElementById('stealthAdvanceDays').innerText = `${data.minAdvanceDays ?? 0} school day(s)`;
       document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
       document.getElementById('stealthQueueStats').innerText = `${(data.allQueueRecords || []).length} total records (${(data.pendingQueue || []).length} pending)`;
@@ -226,38 +226,6 @@
     });
   }
 
-  function saveGChatWebhookFromModal() {
-    const inp = document.getElementById('stealthGChatWebhookInput');
-    const url = inp ? String(inp.value || '').trim() : '';
-    if (!url) {
-      notifyGatewayMessage('Please paste the Google Chat Space Webhook URL.', 'Webhook URL Required', 'warn');
-      return;
-    }
-    const btn = document.getElementById('saveGChatBtn');
-    const runSave = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminSaveGChatWebhook(url);
-    });
-    const exec = typeof withButtonLock === 'function'
-      ? withButtonLock(btn, 'Saving...', runSave)
-      : runSave();
-
-    exec.then(function(res) {
-      if (!res || !res.ok) {
-        notifyGatewayMessage((res && res.message ? res.message : 'Unable to save webhook'), 'Webhook Save Error', 'error');
-        return;
-      }
-      const statusEl = document.getElementById('stealthGChatStatus');
-      if (statusEl) {
-        statusEl.innerText = '✅ Configured';
-        statusEl.style.color = '#15803d';
-      }
-      if (inp) inp.value = '';
-      notifyGatewayMessage(res.message || 'Google Chat webhook saved to ScriptProperties.', 'Webhook Saved', 'toast');
-    }).catch(function(err) {
-      notifyGatewayMessage((err && err.message ? err.message : 'Save failed'), 'Webhook Save Error', 'error');
-    });
-  }
-
   function testGChatWebhookFromModal() {
     const btn = document.getElementById('testGChatBtn');
     const runTest = () => new Promise((resolve, reject) => {
@@ -299,6 +267,12 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }, 100);
+  }
+
+  function toggleAllStealthExportCategories(checked) {
+    document.querySelectorAll('#stealthExportCategoryList .stealth-exp-chk').forEach(el => {
+      el.checked = Boolean(checked);
+    });
   }
 
   async function exportSelectedStealthCategories() {

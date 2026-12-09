@@ -664,6 +664,7 @@ function runV311Tests() {
     ui.clientSandbox.document.getElementById('projectSelect').value = '0';
     ui.clientSandbox.document.getElementById('dateSelect').value = '2026-11-25';
     ui.clientSandbox.document.getElementById('periodSelect').value = 'P8 (30min)';
+    ui.clientSandbox.document.getElementById('wasteField').value = 'Sink with water';
     ui.clientSandbox.handleStudentSubmit({ preventDefault: () => {} });
     assert.strictEqual(ui.getSubmittedPayload(), null, 'Must block immediate submission for Wed P8 (30min)');
     assert.strictEqual(ui.docEls['wedP8ConfirmModal'].classList.contains('hidden'), false, 'Modal must open');

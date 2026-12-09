@@ -4,7 +4,7 @@
    * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff) plus non-persisting section ? help triggers on Booking Form.
    * @exports getTutorialTrackKey, getTutorialLocalStorageKey, hasCompletedTutorial, markTutorialDone, resolveTutorialSteps, handleTutorialKeydown, updateTutorialSpotlightPosition, renderTutorialStep, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
    * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5c)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
    */
 
   const TUTORIAL_STEPS_BY_TRACK = {
@@ -41,7 +41,7 @@
         requiresProject: true,
         title: '6-Topic Risk Assessment Table',
         description: 'Review all 6 Hazard topics (Chemical, Thermal, Sharps & Glassware, Biological & Microbial, Electrical, Mechanical & Physical Hazards). Fill Risk and Measure using the inline subtitles & examples, or leave non-applicable rows blank.',
-        tip: 'Blank Risk/Measure cells record as "Not specified by students" in your Google Doc. Tap the ? icon beside Risk Assessment anytime!'
+        tip: 'Blank Risk/Measure cells record as "Students haven\'t identified the relevant risk" / "a safety measure" in your Google Doc. Tap the ? icon beside Risk Assessment anytime!'
       },
       {
         tabId: 'myBookingsTab',
@@ -227,7 +227,7 @@
       targetSelector: '#riskAssessmentSectionWrap',
       title: 'Risk Assessment: 6 Hazard Topics & Examples',
       description: 'Use each row\'s subtitle & example to describe the specific Risk and safety Measure for hazards present in your session (Chemical, Thermal, Sharps & Glassware, Biological & Microbial, Electrical, Mechanical & Physical Hazards).',
-      tip: 'Leave rows blank if a hazard does not apply — Google Docs automatically records blank entries as "Not specified by students".'
+      tip: 'Leave rows blank if a hazard does not apply — Google Docs automatically records blank Risk/Measure entries as "Students haven\'t identified the relevant risk" / "a safety measure".'
     }
   };
 

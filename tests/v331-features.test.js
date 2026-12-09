@@ -999,7 +999,7 @@ function runV331Tests() {
       canBook: true,
       canReview: true,
       userRoleLabel: 'Admin',
-      appVersion: 'v3.3.5c',
+      appVersion: 'v3.3.6b',
       rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
       supervisors: [{ name: 'Mai', displayName: 'Ms.Mai', role: 'TA' }],
       projects: [],
@@ -1036,7 +1036,7 @@ function runV331Tests() {
 
   Promise.all(asyncQueue).then(() => {
     const failed = results.filter(r => !r.passed);
-    console.log(`\n=== v3.3.5c Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+    console.log(`\n=== v3.3.6b Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
     if (failed.length > 0) process.exit(1);
   });
 }

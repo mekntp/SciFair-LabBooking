@@ -104,7 +104,7 @@ function loadV335GasEnv(opts = {}) {
   const backendSheets = {
     Config: makeSheet('Config', [
       ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'],
-      ['APP_VERSION', 'v3.3.5c', 'STRING', '', ''],
+      ['APP_VERSION', 'v3.3.6b', 'STRING', '', ''],
       ['MIN_ADVANCE_BOOKING_DAYS', 0, 'NUMBER', '', ''],
       ['ENABLE_ADVANCE_LEAD_TIME_LOCK', false, 'BOOLEAN', '', ''],
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.ac.th', 'COMMA_LIST', '', ''],
@@ -255,10 +255,10 @@ function runV335Tests() {
     catch (err) { results.push({ id, passed: false, err }); console.error(`FAIL: ${id} ${desc} -> ${err.stack || err.message}`); }
   };
 
-  test('TC-V335A-01', 'Version v3.3.5c, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
+  test('TC-V335A-01', 'Version v3.3.6b, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
     const env = loadV335GasEnv();
     const cfg = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfg.APP_VERSION, 'v3.3.5c');
+    assert.strictEqual(cfg.APP_VERSION, 'v3.3.6b');
     assert(cfg.QUEUE_STATUSES.includes('EXPIRED'));
     assert.strictEqual(cfg.LAB_CLASS_SUBJECTS.length, 17);
     assert.deepStrictEqual(Array.from(cfg.RISK_TOPICS), [
@@ -347,12 +347,19 @@ function runV335Tests() {
     assert.strictEqual(savedChems[0].fromLab, 'No, Bring your own', 'Distilled water must be coerced to BRING OWN');
     assert.strictEqual(savedChems[0].approval, 'Bring own');
     assert.strictEqual(env.riskTable._rows[1][1].text, 'Irritant');
-    assert.strictEqual(env.riskTable._rows[2][1].text, 'Not specified by students');
-    assert.strictEqual(env.riskTable._rows[2][2].text, 'Not specified by students');
+    assert.strictEqual(env.riskTable._rows[2][1].text, "Students haven't identified the relevant risk");
+    assert.strictEqual(env.riskTable._rows[2][2].text, "Students haven't identified a safety measure");
     assert.strictEqual(env.backendSheets.Queue._rows[1][23], 't.prev99');
 
-    // Space message keeps 3 lines with emoticon, no brackets/plus
-    assert.strictEqual(env.sentChats[0].payload.text, '📥 Submit:\nG10-01 Yeast Test\nMint, Beam (10-1)');
+    // Space message uses 5-line cardsV2 template with review link (+ openDoc=1)
+    const spaceCard = env.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(spaceCard.header.title, '📥 Booking Submitted');
+    assert(spaceCard.sections[0].widgets[0].textParagraph.text.includes('G10-01: Yeast Test'));
+    assert(spaceCard.sections[0].widgets[1].textParagraph.text.includes('Mint, Beam | 10-1'));
+    assert(spaceCard.sections[0].widgets[1].textParagraph.text.includes('#64748b'));
+    assert(spaceCard.sections[0].widgets[2].textParagraph.text.includes('P6 |'));
+    const cardBtnUrl = spaceCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url;
+    assert(cardBtnUrl.includes('bookingId=') && cardBtnUrl.includes('openDoc=1'));
 
     // Decision email renders pink/red Bring own & single Ms. Fern note
     const envStaff = loadV335GasEnv({ queueRows: env.backendSheets.Queue._rows });
@@ -476,7 +483,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.5c',
+        appVersion: 'v3.3.6b',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -594,7 +601,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.5c',
+        appVersion: 'v3.3.6b',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -639,8 +646,147 @@ function runV335Tests() {
     assert(elements['slotDetailChemSection'].classList.contains('detail-focus-highlight'));
   });
 
+  test('TC-V336A-01', 'v3.3.6b Print Prep Sheets, Ask-Lab-First + Unlisted Amber Cue, Multiline Ctrl+Enter Clarify, Waste Table & Native Stealth Pills', () => {
+    const formHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'BookingForm.html'), 'utf8');
+    const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
+    const dailyHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'DailyView.html'), 'utf8');
+    assert(formHtml.includes('waste-warning-banner') && formHtml.includes('DO NOT write "Ask teacher"'));
+    assert(modalsHtml.includes('class="stealth-pill"') && modalsHtml.includes('textarea id="revClarQ_proc"'));
+    assert(dailyHtml.includes('id="dailyPrintPrepBar"') && dailyHtml.includes("printRoomDailyPrepSheet('Chem Lab 2')"));
+
+    // 1. Server Waste Disposal Table validation (blocks blank + blocks "Ask teacher", accepts valid 3-col rows)
+    const env = loadV335GasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
+    const blankWasteRes = env.sandbox.apiSubmitStudentBooking({
+      projectId: 'G10-01', date: '2026-11-26', period: 'P6',
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 1 }],
+      chemicals: [], procedure: 'Test', notes: '',
+      wasteDisposalItems: [{ item: '1M HCl', treatment: '', disposal: 'Sink' }]
+    });
+    assert.strictEqual(blankWasteRes.ok, false, 'Blank treatment cell must block submission');
+    assert(blankWasteRes.message.includes('blank field'));
+
+    const askTeacherRes = env.sandbox.apiSubmitStudentBooking({
+      projectId: 'G10-01', date: '2026-11-26', period: 'P6',
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 1 }],
+      chemicals: [], procedure: 'Test', notes: '',
+      wasteDisposalItems: [{ item: '1M HCl', treatment: 'Ask teacher', disposal: 'Sink' }]
+    });
+    assert.strictEqual(askTeacherRes.ok, false, 'Writing "Ask teacher" must block submission');
+    assert(askTeacherRes.message.includes('Ask teacher'));
+
+    const okWasteRes = env.sandbox.apiSubmitStudentBooking({
+      projectId: 'G10-01', date: '2026-11-26', period: 'P6',
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 1 }],
+      chemicals: [], procedure: 'Test', notes: '',
+      wasteDisposalItems: [{ item: '1M HCl', treatment: 'Neutralize with NaHCO3', disposal: 'Sink with excess water' }]
+    });
+    assert.strictEqual(okWasteRes.ok, true, okWasteRes.message);
+    assert(env.backendSheets.Queue._rows[1][18].includes('Neutralize with NaHCO3'));
+
+    // 2. Client VM: Ask-Lab-First sorting + Unlisted amber cue + Ctrl+Enter newline + Dynamic Room Prep Print (student-only)
+    const { jsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
+    const elements = {};
+    const makeEl = (id) => {
+      if (!elements[id]) {
+        const cls = new Set();
+        elements[id] = {
+          id, value: '', innerText: '', innerHTML: '', disabled: false, checked: false, options: [], children: [], style: {}, dataset: {},
+          classList: { add: c => cls.add(c), remove: c => cls.delete(c), toggle: (c, f) => (f === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : (f ? cls.add(c) : cls.delete(c))), contains: c => cls.has(c) },
+          add: (opt) => elements[id].options.push(opt),
+          addEventListener: () => {},
+          closest: () => null,
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          appendChild: () => {},
+          setAttribute: () => {},
+          focus: () => {}
+        };
+      }
+      return elements[id];
+    };
+    const cSandbox = {
+      window: { scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
+      navigator: { userAgent: 'Mozilla/5.0', platform: 'Win32', maxTouchPoints: 0 },
+      document: {
+        getElementById: makeEl,
+        querySelector: (sel) => (sel && sel.startsWith('#') ? makeEl(sel.slice(1)) : null),
+        querySelectorAll: () => [],
+        createElement: () => makeEl('tmp'),
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      },
+      Option: function (text, value) { return { text, value }; },
+      google: { script: { run: {} } },
+      console, Date, Math, Array, Object, String, Number, Set, Map, Promise
+    };
+    vm.createContext(cSandbox);
+    vm.runInContext(jsCode, cSandbox);
+    vm.runInContext(`
+      initForm({
+        appVersion: 'v3.3.6b',
+        userEmail: 'nattapat.poo@mahidol.ac.th',
+        isStaff: true, isTalt: true, isObserver: false,
+        todayStr: '2026-11-25',
+        allSchoolDates: ['2026-11-26'], sortedDates: ['2026-11-26'], bookableDates: ['2026-11-26'], taltBookableDates: ['2026-11-26'],
+        dateMetaMap: { '2026-11-26': { date: '2026-11-26', dayType: 'B', bellSchedule: 'Regular', periods: ['P4', 'P5', 'P6', 'P8'] } },
+        projects: [{ projectId: 'G10-01', name: 'Yeast Test', grade: 'G10', allowedLunch: 'P6', members: 'Mint', emails: 's@student.mahidol.ac.th', teacher: 'Ms.Fay', docUrl: '' }],
+        rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
+        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'nattapat.poo@mahidol.ac.th', role: 'Admin' }],
+        inventory: [{ category: 'Equipment', name: 'Beaker 100mL', type: 'Tool', totalStock: 20 }],
+        activeBookings: [],
+        pendingQueue: [{
+          rowNum: 2, bookingId: 't.rev1', date: '2026-11-26', period: 'P6',
+          projectId: 'G10-01', projectName: 'G10-01: Yeast Test', grade: 'G10', members: 'Mint', teacher: 'Ms.Fay',
+          status: 'PENDING',
+          equipment: [
+            { fromLab: 'No, Bring your own', name: 'Own Scissors', qty: 1 },
+            { fromLab: 'Yes', name: 'Mystery Unlisted Tool', qty: 2 },
+            { fromLab: 'Yes', name: 'Beaker 100mL', qty: 3 }
+          ],
+          chemicals: [],
+          wasteDisposal: JSON.stringify([{ item: '1M HCl', treatment: 'Neutralize', disposal: 'Sink' }])
+        }],
+        allQueueRecords: [
+          {
+            rowNum: 3, bookingId: 't.app1', date: '2026-11-26', period: 'P4',
+            projectId: 'G11-01', projectName: 'G11-01: Acid Lab', labRoom: 'Chem Lab 2', supervisor: 'Mr.Mek', status: 'APPROVED',
+            equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }], chemicals: []
+          },
+          {
+            rowNum: 4, bookingId: 't.app2', date: '2026-11-26', period: 'P6',
+            projectId: 'G10-02', projectName: 'G10-02: Enzyme Lab', labRoom: 'Chem Lab 2', supervisor: 'Mr.Mek', status: 'APPROVED',
+            equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 4, approval: 'Approved' }], chemicals: []
+          },
+          {
+            rowNum: 5, bookingId: 'BLK-01', date: '2026-11-26', period: 'P5',
+            projectId: 'CLASS', projectName: 'AP Chem', labRoom: 'Chem Lab 2', supervisor: 'Staff', status: 'UNAVAILABLE (Lab Class)',
+            equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 10, approval: 'Approved' }], chemicals: []
+          }
+        ],
+        auditLogs: [], chemicalPrepLogs: []
+      });
+      openReviewBookingModal(2);
+    `, cSandbox);
+
+    const revEqHtml = elements['revEquipBody'].innerHTML;
+    assert(revEqHtml.indexOf('Mystery Unlisted Tool') < revEqHtml.indexOf('Own Scissors'), 'Ask the lab items must sort above Bring own items');
+    assert(revEqHtml.includes('rev-row-unlisted') && revEqHtml.includes('Not in Inventory'), 'Unlisted Ask-the-lab item must show amber cue');
+    assert(revEqHtml.includes('<textarea id="revClarQ_eq_1"'), 'Clarification inputs must be multiline textareas');
+
+    // Ctrl+Enter newline insertion
+    const mockTa = { value: 'Line1', selectionStart: 5, selectionEnd: 5, setSelectionRange: () => {} };
+    cSandbox.handleClarifyTextareaKeydown({ key: 'Enter', ctrlKey: true, preventDefault: () => {}, target: mockTa });
+    assert.strictEqual(mockTa.value, 'Line1\n', 'Ctrl+Enter must insert newline');
+
+    // Dynamic Room Daily Prep Sheet: includes G11-01 (P4) & G10-02 (P6), merges Beaker 100mL Total=6, omits P5 & excludes BLK-01
+    const prep = vm.runInContext("buildRoomDailyPrepHtml('Chem Lab 2', '2026-11-26')", cSandbox);
+    assert.strictEqual(prep.bookingsCount, 2, 'Must include only approved student bookings (exclude BLK-)');
+    assert(prep.html.includes('G11-01') && prep.html.includes('G10-02') && !prep.html.includes('AP Chem') && !prep.html.includes('>P5<'));
+    assert(prep.html.includes('Beaker 100mL') && prep.html.includes('>6<'), 'Overlapping Beaker 100mL must sum to Total 6');
+  });
+
   const failed = results.filter(r => !r.passed);
-  console.log(`\n=== v3.3.5c Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+  console.log(`\n=== v3.3.6b Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
   if (failed.length > 0) process.exit(1);
 }
 

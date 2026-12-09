@@ -1463,7 +1463,7 @@
     border-top: 1px solid #e2e8f0;
   }
 
-  /* v3.3.5c: Header Refresh Icon, Green Nav Pills, Review Item Highlights, Expired Badges, Bulk Toolbar, Compact Logs & Risk Table */
+  /* v3.3.6b: Header Refresh Icon, Green Nav Pills, Review Item Highlights, Expired Badges, Bulk Toolbar, Compact Logs & Risk Table */
   .header-icon-btn {
     width: 34px;
     height: 34px;
@@ -1632,5 +1632,132 @@
   @keyframes detailPulseFocus {
     0% { box-shadow: 0 0 0 3px #2563eb; background-color: #eff6ff; }
     100% { box-shadow: 0 0 0 0 transparent; }
+  }
+
+  /* v3.3.6b: Unlisted Amber Cue, Multiline Clarify, Waste Table, Print Bar & Native Stealth Pills */
+  .rev-row-unlisted td {
+    background-color: #fef3c7 !important;
+  }
+  .rev-row-unlisted td:first-child {
+    border-left: 4px solid #d97706;
+  }
+  .badge-unlisted-item {
+    display: inline-block;
+    margin-top: 3px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: #fde68a;
+    color: #92400e;
+    border: 1px solid #f59e0b;
+  }
+  textarea.rev-clar-q {
+    width: 100%;
+    min-height: 54px;
+    margin-top: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-family: inherit;
+    line-height: 1.4;
+    resize: vertical;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+  }
+  .waste-warning-banner {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    border-left: 4px solid #d97706;
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+    color: #92400e;
+    line-height: 1.45;
+  }
+  .waste-table th {
+    background: #f1f5f9;
+    color: #0f3d68;
+  }
+  .daily-print-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+  }
+  .stealth-link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #0f3d68;
+    font-weight: 600;
+    font-size: 11.5px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .stealth-link-btn:hover {
+    color: #1d4ed8;
+  }
+  .stealth-pill-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .stealth-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    cursor: pointer;
+    user-select: none;
+  }
+  .stealth-pill input[type="checkbox"] {
+    position: absolute;
+    opacity: 0;
+    width: 0 !important;
+    height: 0 !important;
+    pointer-events: none;
+  }
+  .stealth-pill span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border-radius: 9999px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.14s ease;
+  }
+  .stealth-pill span:hover {
+    background: #e2e8f0;
+    border-color: #94a3b8;
+  }
+  .stealth-pill input[type="checkbox"]:checked + span {
+    background: #0f3d68;
+    border-color: #0f3d68;
+    color: #ffffff;
+  }
+  .stealth-pill input[type="checkbox"]:checked + span::before {
+    content: "✓";
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .stealth-file-input {
+    width: 100%;
+    padding: 7px 10px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 8px !important;
+    background: #ffffff !important;
+    font-size: 12px !important;
+    color: #334155;
   }
 </style>

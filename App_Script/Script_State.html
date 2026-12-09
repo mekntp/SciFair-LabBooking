@@ -4,7 +4,7 @@
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
    * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, formatDateYMD, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.5c)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
    */
 
   let APP_DATA = {};
@@ -72,6 +72,62 @@
   function hasClientAutoclaveOrIncubator(equipment, chemicals) {
     const all = (Array.isArray(equipment) ? equipment : []).concat(Array.isArray(chemicals) ? chemicals : []);
     return all.some(it => /\b(autoclave|incubator)\b/i.test(String((it && it.name) || '')));
+  }
+
+  function isClientInventoryListed(rawName, category) {
+    const clean = String(rawName || '').trim().replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim().toLowerCase();
+    if (!clean) return false;
+    const inv = (APP_DATA && Array.isArray(APP_DATA.inventory)) ? APP_DATA.inventory : [];
+    return inv.some(i => {
+      if (category && String(i.category || '').toLowerCase() !== String(category).toLowerCase()) return false;
+      const n = String(i.name || '').trim().toLowerCase();
+      const f = String(i.formula || '').trim().toLowerCase();
+      return n === clean || (f && `${n} (${f})` === clean);
+    });
+  }
+
+  function parseClientWasteDisposal(raw) {
+    if (Array.isArray(raw)) {
+      const rows = raw.map(w => ({
+        item: String((w && w.item) || '').trim(),
+        treatment: String((w && w.treatment) || '').trim(),
+        disposal: String((w && w.disposal) || '').trim()
+      })).filter(w => w.item || w.treatment || w.disposal);
+      return { isStructured: true, rows: rows, legacyText: '' };
+    }
+    const str = String(raw || '').trim();
+    if (str.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(str);
+        if (Array.isArray(parsed)) return parseClientWasteDisposal(parsed);
+      } catch (e) {}
+    }
+    return { isStructured: false, rows: [], legacyText: str };
+  }
+
+  function renderClientWasteDisposalHtml(raw) {
+    const parsed = parseClientWasteDisposal(raw);
+    if (parsed.isStructured && parsed.rows.length > 0) {
+      return '<div class="table-responsive"><table class="waste-table" style="font-size:12px; margin-top:4px;"><thead><tr><th>Waste Item</th><th>Treatment / Neutralization</th><th>How to Dispose?</th></tr></thead><tbody>' +
+        parsed.rows.map(w => `<tr><td><b>${escapeHtml(w.item || '-')}</b></td><td>${escapeHtml(w.treatment || '-')}</td><td>${escapeHtml(w.disposal || '-')}</td></tr>`).join('') +
+        '</tbody></table></div>';
+    }
+    return `<div style="white-space:pre-wrap; color:#334155;">${escapeHtml(parsed.legacyText || '-')}</div>`;
+  }
+
+  function handleClarifyTextareaKeydown(e) {
+    if (!e || e.key !== 'Enter') return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const el = e.target;
+      if (!el || typeof el.value !== 'string') return;
+      const start = Number.isInteger(el.selectionStart) ? el.selectionStart : el.value.length;
+      const end = Number.isInteger(el.selectionEnd) ? el.selectionEnd : el.value.length;
+      el.value = el.value.slice(0, start) + '\n' + el.value.slice(end);
+      if (typeof el.setSelectionRange === 'function') {
+        el.setSelectionRange(start + 1, start + 1);
+      }
+    }
   }
 
   function formatClientItemAvailability(item) {
@@ -782,7 +838,7 @@
     APP_DATA = data;
     window.APP_DATA = data;
 
-    const ver = data.appVersion || 'v3.3.5c';
+    const ver = data.appVersion || 'v3.3.6b';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });
@@ -798,6 +854,8 @@
     }
 
     const hasQueueVisibility = Boolean(data.isStaff || data.isTalt || isObserverView(data));
+    const printBar = document.getElementById('dailyPrintPrepBar');
+    if (printBar && printBar.classList) printBar.classList.toggle('hidden', !hasQueueVisibility);
     if (hasQueueVisibility) {
       const pendingBadge = document.getElementById('pendingCountBadge');
       if (pendingBadge) pendingBadge.innerText = String((data.pendingQueue || []).length);
@@ -848,6 +906,8 @@
         if (typeof populateEditDropdowns === 'function') populateEditDropdowns();
         if (typeof renderBlockWeekGrid === 'function') renderBlockWeekGrid();
       }
+      const wasteBody = document.getElementById('wasteBody');
+      if (wasteBody && (!wasteBody.children || wasteBody.children.length === 0) && typeof addWasteRow === 'function') addWasteRow();
       renderClientRiskAssessmentTable('riskAssessmentBody', []);
 
       if (typeof renderApprovalQueue === 'function') renderApprovalQueue();
@@ -903,9 +963,15 @@
     const rawInitId = (initMeta && typeof initMeta.getAttribute === 'function')
       ? initMeta.getAttribute('data-booking-id')
       : (initMeta && initMeta.dataset ? initMeta.dataset.bookingId : '');
+    const rawOpenDoc = (initMeta && typeof initMeta.getAttribute === 'function')
+      ? initMeta.getAttribute('data-open-doc')
+      : (initMeta && initMeta.dataset ? initMeta.dataset.openDoc : '');
     if (rawInitId) {
       const targetId = String(rawInitId).trim();
-      if (initMeta && typeof initMeta.setAttribute === 'function') initMeta.setAttribute('data-booking-id', '');
+      if (initMeta && typeof initMeta.setAttribute === 'function') {
+        initMeta.setAttribute('data-booking-id', '');
+        initMeta.setAttribute('data-open-doc', '');
+      }
       if (targetId) {
         const match = (data.allQueueRecords || []).find(r => r.bookingId === targetId) ||
           (data.myBookings || []).find(r => r.bookingId === targetId) ||
@@ -915,6 +981,18 @@
             openReviewBookingModal(match.rowNum);
           } else if (typeof openSlotDetailModal === 'function') {
             openSlotDetailModal(match);
+          }
+          if (String(rawOpenDoc) === '1' && match.docUrl && typeof window.open === 'function') {
+            const safeDoc = safeDocUrl(match.docUrl);
+            if (safeDoc && safeDoc !== '#') {
+              try {
+                const docTab = window.open(safeDoc, '_blank');
+                if (typeof window.focus === 'function') window.focus();
+                if (!docTab && typeof showToast === 'function') {
+                  showToast('Popup blocked: click "Open Doc →" inside the modal (or allow popups to auto-open the Google Doc tab).', 'info', 7500);
+                }
+              } catch (e) {}
+            }
           }
         }
       }

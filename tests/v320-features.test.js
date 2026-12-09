@@ -863,7 +863,11 @@ function makeClientVm() {
     assert(envStu.clarifyTable._rows[2][1].text.includes('15 psi for 15 min.'), 'Row 2 records proc student response');
     assert.strictEqual(envStu.sentGmail.length, 0, 'Staff supervisor Mr.Mek must NOT receive email when Chat is active (TALT email = digest only)');
     assert.strictEqual(envStu.sentChats.length, 1, 'Clarification submission must post Card to TALT Google Chat Space');
-    assert.strictEqual(envStu.sentChats[0].payload.text, '💬 Clarify Answered:\nPRJ-01 Microbio Fermentation\nAlice, Bob (11-1)');
+    const clarCard = envStu.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(clarCard.header.title, '💬 Clarification Answered');
+    assert(clarCard.sections[0].widgets[0].textParagraph.text.includes('PRJ-01: Microbio Fermentation'));
+    assert(clarCard.sections[0].widgets[1].textParagraph.text.includes('Alice, Bob | 11-1'));
+    assert(clarCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('bookingId=t.tab123'));
 
     // Assigned non-staff Teacher supervisor STILL receives email alongside Google Chat Space card
     envStu.sandbox.dispatchStudentClarificationEmail_({
@@ -923,7 +927,7 @@ function makeClientVm() {
     assert(stylesCss.includes('@media (hover: none), (pointer: coarse)') && stylesCss.includes('.autoclave-touch-info'));
 
     const footerHtml = fs.readFileSync(path.join(appDir, 'Footer.html'), 'utf8');
-    assert(footerHtml.includes('v3.3.5c') && footerHtml.includes('appVersion'));
+    assert(footerHtml.includes('v3.3.6b') && footerHtml.includes('appVersion'));
   });
 
   test('TC-V323A-01', 'v3.2.3b Routing & Multi-Link Cards: TALT email receives Daily Digest only; Chat Cards wrap multiple distinct links across fields', () => {
@@ -946,7 +950,10 @@ function makeClientVm() {
     });
     assert.strictEqual(envStu.sentGmail.length, 0, 'Booking submission sends 0 emails');
     assert.strictEqual(envStu.sentChats.length, 1, 'Booking submission posts to Google Chat Space');
-    assert.strictEqual(envStu.sentChats[0].payload.text, '📥 Submit:\nPRJ-01 Microbio Fermentation\nAlice, Bob');
+    const subCard = envStu.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(subCard.header.title, '📥 Booking Submitted');
+    assert(subCard.sections[0].widgets[0].textParagraph.text.includes('PRJ-01: Microbio Fermentation'));
+    assert(subCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('bookingId=t.tab123'));
 
     // 2. Student Edit -> Google Chat Space card + Student email ONLY (no TALT email)
     const editRes = envStu.sandbox.apiStudentUpdateBooking({
@@ -966,7 +973,7 @@ function makeClientVm() {
     assert(!editMail.body.includes('undefined'), 'Must never render undefined field labels');
     assert(editMail.opts.htmlBody.includes('bookingId=t.tab123') && !editMail.opts.htmlBody.includes('docs.google.com/document'), 'Student edit wrapped URL points to portal booking card');
     assert.strictEqual(envStu.sentChats.length, 2, 'Student edit posts to Google Chat Space');
-    assert(envStu.sentChats[1].payload.text.startsWith('✏️ Updated:\n'));
+    assert.strictEqual(envStu.sentChats[1].payload.cardsV2[0].card.header.title, '✏️ Booking Updated');
 
     // 3. Student Cancel -> Google Chat Space card + Student email ONLY (no TALT email)
     const cancelRes = envStu.sandbox.apiStudentCancelBooking({ rowNum: 2, reason: 'Schedule conflict' });
@@ -977,7 +984,7 @@ function makeClientVm() {
     assert(!cancelMail.to.includes('talt.muids@mahidol.ac.th'), 'TALT email must NOT receive student cancel emails');
     assert(cancelMail.opts.htmlBody.includes('bookingId=t.tab123') && !cancelMail.opts.htmlBody.includes('docs.google.com/document'), 'Student cancel wrapped URL points to portal booking card');
     assert.strictEqual(envStu.sentChats.length, 3, 'Student cancel posts to Google Chat Space');
-    assert(envStu.sentChats[2].payload.text.startsWith('🚫 Cancel:\n'));
+    assert.strictEqual(envStu.sentChats[2].payload.cardsV2[0].card.header.title, '🚫 Booking Cancelled');
 
     // 4. Staff Room Block & Webhook RBAC -> Google Chat Space card
     const envStaff = loadGasEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
@@ -988,7 +995,11 @@ function makeClientVm() {
     });
     assert.strictEqual(blkRes.ok, true, blkRes.message);
     assert.strictEqual(envStaff.sentChats.length, 1, 'Room block posts to Google Chat Space');
-    assert.strictEqual(envStaff.sentChats[0].payload.text, '🔒 Blocked:\nAP Chem Lab\nChem Lab 2');
+    const blkCard = envStaff.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(blkCard.header.title, '🔒 Lab Class Blocked');
+    assert(blkCard.sections[0].widgets[0].textParagraph.text.includes('AP Chem Lab'));
+    assert(blkCard.sections[0].widgets[1].textParagraph.text.includes('Chem Lab 2'));
+    assert(blkCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('https://script.google.com/'));
 
     const saveBadRes = envStaff.sandbox.apiAdminSaveGChatWebhook('https://evil.example.com/hook');
     assert.strictEqual(saveBadRes.ok, false, 'Non-Google-Chat webhook URL must be rejected');
@@ -1104,7 +1115,7 @@ function makeClientVm() {
     `, cvm.clientCtx);
     assert.strictEqual(cvm.elements['studentEditBanner'].classList.contains('hidden'), false, 'Student edit banner must become visible');
     assert.strictEqual(cvm.elements['procedureField'].value, 'Pre-filled step 1');
-    assert.strictEqual(cvm.elements['wasteField'].value, 'Pre-filled sink');
+    assert(cvm.elements['wasteBody'].children.length >= 1 && cvm.elements['wasteBody'].children[0].innerHTML.includes('Pre-filled sink'));
     assert.strictEqual(cvm.elements['notesField'].value, 'Pre-filled note');
     assert.strictEqual(cvm.elements['projectSelect'].disabled, true);
     assert.strictEqual(cvm.elements['dateSelect'].disabled, true);

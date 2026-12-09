@@ -107,9 +107,34 @@
     <textarea id="procedureField" rows="4" required placeholder="Describe step-by-step experimental procedure..."></textarea>
     <br><br>
 
-    <label>Waste Disposal Plan *</label>
-    <textarea id="wasteField" rows="2" required placeholder="How will chemical/biological waste be safely disposed?"></textarea>
-    <br><br>
+    <div id="wasteSectionWrap" style="margin-bottom:16px;">
+      <label style="font-size:14px; color:#0f3d68; margin-bottom:6px; display:block;">Waste Disposal Plan (All 3 Columns Required) *</label>
+      <div class="waste-warning-banner">
+        <strong>⚠️ Required:</strong> Fill all 3 columns for every waste item (write <b>"None"</b> if no treatment is needed).
+        <strong>DO NOT write "Ask teacher" or "Ask lab staff"</strong> &mdash; research and specify the actual neutralization/treatment and disposal method before submitting.
+      </div>
+      <datalist id="wasteDisposalPresets">
+        <option value="Sink with excess water"></option>
+        <option value="Yellow chemical waste bin"></option>
+        <option value="Autoclave then biohazard bag"></option>
+        <option value="Broken glass bin"></option>
+        <option value="General lab trash"></option>
+      </datalist>
+      <div class="table-responsive">
+        <table class="waste-table">
+          <thead>
+            <tr>
+              <th style="width:30%;">Waste Item *</th>
+              <th style="width:33%;">Treatment / Neutralization *</th>
+              <th style="width:31%;">How to Dispose? *</th>
+              <th style="width:6%;"></th>
+            </tr>
+          </thead>
+          <tbody id="wasteBody"></tbody>
+        </table>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="addWasteRow()">+ Add Waste Row</button>
+    </div>
 
     <label>Student Notes (Optional)</label>
     <textarea id="notesField" rows="2" placeholder="Any extra notes or safety apparatus requests for lab staff..."></textarea>
@@ -117,7 +142,7 @@
 
     <div id="riskAssessmentSectionWrap" style="margin-bottom:16px;">
       <div class="section-help-row">
-        <label style="font-size:14px; color:#0f3d68; margin:0;">Risk Assessment (6 Hazard Topics &mdash; Optional per session; blank entries record as &ldquo;Not specified by students&rdquo; in Doc)</label>
+        <label style="font-size:14px; color:#0f3d68; margin:0;">Risk Assessment (6 Hazard Topics &mdash; Optional per session; blank entries record as &ldquo;Students haven&apos;t identified...&rdquo; in Doc)</label>
         <button type="button" id="btnHelpRiskSection" class="tutorial-help-btn section-help-btn" onclick="startBookingSectionHelp('risk')" aria-label="Risk Assessment topics &amp; examples guide" title="How to complete the 6 Risk Assessment hazard rows">?</button>
       </div>
       <div class="table-responsive">

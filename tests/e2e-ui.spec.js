@@ -1,6 +1,6 @@
 /**
  * gworkspace-qa-suite: e2e-ui spec (tests/e2e-ui.spec.js)
- * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.5c).
+ * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.6b).
  * Includes read-only smoke suite (TC-ONLINE-01..11), Wed P8 (30min) concise checkbox modal check,
  * and opt-in Dummy: Test booking workflow suite (TC-BOOK-E2E-01..03) with pre-test cleanup.
  */
@@ -253,7 +253,9 @@ if (test) {
       }
 
       await app.locator('#procedureField').fill(booking.procedure);
-      await app.locator('#wasteField').fill(booking.wasteDisposal);
+      await app.locator('#wasteBody .waste-item-inp').first().fill(booking.wasteDisposal || 'General waste');
+      await app.locator('#wasteBody .waste-treat-inp').first().fill('None');
+      await app.locator('#wasteBody .waste-disp-inp').first().fill('General lab trash');
       await app.locator('#notesField').fill(booking.notes);
 
       await app.locator('#submitBtn').click();

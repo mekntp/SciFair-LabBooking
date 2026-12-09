@@ -1,5 +1,5 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.5c)",
+  "suite": "Science Fair Lab Booking System (v3.3.6b)",
   "generated_at": "2026-12-08T12:55:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
@@ -740,7 +740,7 @@
       "target_function": "ECOSYSTEM_CONFIG",
       "preconditions": "Node GAS VM loaded with 00_Config.js",
       "steps": [{ "action": "read", "fn": "ECOSYSTEM_CONFIG" }],
-      "expected": "APP_VERSION is v3.3.5c, QUEUE_STATUSES includes EXPIRED, LAB_CLASS_SUBJECTS has 17 entries, RISK_TOPICS has 6 Hazards-suffixed entries"
+      "expected": "APP_VERSION is v3.3.6b, QUEUE_STATUSES includes EXPIRED, LAB_CLASS_SUBJECTS has 17 entries, RISK_TOPICS has 6 Hazards-suffixed entries"
     },
     {
       "id": "TC-V335A-02",
@@ -804,6 +804,15 @@
       "preconditions": "Stale v3.3.0a TutorialStatus row + Client VM in v3.3.5b with Risk table & multi-item Booking Log row",
       "steps": [{ "action": "call", "fn": "getUserTutorialStatus_" }, { "action": "call", "fn": "renderAllBookingsLogTable" }, { "action": "call", "fn": "openObserverQueueDetail" }],
       "expected": "Old-version TutorialStatus restarts cleanly; 6 Hazards topics render subtitles/examples + ? risk help; Booking Logs clamp 2-3 lines; Expand↗ opens #slotDetailModal, expands Recorded Form, and auto-scrolls to target section; Student (7) & Staff (9) tutorial steps include v3.3+ coverage"
+    },
+    {
+      "id": "TC-V336A-01",
+      "layer": "integration-ui",
+      "target_file": "App_Script/04_DocService.js, 07_BookingMutations.js, BookingForm.html, DailyView.html, Modals.html, Script_State.html, Script_BookingForm.html, Script_CalendarViews.html, Script_StaffWorkflows.html",
+      "target_function": "normalizeWasteDisposalPayload_, populateWasteDisposalTable_, openReviewBookingModal, handleClarifyTextareaKeydown, buildRoomDailyPrepHtml, buildIndividualBookingPrepHtml",
+      "preconditions": "v3.3.6b server & client VM with approved student bookings + BLK- lab class + pending booking with unlisted & bring-own items",
+      "steps": [{ "action": "call", "fn": "apiSubmitStudentBooking" }, { "action": "call", "fn": "openReviewBookingModal" }, { "action": "call", "fn": "buildRoomDailyPrepHtml" }],
+      "expected": "Waste table blocks blank & Ask teacher, clones {{waste1.1}}/{{treat2.1}}/{{dispose3.1}}; Review sorts Ask-Lab first with amber unlisted cue & multiline Ctrl+Enter clarify; Room Prep Sheet omits empty periods, excludes BLK-, sums overlapping gear; Stealth uses native .stealth-pill toggles"
     }
   ]
 }
