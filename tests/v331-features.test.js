@@ -154,7 +154,7 @@ function createV331Env(options = {}) {
           timeBased: () => b,
           onWeekDay: () => b,
           everyDays: () => b,
-          atHour: () => b,
+          atHour: () => b, nearMinute: () => b,
           create: () => {}
         };
         return b;
@@ -531,7 +531,7 @@ function runV331Tests() {
     const sorted = sandbox.sortLabItemsFirst_(mixed);
     assert.deepStrictEqual(
       Array.from(sorted.map(x => x.name)),
-      ['Approved Balance', 'Pending Beaker', 'Asked But Bring Own', 'Own Scissors', 'Declined Flask'],
+      ['Approved Balance', 'Pending Beaker', 'Own Scissors', 'Asked But Bring Own', 'Declined Flask'],
       'Sort order must be Approved -> Pending(Ask lab) -> Bring own -> Declined'
     );
 
@@ -999,7 +999,7 @@ function runV331Tests() {
       canBook: true,
       canReview: true,
       userRoleLabel: 'Admin',
-      appVersion: 'v3.3.6b',
+      appVersion: 'v3.3.7a',
       rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
       supervisors: [{ name: 'Mai', displayName: 'Ms.Mai', role: 'TA' }],
       projects: [],
@@ -1036,7 +1036,7 @@ function runV331Tests() {
 
   Promise.all(asyncQueue).then(() => {
     const failed = results.filter(r => !r.passed);
-    console.log(`\n=== v3.3.6b Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+    console.log(`\n=== v3.3.7a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
     if (failed.length > 0) process.exit(1);
   });
 }

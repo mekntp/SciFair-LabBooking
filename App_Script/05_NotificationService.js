@@ -352,18 +352,21 @@ function resolveEmailItemAvailability_(item) {
 }
 
 function buildEmailItemsTableHtml_(equipment, chemicals) {
-  const eq = Array.isArray(equipment) ? equipment : [];
-  const ch = Array.isArray(chemicals) ? chemicals : [];
-  if (eq.length === 0 && ch.length === 0) return '';
+  const rawEq = Array.isArray(equipment) ? equipment : [];
+  const rawCh = Array.isArray(chemicals) ? chemicals : [];
+  if (rawEq.length === 0 && rawCh.length === 0) return '';
+  const eq = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawEq, 'Equipment') : rawEq;
+  const ch = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawCh, 'Chemical') : rawCh;
 
   const renderRows = (list, isChem) => list.map(it => {
     const avail = resolveEmailItemAvailability_(it);
     const rowBg = avail.isBringOwn ? '#fce7f3' : '#dcfce7';
     const textColor = avail.isBringOwn ? '#dc2626' : '#15803d';
     const conc = isChem ? formatChemConcDisplay_(it) : '';
+    const eqUnit = !isChem && it.unit ? ` ${String(it.unit).trim()}` : '';
     const qtyTxt = isChem
       ? `${it.qty} ${it.unit || ''}${it.state ? ' (' + it.state + (conc ? ', ' + conc : '') + ')' : ''}`
-      : `x${it.qty}`;
+      : (eqUnit ? `${it.qty}${eqUnit}` : `x${it.qty}`);
     const remarkTxt = it.remark ? `<br><span style="color:#475569;font-size:12px;">Note: ${escapeEmailHtml_(it.remark)}</span>` : '';
     return `<tr style="background:${rowBg};">` +
       `<td style="padding:6px 8px;border:1px solid #cbd5e1;"><strong>${escapeEmailHtml_(it.name || '')}</strong> (${escapeEmailHtml_(qtyTxt)})${remarkTxt}</td>` +
@@ -383,13 +386,16 @@ function buildEmailItemsTableHtml_(equipment, chemicals) {
 }
 
 function buildEmailItemsPlainText_(equipment, chemicals) {
-  const eq = Array.isArray(equipment) ? equipment : [];
-  const ch = Array.isArray(chemicals) ? chemicals : [];
-  if (eq.length === 0 && ch.length === 0) return '';
+  const rawEq = Array.isArray(equipment) ? equipment : [];
+  const rawCh = Array.isArray(chemicals) ? chemicals : [];
+  if (rawEq.length === 0 && rawCh.length === 0) return '';
+  const eq = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawEq, 'Equipment') : rawEq;
+  const ch = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawCh, 'Chemical') : rawCh;
   const lines = ['\nRequested Items:'];
   eq.forEach(it => {
     const avail = resolveEmailItemAvailability_(it);
-    lines.push(`• ${it.name} x${it.qty} — ${avail.label}${it.remark ? ' (' + it.remark + ')' : ''}`);
+    const qtyPart = it.unit ? `${it.qty} ${String(it.unit).trim()}` : `x${it.qty}`;
+    lines.push(`• ${it.name} ${qtyPart} — ${avail.label}${it.remark ? ' (' + it.remark + ')' : ''}`);
   });
   ch.forEach(it => {
     const avail = resolveEmailItemAvailability_(it);
@@ -732,8 +738,9 @@ function dispatchStudentClarificationEmail_(info) {
 }
 
 /**
- * Daily 7:00 AM Morning Digest (Time-Driven Trigger Entry Point)
+ * Daily 6:45 AM Morning Digest (Time-Driven Trigger Entry Point)
  * Sends strictly to Config!SENDER_ALIAS_EMAIL (talt.muids@mahidol.ac.th) on school days (Day A–E).
+ * Includes only APPROVED (today), PENDING, and NEEDS CLARIFICATION student bookings (no Lab Classes).
  */
 function sendDailyTaltDigest() {
   const cfg = getConfigMap_();
@@ -794,10 +801,12 @@ function sendDailyTaltDigest() {
   const pendingOtherDays = [];
 
   queueData.forEach(r => {
+    const bId = String(r[0] || '').trim();
     const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
     const status = String(r[11] || '').trim();
+    if (bId.startsWith('BLK-') || status === 'UNAVAILABLE (Lab Class)') return;
 
-    if (rDate === todayStr && (status === 'APPROVED' || status === 'UNAVAILABLE (Lab Class)')) {
+    if (rDate === todayStr && status === 'APPROVED') {
       todayBookings.push(r);
     } else if (status === 'PENDING' || status === 'NEEDS CLARIFICATION') {
       pendingOtherDays.push(r);

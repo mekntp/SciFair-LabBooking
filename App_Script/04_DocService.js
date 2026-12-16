@@ -201,9 +201,9 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
     targetBody.removeChild(targetBody.getChild(0));
   }
 
-  // Sort From Lab (Yes) above Bring own, then alphabetically by base name
-  const sortedEquip = sortLabItemsFirst_(payload.equipment || []);
-  const sortedChem = sortLabItemsFirst_(payload.chemicals || []);
+  // Sort Approved -> Pending (Ask the lab) -> Bring own -> Declined by Student!Lab Inventory Col B row order
+  const sortedEquip = sortLabItemsFirst_(payload.equipment || [], 'Equipment');
+  const sortedChem = sortLabItemsFirst_(payload.chemicals || [], 'Chemical');
 
   // Populate Equipment, Chemicals, and Clarification Log tables (or remove empty tables cleanly)
   populateEquipmentAndChemicalTables_(targetBody, sortedEquip, sortedChem);
@@ -221,7 +221,8 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
   targetBody.replaceText('\\{\\{Formatted_Date\\}\\}', escapeReplacementText_(formattedDate));
   targetBody.replaceText('\\{\\{Date\\}\\}', escapeReplacementText_(payload.date));
   targetBody.replaceText('\\{\\{Period\\}\\}', escapeReplacementText_(payload.period));
-  targetBody.replaceText('\\{\\{Lab_Room\\}\\}', 'Pending Staff Assignment');
+  const initialLabRoomText = String(payload.labRoom || '').trim() || 'Pending Staff Assignment';
+  targetBody.replaceText('\\{\\{Lab_Room\\}\\}', escapeReplacementText_(initialLabRoomText));
   targetBody.replaceText('\\{\\{Supervisor\\}\\}', 'Pending Staff Assignment');
   targetBody.replaceText('\\{\\{Procedure\\}\\}', escapeReplacementText_(payload.procedure || '-'));
   populateWasteDisposalTable_(targetBody, payload.wasteDisposal || '');
@@ -232,7 +233,7 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
   populateRiskAssessmentTable_(targetBody, payload.riskAssessment || []);
 
   // Attach tab-scoped NamedRanges for reliable post-approval status, room, supervisor & comment updates
-  attachBookingReviewNamedRanges_(docTab, targetBody);
+  attachBookingReviewNamedRanges_(docTab, targetBody, initialLabRoomText);
 
   refreshedDoc.saveAndClose();
 
@@ -268,9 +269,12 @@ function getItemDocSortRank_(item) {
  * @param {Array<Object>} items
  * @returns {Array<Object>}
  */
-function sortLabItemsFirst_(items) {
+function sortLabItemsFirst_(items, category) {
+  if (typeof sortItemsByInventoryOrder_ === 'function') {
+    return sortItemsByInventoryOrder_(items || [], category);
+  }
   const cleanName = (n) => String(n || '').replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim();
-  return [...items].sort((a, b) => {
+  return [...(items || [])].sort((a, b) => {
     const rankDiff = getItemDocSortRank_(a) - getItemDocSortRank_(b);
     if (rankDiff !== 0) return rankDiff;
     return cleanName(a.name).localeCompare(cleanName(b.name));
@@ -319,7 +323,8 @@ function fillEquipmentDocRow_(row, item, rowNum) {
     ? 'Yes'
     : 'No (Bring own)';
   const nameText = String(item.name || '').trim();
-  const qtyText = String(item.qty || '').trim();
+  const unitText = String(item.unit || '').trim();
+  const qtyText = unitText ? `${String(item.qty || '').trim()} ${unitText}`.trim() : String(item.qty || '').trim();
   const availStyle = getItemDocAvailabilityStyle_(item);
   const remarkText = String(item.remark || '').trim() || '-';
 
@@ -391,7 +396,8 @@ function formatWasteDisposalPlain_(rawWaste) {
 }
 
 /**
- * Populates the 3-column Waste Disposal table ({{waste1.1}}, {{treat2.1}}, {{dispose3.1}})
+ * Populates the 3-column Waste Disposal table ({{#Waste1.1}}, {{#Treat1.2}}, {{#Dispose1.3}};
+ * also backward-compatible with legacy {{waste1.1}}, {{treat2.1}}, {{dispose3.1}})
  * and/or legacy {{Waste_Disposal}} paragraph token.
  * @param {GoogleAppsScript.Document.Body} body
  * @param {string|Array<Object>} rawWaste
@@ -402,8 +408,10 @@ function populateWasteDisposalTable_(body, rawWaste) {
   if (typeof body.getTables === 'function') {
     const targetTable = body.getTables().find(t => {
       const txt = t.getText();
-      return txt.includes('{{waste1.1}}') || txt.includes('{{treat2.1}}') || txt.includes('{{dispose3.1}}') ||
-        (txt.toLowerCase().includes('waste') && txt.toLowerCase().includes('treatment') && txt.toLowerCase().includes('dispose'));
+      const low = txt.toLowerCase();
+      return txt.includes('#Waste1.1') || txt.includes('#Treat1.2') || txt.includes('#Dispose1.3') ||
+        txt.includes('{{waste1.1}}') || txt.includes('{{treat2.1}}') || txt.includes('{{dispose3.1}}') ||
+        (low.includes('waste') && low.includes('treatment') && low.includes('dispos'));
     });
     if (targetTable && targetTable.getNumRows() >= 2) {
       while (targetTable.getNumRows() > 2) {
@@ -416,9 +424,10 @@ function populateWasteDisposalTable_(body, rawWaste) {
       }
       rowsToWrite.forEach((entry, idx) => {
         const row = targetTable.getRow(idx + 1);
-        replaceCellRegex_(row, '\\{\\{waste1\\.1\\}\\}', entry.item || '-', 0);
-        replaceCellRegex_(row, '\\{\\{treat2\\.1\\}\\}', entry.treatment || '-', 1);
-        replaceCellRegex_(row, '\\{\\{dispose3\\.1\\}\\}', entry.disposal || '-', 2);
+        const rowNum = idx + 1;
+        replaceCellRegex_(row, `\\{\\{(?:#Waste(?:1|${rowNum})\\.1|waste1\\.1)\\}\\}`, entry.item || '-', 0);
+        replaceCellRegex_(row, `\\{\\{(?:#Treat(?:1|${rowNum})\\.2|treat2\\.1)\\}\\}`, entry.treatment || '-', 1);
+        replaceCellRegex_(row, `\\{\\{(?:#Dispose(?:1|${rowNum})\\.3|dispose3\\.1)\\}\\}`, entry.disposal || '-', 2);
       });
     }
   }
@@ -447,7 +456,7 @@ function populateRiskAssessmentTable_(body, riskAssessment) {
     const targetTable = body.getTables().find(t => {
       const txt = t.getText();
       return txt.includes('#Risk1.1') || txt.includes('#Measure1.2') ||
-        (txt.includes('Topic') && txt.includes('Risk') && txt.includes('Measure'));
+        ((txt.includes('Topic') || txt.includes('Hazards')) && txt.includes('Risk') && txt.includes('Measure'));
     });
     if (targetTable) {
       topics.forEach((topic, idx) => {
@@ -538,8 +547,8 @@ function formatClarifyAnswerCell_(roundObj) {
 function fillClarifyDocRow_(row, roundObj, rowNum) {
   const askText = formatClarifyAskCell_(roundObj);
   const ansText = formatClarifyAnswerCell_(roundObj);
-  replaceCellRegex_(row, `\\{\\{#Clarify(?:1|${rowNum})\\.1\\}\\}`, askText, 0);
-  replaceCellRegex_(row, `\\{\\{#Clarify(?:1|${rowNum})\\.2\\}\\}`, ansText, 1);
+  replaceCellRegex_(row, `\\{\\{#Clarify(?:Question)?(?:1|${rowNum})\\.1\\}\\}`, askText, 0);
+  replaceCellRegex_(row, `\\{\\{#Clarify(?:Answer)?(?:1|${rowNum})\\.2\\}\\}`, ansText, 1);
 }
 
 /**
@@ -631,8 +640,8 @@ function populateSingleSectionTable_(body, spec) {
         targetTable.removeRow(2);
       }
       const dataRow = targetTable.getNumRows() >= 2 ? targetTable.getRow(1) : targetTable.getRow(0);
-      replaceCellRegex_(dataRow, '\\{\\{#Clarify1\\.1\\}\\}', 'No clarifications requested yet', 0);
-      replaceCellRegex_(dataRow, '\\{\\{#Clarify1\\.2\\}\\}', '-', 1);
+      replaceCellRegex_(dataRow, '\\{\\{#Clarify(?:Question)?1\\.1\\}\\}', 'No clarifications requested yet', 0);
+      replaceCellRegex_(dataRow, '\\{\\{#Clarify(?:Answer)?1\\.2\\}\\}', '-', 1);
       body.replaceText(spec.markerPattern, '');
       return;
     }
@@ -789,8 +798,8 @@ function syncBookingDocTab_(docUrl, opts) {
     applyReviewFieldsToBody_(docTab, body, opts.reviewUpdates);
   }
   if (opts && (opts.equipment !== undefined || opts.chemicals !== undefined)) {
-    const sortedEquip = sortLabItemsFirst_(opts.equipment || []);
-    const sortedChem = sortLabItemsFirst_(opts.chemicals || []);
+    const sortedEquip = sortLabItemsFirst_(opts.equipment || [], 'Equipment');
+    const sortedChem = sortLabItemsFirst_(opts.chemicals || [], 'Chemical');
     syncOrRestoreDocTable_(body, {
       headerNeedle: 'Item Name',
       items: sortedEquip,
@@ -845,10 +854,11 @@ function updateBookingTabClarificationTable_(docUrl, clarRounds) {
  * @param {GoogleAppsScript.Document.DocumentTab} docTab
  * @param {GoogleAppsScript.Document.Body} body
  */
-function attachBookingReviewNamedRanges_(docTab, body) {
+function attachBookingReviewNamedRanges_(docTab, body, initialLabRoomText) {
   if (!docTab || typeof docTab.newRange !== 'function' || typeof docTab.addNamedRange !== 'function') {
     return;
   }
+  const roomToken = String(initialLabRoomText || 'Pending Staff Assignment').trim() || 'Pending Staff Assignment';
   try {
     const paragraphs = body.getParagraphs();
     let commentsHeadingIdx = -1;
@@ -858,7 +868,7 @@ function attachBookingReviewNamedRanges_(docTab, body) {
       if (txt.includes('Booking ID:') && txt.includes('Status:')) {
         addRangeOnMatchedToken_(docTab, p, 'PENDING', BOOKING_DOC_RANGES_.STATUS);
       } else if (txt.includes('Assigned Lab Room:')) {
-        addRangeOnMatchedToken_(docTab, p, 'Pending Staff Assignment', BOOKING_DOC_RANGES_.LAB_ROOM);
+        addRangeOnMatchedToken_(docTab, p, roomToken, BOOKING_DOC_RANGES_.LAB_ROOM);
       } else if (txt.includes('Assigned Supervisor:')) {
         addRangeOnMatchedToken_(docTab, p, 'Pending Staff Assignment', BOOKING_DOC_RANGES_.SUPERVISOR);
       } else if (txt.includes('TALT Comments:')) {

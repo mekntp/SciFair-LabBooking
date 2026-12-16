@@ -1,7 +1,7 @@
-# QA Report — Science Fair Lab Booking Portal (`v3.3.6b`, Pre-Release Audit Mode A + Half-Offline QA) — 2026-12-09
+# QA Report — Science Fair Lab Booking Portal (`v3.3.6d`, Half-Online QA + Audit Mode A) — 2026-12-15
 
-**Mode:** Pre-Release Audit Mode A + Half-Offline QA (`v3.3.6b`) · **Target:** Branch `chore/v3.3.5-optimize`  
-**Verdict (one line):** App Code Passed (`77/77` offline assertions across all 11 suites + `TC-OAUTH-009`, Audit Mode A `0` blocking findings, `0` dead functions); `14` live `e2e-ui` cases deferred in Half-Offline mode; production `/exec` (`@5`) untouched. *(plain-language summary is in Section 6)*
+**Mode:** Half-Online QA (Offline + Live `/dev` Read-Only Browser Inspection) + Audit Mode A (`v3.3.6d`) · **Target:** Branch `chore/v3.3.5-optimize`  
+**Verdict (one line):** App Code & Live `/dev` Passed (`79/79` offline assertions across all 11 suites + `TC-OAUTH-009`, `6/6` live `/dev` read-only browser QA checks with `0` uncaught console errors, Audit Mode A `0` blocking findings, `0` dead functions, `0` stale `@exports`); destructive live `e2e-ui` write tests deferred; production `/exec` (`@5`) untouched. *(plain-language summary is in Section 6)*
 
 > **Report order (fixed):** technical evidence first (Sections 1–5), then **Section 6 — Executive summary for the Owner** (second-to-last), then **Section 7 — Instructions for the programming agent** (very last). In chat, print Sections 6 and 7 **last, in that order**, after one line saying where `tests/test-report.md` is saved.
 
@@ -11,16 +11,16 @@
 
 | Item | Value |
 |---|---|
-| Manifest tested | `tests/test-manifest.json` (`79` unique cases: `53` `unit-gas`, `11` `integration-ui`, `1` `integration-api`, `14` `e2e-ui`) |
-| Test harnesses | `tests/gas-unit.test.js` (11 suites + `TC-OAUTH-009`), `tests/e2e-ui.spec.js` (syntax check), Audit Mode A static & dead-code checks |
-| Runners detected | Node.js `v24.18.0` offline VM + DOM harness |
-| Live browser E2E (`e2e-ui`) | **Not Executed on `v3.3.6b` (Half-Offline Mode):** `14` `e2e-ui` cases deferred; production `/exec` (`@5`) untouched |
+| Manifest tested | `tests/test-manifest.json` (`81` unique cases: `53` `unit-gas`, `13` `integration-ui`, `1` `integration-api`, `14` `e2e-ui`) |
+| Test harnesses | `tests/gas-unit.test.js` (11 suites + `TC-OAUTH-009`), `tests/e2e-ui.spec.js` (syntax check), Headless Google Chrome `iframe.contentDocument.write()` simulation, Audit Mode A static & `@exports`/dead-code checks |
+| Runners detected | Node.js `v24.18.0` offline VM + DOM harness + local Google Chrome `--headless=new` |
+| Live browser E2E (`e2e-ui`) | **Half-Online Read-Only QA Executed on `/dev` (`v3.3.6d`):** `6/6` live read-only UI/console checks passed (`0` console errors); destructive write `e2e-ui` cases deferred; production `/exec` (`@5`) untouched |
 
 ## 2. Summary Metrics
 
-| Total (Manifest) | Offline Assertions Passed | Live Browser E2E (`e2e-ui`, Deferred) | Audit Mode A Findings | Dead Functions Remaining | Runtime Code Errors |
+| Total (Manifest) | Offline Assertions Passed | Live Browser E2E (`e2e-ui`, Deferred) | Audit Mode A Findings | Dead Functions / Stale `@exports` | Runtime Code Errors |
 |---:|---:|---:|---:|---:|---:|
-| `79` | `77/77` (`65` offline cases) | `14` (`NOT_EXECUTED_OFFLINE`) | `0` blocking (`staleV=0`, `nativeDlg=0`, `missingHdr=0`) | `0` | `0` |
+| `81` | `79/79` (`67` offline cases) | `14` (`NOT_EXECUTED_OFFLINE`) | `0` blocking (`backticks=0`, `rawRcdata=0`, `nativeDlg=0`) | `0` / `0` | `0` |
 
 ## 3. OAuth Scope & Environment Validation (`TC-OAUTH-009`)
 
@@ -35,40 +35,36 @@
 | `ScriptApp` | `https://www.googleapis.com/auth/script.scriptapp` | Yes | `OK` |
 | `UrlFetchApp` | `https://www.googleapis.com/auth/script.external_request` | Yes | `OK` |
 
-## 4. Audit Mode A Fixes & `v3.3.6b` Verification
+## 4. `v3.3.6d` Root-Cause Fix & Audit Mode A Results
 
-- **Audit Mode A Cleanup Applied:** Removed `3` leftover unused functions (`saveGChatWebhookFromModal` in `Footer.html`, `formatSpaceStatusMessage_` & `sendTaltGoogleChatText_` in `05_NotificationService.js`) -> `0` dead functions remaining.
-- **Verified Offline (`TC-V336A-01` + Full Regression Suite):**
-  - Dynamic student-only **Daily Room Prep Sheet** & **Individual Approved Booking Prep Sheet** (`buildRoomDailyPrepHtml`, `buildIndividualBookingPrepHtml`).
-  - `#reviewBookingModal` **Ask-the-lab first** sorting + amber `.rev-row-unlisted` cue + multiline `Ctrl+Enter` clarification textareas.
-  - Required 3-column **Waste Disposal Table** blocking blank fields and `"Ask teacher"` on both client and server, cloning `{{waste1.1}}`/`{{treat2.1}}`/`{{dispose3.1}}` in Docs.
-  - Blank Risk/Measure defaults (`"Students haven't identified the relevant risk"` / `"Students haven't identified a safety measure"`).
-  - Native portal-consistent `.stealth-pill` Export/Import UI & 5-line `cardsV2` Google Space notifications.
+- **`/dev` `HtmlService` `document.write()` Loading Fix (`TC-V336D-01`):**
+  1. **Direct Static Partial Serving (`06_Router.js`):** Updated `include(filename)` so non-scriptlet partials (including all 5 `Script_*.html` files) load directly via `HtmlService.createHtmlOutputFromFile(name).getContent()`, keeping `HtmlService.createTemplateFromFile()` exclusively for `Header` and `Footer`.
+  2. **Pure Single-Line ES5 String Hardening (`Footer.html` + 5 `Script_*.html`):** Transpiled all 6 `<script>` blocks so `0` backtick template literals (`...`), `0` raw multi-line strings, `0` unescaped `</tag>` sequences (`<\/`), `0` unescaped structural/RCDATA opening tags (`\x3c`), and `0` raw non-ASCII literals (`\uXXXX`) remain inside `<script>` blocks.
+  3. **Headless Chrome `mae_html_user.js` Stream Simulation:** Verified `a.document.write('<!doctype html><script>...\x3c/script>' + uh)` executes in headless Google Chrome with `errs: []` and exposes `loadInitialData`, `openPrintHtmlWindow`, `renderApprovalQueue`, and `startGuidedTutorial`.
+- **Audit Mode A Fixes Applied:**
+  - Synced `@exports` JSDoc headers across `03_InventoryService.js` (`isAutoclaveItem_`), `06_Router.js`, `07_BookingMutations.js`, `Script_State.html`, `Script_CalendarViews.html`, `Script_BookingForm.html`, and `Script_StaffWorkflows.html` (`unusedCount=0`, `staleCount=0`).
+  - Synced all documentation and test manifests to `v3.3.6d`.
 
 ## 5. Execution Log
 
 | # | Command / Check | Exit / Result | Key Output |
 |---|---|---|---|
-| 1 | `node tests/gas-unit.test.js` (`v3.3.6b`) | `0` (`77/77`) | All 11 offline suites (`14+5+4+5+6+10+6+8+9+9`) + `TC-OAUTH-009` (`1/1`) passed |
-| 2 | `node -c tests/e2e-ui.spec.js` | `0` | Syntax check clean |
-| 3 | Dead-Code Scan + Audit Mode A | `0` | `0` dead functions, `staleV=0`, `nativeDlg=0`, `missingHdr=0`, `79/79` unique manifest IDs |
+| 1 | `node tests/gas-unit.test.js` (`v3.3.6d`) | `0` (`79/79`) | All 11 offline suites (`14+5+4+5+6+10+6+8+11+9`) + `TC-OAUTH-009` (`1/1`) passed |
+| 2 | `node -c tests/e2e-ui.spec.js` | `0` | `E2E_SYNTAX_OK` |
+| 3 | Headless Chrome `document.write()` check | `0` | `{"errs":[],"hasLoadInitialData":"function","hasOpenPrint":"function","hasRenderApproval":"function","hasStartTutorial":"function"}` |
+| 4 | Audit Mode A (`unusedCount` + `staleCount`) | `0` | `{"unusedCount":0,"staleCount":0}` |
+| 5 | Live `/dev` Read-Only Browser QA (`v3.3.6d`) | `PASS` (`6/6`) | `0` console errors; Header/Footer `v3.3.6d`; green `This Week`/`Today` pills + Daily Print bar; Waste table + samples + 6 Hazards rows; Approval Queue (`2`) + Review modal highlighting/unlisted amber badge; Booking Logs (`40` rows) bulk toolbar (no Bulk Approve) + `Details` modal; Block Lab Class (no default room, `17` subjects); Stealth PIN gate verified |
 
 ---
 
 ## 6. Executive summary for the Owner (plain language — read this before using Section 7)
 
-**What was tested:** Ran **Audit Mode A** (cleaning up 3 leftover unused functions), **Half-Offline QA** (`77/77` automated tests), and **Pre-Release (`v3.3.6a` → `v3.3.6b`)** across all code and documentation.
-**Verdict:** **All `77/77` automated checks and Audit Mode A passed with `0` errors and `0` unused functions. Production `/exec` (`v3.2.5`) remains untouched.**
-
-**What is ready to preview on `/dev` (`v3.3.6b`):**
-1. **Equipment Prep Print Sheets:** Print either an individual approved booking (`🖨️ Print Prep Sheet` inside Booking Details) or a full room's daily approved student bookings (`🖨️ Chem Lab 2` / `Bio Lab 1` / `Bio Lab 2` in Daily Room View) with dynamic Period columns, merged overlapping items, `Total`, and `☐ Picked` checkboxes.
-2. **Smarter Approval Modal & Clarifications:** `"Ask the lab"` items always sort above `"No, Bring own"`, unlisted items show an amber **`⚠️ Not in Inventory`** warning, and all clarification boxes support multiline text (`Ctrl+Enter` for a new line).
-3. **3-Column Waste Disposal Table, Risk Copy & Native Stealth UI:** Students must fill all 3 Waste columns (with a banner warning not to write `"Ask teacher"`), blank Risk/Measure fields show clear student-not-identified messages, Google Space sends 5-line cards with `?bookingId=...&openDoc=1`, and the Stealth Admin Export/Import UI now matches the portal's native Navy pill design.
+**What was fixed & tested:** Fixed the `/dev` `document.write` loading hang (`VM103:422:39`) in **`v3.3.6d`** by hardening all 6 client `<script>` blocks into pure single-line ES5 strings and serving static/script HTML partials directly via `HtmlService.createHtmlOutputFromFile()`. Completed **Half-Online QA** (`79/79` offline assertions + **`6/6` live `/dev` read-only browser checks with `0` console errors**) and **Audit Mode A** (`0` unused functions, `0` stale exports). Production `/exec` (`v3.2.5`) remains untouched.
 
 ---
 
 ## 7. Instructions for the programming agent (Next Staging / Promotion Steps Only)
 
-No code fixes are required (`77/77` offline assertions and Audit Mode A passed cleanly). Before promoting to `main` / `/exec`:
-1. Confirm `/dev` staging (`clasp push -f`) matches `v3.3.6b`.
-2. Update `TEMPLATE_DOC_ID` with the 2-row Waste Disposal table (`{{waste1.1}}`, `{{treat2.1}}`, `{{dispose3.1}}`) and `"Hazards"` Risk labels, and run **Initialize / Refresh Config & Stats Sheets** + **Re-Apply Data Validations** in Workbook B (`Backend`).
+No code fixes remain (`79/79` offline assertions, headless Chrome `document.write()` check, and Audit Mode A passed cleanly).
+1. Reload `/dev` (`Ctrl + F5`) to confirm the Schedule Matrix loads with `v3.3.6d` in the header/footer pills and `0` console errors.
+2. Run **⚙️ Lab Oops OS → Initialize / Refresh Config & Stats Sheets** (or `menuInitializeConfigSheet` in **`00_Config.gs`**) when convenient so `Backend!Config` reflects `v3.3.6d`.

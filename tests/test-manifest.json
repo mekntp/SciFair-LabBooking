@@ -1,5 +1,5 @@
 {
-  "suite": "Science Fair Lab Booking System (v3.3.6b)",
+  "suite": "Science Fair Lab Booking System (v3.3.7a)",
   "generated_at": "2026-12-08T12:55:00+07:00",
   "mock_fixtures": "tests/mock-bookings.json",
   "test_cases": [
@@ -813,6 +813,52 @@
       "preconditions": "v3.3.6b server & client VM with approved student bookings + BLK- lab class + pending booking with unlisted & bring-own items",
       "steps": [{ "action": "call", "fn": "apiSubmitStudentBooking" }, { "action": "call", "fn": "openReviewBookingModal" }, { "action": "call", "fn": "buildRoomDailyPrepHtml" }],
       "expected": "Waste table blocks blank & Ask teacher, clones {{waste1.1}}/{{treat2.1}}/{{dispose3.1}}; Review sorts Ask-Lab first with amber unlisted cue & multiline Ctrl+Enter clarify; Room Prep Sheet omits empty periods, excludes BLK-, sums overlapping gear; Stealth uses native .stealth-pill toggles"
+    },
+    {
+      "id": "TC-V336C-01",
+      "layer": "integration-ui",
+      "target_file": "App_Script/02_DatabaseService.js, 04_DocService.js, 05_NotificationService.js, BookingForm.html",
+      "target_function": "setupTriggers_, sendDailyTaltDigest, populateWasteDisposalTable_, populateRiskAssessmentTable_, populateClarificationTable_",
+      "preconditions": "v3.3.6d server & template doc tables using #Row.Col tokens (#Waste1.1, #Treat1.2, #Dispose1.3, #ClarifyQuestion1.1, #ClarifyAnswer1.2) and Hazards header",
+      "steps": [{ "action": "call", "fn": "populateWasteDisposalTable_" }, { "action": "call", "fn": "populateRiskAssessmentTable_" }, { "action": "call", "fn": "populateClarificationTable_" }, { "action": "call", "fn": "sendDailyTaltDigest" }],
+      "expected": "Digest runs at 6:45 AM and excludes Lab Classes (only APPROVED/PENDING/NEEDS CLARIFICATION); Waste/Risk/Clarification Doc tables populate #Row.Col tokens cleanly; BookingForm displays concrete Waste samples"
+    },
+    {
+      "id": "TC-V336D-01",
+      "layer": "integration-ui",
+      "target_file": "App_Script/06_Router.js, Footer.html, Script_State.html, Script_CalendarViews.html, Script_BookingForm.html, Script_StaffWorkflows.html, Script_Tutorial.html",
+      "target_function": "include",
+      "preconditions": "v3.3.6d client script partials transpiled to HtmlService-safe single-line ES5 strings",
+      "steps": [{ "action": "call", "fn": "include", "args": ["Script_State"] }, { "action": "call", "fn": "include", "args": ["Header"] }],
+      "expected": "All 6 <script> blocks compile cleanly with 0 backticks and 0 unescaped RCDATA/closing HTML tags; include() serves static/script partials via createHtmlOutputFromFile and Header/Footer via createTemplateFromFile"
+    },
+    {
+      "id": "TC-V336E-01",
+      "layer": "integration-ui",
+      "target_file": "App_Script/03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 07_BookingMutations.js, Script_State.html, Script_BookingForm.html, Script_CalendarViews.html, Script_StaffWorkflows.html",
+      "target_function": "getLabInventoryList_, normalizeItemMultiUnit_, sortItemsByInventoryOrder_, applySourceBookingCarryForward_, getActiveSchoolWeekMonday, sortClientItemsByInventoryOrder",
+      "preconditions": "v3.3.6e server & client VM with comma-separated multi-unit inventory, approved source booking, and holiday/weekend school calendar",
+      "steps": [
+        { "action": "call", "fn": "getLabInventoryList_" },
+        { "action": "call", "fn": "sortItemsByInventoryOrder_" },
+        { "action": "call", "fn": "applySourceBookingCarryForward_" },
+        { "action": "call", "fn": "getActiveSchoolWeekMonday" }
+      ],
+      "expected": "Comma-separated units (sheets, box) render & normalize across UI/Docs/Emails/Print; Book Again carries Approved+remark+non-conflicting labRoom while leaving supervisor empty and stripping prepBatchId/spoofed approvals; 4-tier live Lab Inventory row sorting matches across server & client; Weekly view stays on mid-week holiday/Thu school day and advances on Fri holiday & weekends"
+    },
+    {
+      "id": "TC-V337A-01",
+      "layer": "integration-ui",
+      "target_file": "App_Script/02_DatabaseService.js, 06_Router.js, 07_BookingMutations.js, Modals.html, Script_CalendarViews.html, Script_StaffWorkflows.html",
+      "target_function": "getEffectiveRoomCap_, apiBlockLabClassSlots, apiManageLabClassBlock, apiProcessTaltDecision, apiBulkManageBookingLogs, getPeriodCapacitySummary, computeSlotOccupancyCounts",
+      "preconditions": "v3.3.7a server & client VM with P8 partial room block (1 open) in Bio Lab 2 and full lunch block in P4",
+      "steps": [
+        { "action": "call", "fn": "apiBlockLabClassSlots" },
+        { "action": "call", "fn": "getEffectiveRoomCap_" },
+        { "action": "call", "fn": "apiProcessTaltDecision" },
+        { "action": "call", "fn": "getPeriodCapacitySummary" }
+      ],
+      "expected": "Server rejects openSlots > 0 on P4-P6 and accepts 0/1/2 on P8/P8(30min); partial P8 stores empty supervisor, skips TALT conflicts & Bulk Assign TALT, deducts occupied gear, marks Schedule PARTIAL / SETUP; apiProcessTaltDecision enforces 1-slot partial cap; client computes 7 open (3+3+1) -> 6 open after 1 booking and hides partial setup card in Student View"
     }
   ]
 }

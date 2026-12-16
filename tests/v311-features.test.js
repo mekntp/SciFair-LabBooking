@@ -347,7 +347,7 @@ function createV311Env(options = {}) {
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_SVC/exec' }),
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
-      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, create: () => {} }; return b; }
+      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
     }
   };
 

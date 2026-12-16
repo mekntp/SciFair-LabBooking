@@ -1,7 +1,7 @@
 /**
  * @file 07_BookingMutations.js
  * @purpose Fail-closed write RPC handlers: Student booking/clarification/cancel/edit, Staff lab class block, approval review, log edit, and sandbox cleanup.
- * @exports normalizeBookingItemsPayload_, normalizeRiskAssessmentPayload_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiMassUpdateLabClassSubject, apiBulkManageBookingLogs, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch
+ * @exports normalizeBookingItemsPayload_, normalizeRiskAssessmentPayload_, applySourceBookingCarryForward_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiMassUpdateLabClassSubject, apiBulkManageBookingLogs, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch, normalizeWasteDisposalPayload_
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 06_Router.js, 99_ProductionReset.js
  * @sheets Backend!Queue, Backend!Logs, Backend!Stats, Student!Schedule, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -84,6 +84,80 @@ function normalizeRiskAssessmentPayload_(rawList) {
 }
 
 /**
+ * Server-authoritative Book Again carry-forward:
+ * When sourceBookingId matches a prior booking of the same project, preserves 'Approved' + remark
+ * ONLY for unchanged items that were genuinely 'Approved' in that source booking, keeps the source
+ * labRoom (unless blocked by an active BLK- Lab Class on the new date/period), and leaves supervisor blank.
+ * @param {Object} authorPayload
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
+ */
+function applySourceBookingCarryForward_(authorPayload, queueSheet) {
+  const srcId = String((authorPayload && authorPayload.sourceBookingId) || '').trim();
+  if (!srcId || !queueSheet || queueSheet.getLastRow() < 2) return;
+
+  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
+  const allRows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, rowWidth).getValues();
+  const srcRow = allRows.find(r => String(r[0] || '').trim() === srcId);
+  if (!srcRow) return;
+
+  const srcProj = String(srcRow[4] || '').trim();
+  const expectedPrefix = `${authorPayload.projectId}:`;
+  if (!srcProj.startsWith(expectedPrefix) && srcProj !== authorPayload.projectName) return;
+
+  const srcRoom = String(srcRow[9] || '').trim();
+  if (srcRoom && ECOSYSTEM_CONFIG.LAB_ROOMS.includes(srcRoom)) {
+    const cfg = getConfigMap_();
+    const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+    const effCap = getEffectiveRoomCap_(allRows, authorPayload.date, authorPayload.period, srcRoom, defaultCap);
+    const approvedCnt = countApprovedRoomBookings_(allRows, authorPayload.date, authorPayload.period, srcRoom);
+    if (effCap > 0 && approvedCnt < effCap) authorPayload.labRoom = srcRoom;
+  }
+
+  const srcEquip = parseJsonSafe_(srcRow[12], []);
+  const srcChem = parseJsonSafe_(srcRow[13], []);
+  const normKey = (name) => stripEquipmentPurposePrefix_(name).toLowerCase();
+
+  const findApprovedMatch = (srcList, item, isChem) => {
+    const targetName = normKey(item && item.name);
+    if (!targetName || !isLabRequest_(item)) return null;
+    return (Array.isArray(srcList) ? srcList : []).find(s => {
+      if (!s || String(s.approval || '').trim() !== 'Approved') return false;
+      if (!isLabRequest_(s)) return false;
+      if (normKey(s.name) !== targetName) return false;
+      if (isChem) {
+        if (String(s.state || '') !== String(item.state || '')) return false;
+        const srcConc = parseRequestedChemConc_(s);
+        const curConc = parseRequestedChemConc_(item);
+        if (srcConc.value != null && curConc.value != null && srcConc.unit === curConc.unit && curConc.value > srcConc.value) {
+          return false;
+        }
+      }
+      return true;
+    }) || null;
+  };
+
+  authorPayload.equipment = (authorPayload.equipment || []).map(eq => {
+    const match = findApprovedMatch(srcEquip, eq, false);
+    if (match) {
+      return Object.assign({}, eq, { approval: 'Approved', remark: String(match.remark || '').trim() });
+    }
+    const isAsk = !isDistilledWaterItem_(eq && eq.name) && isLabRequest_(eq);
+    return Object.assign({}, eq, { approval: isAsk ? 'Pending' : 'Bring own', remark: '' });
+  });
+  authorPayload.chemicals = (authorPayload.chemicals || []).map(ch => {
+    const match = findApprovedMatch(srcChem, ch, true);
+    const isAsk = !isDistilledWaterItem_(ch && ch.name) && isLabRequest_(ch);
+    const out = Object.assign({}, ch, match
+      ? { approval: 'Approved', remark: String(match.remark || '').trim() }
+      : { approval: isAsk ? 'Pending' : 'Bring own', remark: '' });
+    delete out.prepBatchId;
+    delete out.preparedBy;
+    delete out.preparedAt;
+    return out;
+  });
+}
+
+/**
  * Universal RPC: Student & Staff booking submission (Read-only Teacher/HoD Observers blocked).
  * Verifies user ownership of project server-side and runs under ScriptLock + flush().
  */
@@ -117,6 +191,7 @@ function apiSubmitStudentBooking(payload) {
       throw new Error(`VALIDATION_ERROR: Grade ${matchedProj.grade} may only book ${matchedProj.allowedLunch} or P8`);
     }
 
+    const invList = getLabInventoryList_();
     const authorPayload = {
       projectId: matchedProj.projectId,
       projectName: matchedProj.name,
@@ -127,8 +202,9 @@ function apiSubmitStudentBooking(payload) {
       docUrl: matchedProj.docUrl,
       date: reqDate,
       period: reqPeriod,
-      equipment: normalizeBookingItemsPayload_(payload.equipment, true),
-      chemicals: normalizeBookingItemsPayload_(payload.chemicals, true),
+      labRoom: '',
+      equipment: normalizeItemMultiUnit_(normalizeBookingItemsPayload_(payload.equipment, true), 'Equipment', invList),
+      chemicals: normalizeItemMultiUnit_(normalizeBookingItemsPayload_(payload.chemicals, true), 'Chemical', invList),
       procedure: String(payload.procedure || ''),
       wasteDisposal: normalizeWasteDisposalPayload_(payload.wasteDisposal, payload.wasteDisposalItems),
       notes: String(payload.notes || ''),
@@ -159,6 +235,15 @@ function apiSubmitStudentBooking(payload) {
         }
       }
 
+      const backendSS = getBackendSS_();
+      const queueSheet = backendSS.getSheetByName('Queue');
+      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
+      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
+
+      applySourceBookingCarryForward_(authorPayload, queueSheet);
+      authorPayload.equipment = sortItemsByInventoryOrder_(authorPayload.equipment, 'Equipment', invList);
+      authorPayload.chemicals = sortItemsByInventoryOrder_(authorPayload.chemicals, 'Chemical', invList);
+
       assertStockAvailable_(authorPayload.date, authorPayload.period, authorPayload.equipment, authorPayload.chemicals);
 
       const tempRef = 'TAB-' + Utilities.getUuid().slice(0, 8).toUpperCase();
@@ -167,11 +252,6 @@ function apiSubmitStudentBooking(payload) {
       const tabId = (typeof docResult === 'object' && docResult.tabId) ? String(docResult.tabId).trim() : '';
       const bookingId = (typeof docResult === 'object' && docResult.bookingId) ? String(docResult.bookingId).trim() : (tabId || tempRef);
       const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(authorPayload.date, authorPayload.period) : docResult.tabTitle;
-
-      const backendSS = getBackendSS_();
-      const queueSheet = backendSS.getSheetByName('Queue');
-      if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
-      ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
 
       queueSheet.appendRow([
         bookingId,
@@ -183,7 +263,7 @@ function apiSubmitStudentBooking(payload) {
         sanitizeFormulaCell_(authorPayload.members || ''),
         sanitizeFormulaCell_(authorPayload.memberEmails || ''),
         sanitizeFormulaCell_(authorPayload.teacher || ''),
-        '',
+        authorPayload.labRoom || '',
         '',
         'PENDING',
         JSON.stringify(authorPayload.equipment),
@@ -268,6 +348,21 @@ function apiBlockLabClassSlots(blockPayload) {
         const blockId = `BLK-${tsPart}-${String(idx + 1).padStart(2, '0')}${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
         const slotDate = String(slot.date || '').trim();
         const slotPeriod = String(slot.period || '').trim();
+        const rawOpen = (slot.openSlots !== undefined && slot.openSlots !== null && slot.openSlots !== '')
+          ? slot.openSlots
+          : blockPayload.openSlots;
+        let openSlotsVal = 0;
+        if (rawOpen !== undefined && rawOpen !== null && rawOpen !== '') {
+          const parsedOpen = Number(rawOpen);
+          if (!Number.isInteger(parsedOpen) || parsedOpen < 0 || parsedOpen > 2) {
+            throw new Error('VALIDATION_ERROR: Open Slots override must be 0, 1, or 2');
+          }
+          if (parsedOpen > 0 && !slotPeriod.startsWith('P8')) {
+            throw new Error(`VALIDATION_ERROR: Partial blocking (${parsedOpen} open) is only allowed for Period 8 (P8 / P8 (30min)), not ${slotPeriod}`);
+          }
+          openSlotsVal = parsedOpen;
+        }
+        const isPartialP8 = openSlotsVal > 0;
         queueSheet.appendRow([
           blockId,
           new Date(),
@@ -275,11 +370,11 @@ function apiBlockLabClassSlots(blockPayload) {
           slotPeriod,
           sanitizeFormulaCell_(classTitle),
           'CLASS',
-          'Lab Class',
+          isPartialP8 ? `Partial P8 Setup (${openSlotsVal} open)` : 'Lab Class',
           '',
           'Staff',
           labRoom,
-          'Staff',
+          isPartialP8 ? '' : 'Staff',
           'UNAVAILABLE (Lab Class)',
           JSON.stringify(blockPayload.equipment || []),
           '[]',
@@ -292,7 +387,8 @@ function apiBlockLabClassSlots(blockPayload) {
           '[]',
           sanitizeFormulaCell_(subject),
           '[]',
-          ''
+          '',
+          isPartialP8 ? openSlotsVal : ''
         ]);
         rebuildScheduleSlotRow_(slotDate, slotPeriod);
       });
@@ -402,17 +498,33 @@ function apiManageLabClassBlock(blockPayload) {
         nextPeriod = isWed ? 'P8 (30min)' : 'P8';
       }
 
-      const rawSup = String(blockPayload.supervisor || '').trim();
+      let openSlotsVal = 0;
+      const rawOpen = (blockPayload.openSlots !== undefined && blockPayload.openSlots !== null && blockPayload.openSlots !== '')
+        ? blockPayload.openSlots
+        : (baseP === 'P8' && existingRec.openSlots != null ? existingRec.openSlots : 0);
+      if (rawOpen !== undefined && rawOpen !== null && rawOpen !== '') {
+        const parsedOpen = Number(rawOpen);
+        if (!Number.isInteger(parsedOpen) || parsedOpen < 0 || parsedOpen > 2) {
+          throw new Error('VALIDATION_ERROR: Open Slots override must be 0, 1, or 2');
+        }
+        if (parsedOpen > 0 && baseP !== 'P8') {
+          throw new Error(`VALIDATION_ERROR: Partial blocking (${parsedOpen} open) is only allowed for Period 8 (P8 / P8 (30min)), not ${nextPeriod}`);
+        }
+        openSlotsVal = parsedOpen;
+      }
+      const isPartialP8 = openSlotsVal > 0;
+
+      const rawSup = isPartialP8 ? '' : String(blockPayload.supervisor || '').trim();
       const matchedSup = rawSup && rawSup.toLowerCase() !== 'staff'
         ? findSupervisorDirectoryEntry_(rawSup, readSupervisorsDirectory_())
         : null;
-      const supervisor = matchedSup ? matchedSup.displayName : (rawSup || 'Staff');
+      const supervisor = isPartialP8 ? '' : (matchedSup ? matchedSup.displayName : (rawSup || 'Staff'));
       const subject = String(blockPayload.subject || '').trim();
       if (subject && !ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.includes(subject)) {
         throw new Error('VALIDATION_ERROR: Unsupported Lab Class subject: ' + subject);
       }
 
-      if (supervisor && supervisor.toLowerCase() !== 'staff') {
+      if (!isPartialP8 && supervisor && supervisor.toLowerCase() !== 'staff') {
         const allQ = queueSheet.getDataRange().getValues().slice(1);
         const conflicts = findTaltSlotConflicts_(allQ, nextDate, nextPeriod, supervisor, row);
         if (conflicts.labClassConflicts.length > 0) {
@@ -432,10 +544,12 @@ function apiManageLabClassBlock(blockPayload) {
       const remark = String(blockPayload.remark || '').trim();
 
       queueSheet.getRange(row, 3, 1, 3).setValues([[nextDate, nextPeriod, sanitizeFormulaCell_(classTitle)]]);
+      queueSheet.getRange(row, 7).setValue(isPartialP8 ? `Partial P8 Setup (${openSlotsVal} open)` : 'Lab Class');
       queueSheet.getRange(row, 10, 1, 2).setValues([[labRoom, supervisor]]);
       queueSheet.getRange(row, 13).setValue(JSON.stringify(normEquip));
       queueSheet.getRange(row, 16).setValue(sanitizeFormulaCell_(remark));
       queueSheet.getRange(row, 22).setValue(sanitizeFormulaCell_(subject));
+      queueSheet.getRange(row, 25).setValue(isPartialP8 ? openSlotsVal : '');
       rebuildScheduleSlotRow_(existingRec.date, existingRec.period);
       if (existingRec.date !== nextDate || existingRec.period !== nextPeriod) {
         rebuildScheduleSlotRow_(nextDate, nextPeriod);
@@ -518,11 +632,16 @@ function apiProcessTaltDecision(decisionPayload) {
         feedback: existingRec.feedback
       };
 
-      const nextEquip = Array.isArray(decisionPayload.equipment)
-        ? normalizeBookingItemsPayload_(decisionPayload.equipment, false)
-        : existingRec.equipment;
+      const invList = getLabInventoryList_();
+      const nextEquip = sortItemsByInventoryOrder_(
+        Array.isArray(decisionPayload.equipment)
+          ? normalizeItemMultiUnit_(normalizeBookingItemsPayload_(decisionPayload.equipment, false), 'Equipment', invList)
+          : existingRec.equipment,
+        'Equipment',
+        invList
+      );
       let nextChem = Array.isArray(decisionPayload.chemicals)
-        ? normalizeBookingItemsPayload_(decisionPayload.chemicals, false)
+        ? normalizeItemMultiUnit_(normalizeBookingItemsPayload_(decisionPayload.chemicals, false), 'Chemical', invList)
         : existingRec.chemicals;
 
       if (Array.isArray(decisionPayload.equipment)) {
@@ -545,6 +664,7 @@ function apiProcessTaltDecision(decisionPayload) {
           });
         }
       }
+      nextChem = sortItemsByInventoryOrder_(nextChem, 'Chemical', invList);
 
       if (status === 'APPROVED') {
         const allQueueRows = queueSheet.getDataRange().getValues().slice(1);
@@ -554,14 +674,18 @@ function apiProcessTaltDecision(decisionPayload) {
         }
         if (!decisionPayload.forceOverride) {
           const cfg = getConfigMap_();
-          const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+          const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+          const maxCap = getEffectiveRoomCap_(allQueueRows, dateStr, period, labRoom, defaultCap);
           const roomCount = countApprovedRoomBookings_(allQueueRows, dateStr, period, labRoom, row);
           if (roomCount >= maxCap) {
+            const capNote = maxCap === 0
+              ? 'Full Lab Class Block: 0'
+              : (maxCap < defaultCap ? `Partial P8 Cap: ${maxCap}` : `Soft Cap: ${maxCap}`);
             return {
               ok: true,
               success: false,
               needsConfirm: true,
-              message: `${labRoom} มีโครงงานที่อนุมัติแล้ว ${roomCount} โครงงานในรอบ ${dateStr} (${period}) (Soft Cap: ${maxCap}) ยืนยันอนุมัติเพิ่มหรือไม่?`
+              message: `${labRoom} มีโครงงานที่อนุมัติแล้ว ${roomCount} โครงงานในรอบ ${dateStr} (${period}) (${capNote}) ยืนยันอนุมัติเพิ่มหรือไม่?`
             };
           }
         }
@@ -668,13 +792,22 @@ function apiUpdateBookingFromLog(editPayload) {
         }
       }
 
+      const invList = getLabInventoryList_();
       validateBookingEquipmentRules_(period, equipment);
-      const normEquip = normalizeBookingItemsPayload_(equipment, false);
-      const normChems = normalizeBookingItemsPayload_(chemicals, false);
+      const normEquip = sortItemsByInventoryOrder_(
+        normalizeItemMultiUnit_(normalizeBookingItemsPayload_(equipment, false), 'Equipment', invList),
+        'Equipment',
+        invList
+      );
+      const normChems = normalizeItemMultiUnit_(normalizeBookingItemsPayload_(chemicals, false), 'Chemical', invList);
       const activeChems = normChems.filter(c => c.approval !== 'Declined');
       const declinedChems = normChems.filter(c => c.approval === 'Declined');
       const validatedChems = validateBookingChemicalRules_(activeChems, existingRec.grade, true);
-      const finalChems = normChems.map(c => c.approval === 'Declined' ? declinedChems.shift() : validatedChems.shift());
+      const finalChems = sortItemsByInventoryOrder_(
+        normChems.map(c => c.approval === 'Declined' ? declinedChems.shift() : validatedChems.shift()),
+        'Chemical',
+        invList
+      );
 
       queueSheet.getRange(row, 10, 1, 5).setValues([[
         labRoom,
@@ -960,9 +1093,22 @@ function apiStudentUpdateBooking(editPayload) {
         throw new Error('VALIDATION_ERROR: Only PENDING or NEEDS CLARIFICATION bookings can be edited');
       }
 
+      const invList = getLabInventoryList_();
       validateBookingEquipmentRules_(rec.period, equip);
-      const normEquip = normalizeBookingItemsPayload_(equip, false);
-      const validatedChems = validateBookingChemicalRules_(normalizeBookingItemsPayload_(chems, false), rec.grade, roleInfo.isStaff);
+      const normEquip = sortItemsByInventoryOrder_(
+        normalizeItemMultiUnit_(normalizeBookingItemsPayload_(equip, false), 'Equipment', invList),
+        'Equipment',
+        invList
+      );
+      const validatedChems = sortItemsByInventoryOrder_(
+        validateBookingChemicalRules_(
+          normalizeItemMultiUnit_(normalizeBookingItemsPayload_(chems, false), 'Chemical', invList),
+          rec.grade,
+          roleInfo.isStaff
+        ),
+        'Chemical',
+        invList
+      );
       const nextWaste = normalizeWasteDisposalPayload_(waste, editPayload.wasteDisposalItems);
       const nextRisk = Array.isArray(editPayload.riskAssessment)
         ? normalizeRiskAssessmentPayload_(editPayload.riskAssessment)
@@ -1186,10 +1332,15 @@ function apiBulkManageBookingLogs(bulkPayload) {
         if (action === 'REJECT' && ['REJECTED', 'EXPIRED'].includes(rec.status)) {
           throw new Error(`VALIDATION_ERROR: Booking ${rec.bookingId} is already ${rec.status}`);
         }
-        if (action === 'ASSIGN_TALT' && supervisorDisplay.toLowerCase() !== 'staff') {
-          const conflicts = findTaltSlotConflicts_(allQueueRows, rec.date, rec.period, supervisorDisplay, rowNum);
-          if (conflicts.labClassConflicts.length > 0) {
-            throw new Error(`VALIDATION_ERROR: ${supervisorDisplay} is already supervising a Lab Class (${conflicts.labClassConflicts[0].projectName}) during ${rec.date} (${rec.period}) and is unavailable.`);
+        if (action === 'ASSIGN_TALT') {
+          if (rec.openSlots !== null && rec.openSlots > 0) {
+            throw new Error(`VALIDATION_ERROR: Partial P8 setup block ${rec.bookingId} has no TALT supervision and cannot be assigned a supervisor.`);
+          }
+          if (supervisorDisplay.toLowerCase() !== 'staff') {
+            const conflicts = findTaltSlotConflicts_(allQueueRows, rec.date, rec.period, supervisorDisplay, rowNum);
+            if (conflicts.labClassConflicts.length > 0) {
+              throw new Error(`VALIDATION_ERROR: ${supervisorDisplay} is already supervising a Lab Class (${conflicts.labClassConflicts[0].projectName}) during ${rec.date} (${rec.period}) and is unavailable.`);
+            }
           }
         }
       });

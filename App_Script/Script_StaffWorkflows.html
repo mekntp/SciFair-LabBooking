@@ -2,9 +2,9 @@
   /**
    * @file Script_StaffWorkflows.html
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
-   * @exports renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, formatLogItemsCompactCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable
+   * @exports renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, setBlockSlotOpenSlots, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, syncManageBlkP8CapacityUI, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, formatLogItemsCompactCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable, populateBulkTaltSelect, toggleBookingLogRowSelection, toggleAllVisibleBookingLogs, clearSelectedBookingLogs, updateBulkToolbarSelectionUI, exportSelectedLogsJson, promptBulkInlineInput
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
@@ -13,7 +13,7 @@
     const meta = extraMeta || (typeof findClientChemMeta === 'function' ? findClientChemMeta(name) : null);
     const url = meta && meta.hazcardUrl ? String(meta.hazcardUrl).trim() : '';
     if (/^https?:\/\//i.test(url)) {
-      return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open CLEAPSS Hazcard" style="color:#0369a1; text-decoration:underline; text-underline-offset:2px;">${safeName}</a>`;
+      return ("<a href=\"" + (escapeHtml(url)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Open CLEAPSS Hazcard\" style=\"color:#0369a1; text-decoration:underline; text-underline-offset:2px;\">" + (safeName) + "<\/a>");
     }
     return safeName;
   }
@@ -34,7 +34,7 @@
     const tbody = document.getElementById('approvalQueueBody');
     if (!tbody) return;
     if (!APP_DATA.pendingQueue || APP_DATA.pendingQueue.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">No pending booking requests awaiting review.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">No pending booking requests awaiting review.<\/td><\/tr>';
       return;
     }
 
@@ -44,18 +44,12 @@
       const rowNum = Number(item.rowNum);
       const tr = document.createElement('tr');
       const actionBtnHtml = isObserver
-        ? `<button type="button" class="btn btn-secondary" onclick="openObserverQueueDetail(${rowNum})">View Details</button>`
-        : `<button type="button" class="btn btn-primary" onclick="openReviewBookingModal(${rowNum})">Review the booking form</button>`;
+        ? ("<button type=\"button\" class=\"btn btn-secondary\" onclick=\"openObserverQueueDetail(" + (rowNum) + ")\">View Details<\/button>")
+        : ("<button type=\"button\" class=\"btn btn-primary\" onclick=\"openReviewBookingModal(" + (rowNum) + ")\">Review the booking form<\/button>");
       const chemLinksHtml = (Array.isArray(item.chemicals) && item.chemicals.length > 0)
-        ? `<div style="font-size:11px; color:#334155; margin-top:2px;">🧪 ${item.chemicals.map(ch => renderChemNameWithHazcard(ch.name)).join(', ')}</div>`
+        ? ("<div style=\"font-size:11px; color:#334155; margin-top:2px;\">\ud83e\uddea " + (item.chemicals.map(ch => renderChemNameWithHazcard(ch.name)).join(', ')) + "<\/div>")
         : '';
-      tr.innerHTML = `
-        <td style="white-space:nowrap;"><b>${escapeHtml(formatFrontendDate(item.date))}</b><br>${escapeHtml(item.period)}</td>
-        <td>${renderBookingIdBadge(item.bookingId, item.docUrl)}</td>
-        <td><b>${escapeHtml(item.projectName)}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(item.grade || '-')} &bull; ${escapeHtml(item.teacher || '-')}</span>${chemLinksHtml}</td>
-        <td style="font-size:12px; color:#334155;">${escapeHtml(item.members || '-')}</td>
-        <td>${actionBtnHtml}</td>
-      `;
+      tr.innerHTML = ("\n        <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(formatFrontendDate(item.date))) + "<\/b><br>" + (escapeHtml(item.period)) + "<\/td>\n        <td>" + (renderBookingIdBadge(item.bookingId, item.docUrl)) + "<\/td>\n        <td><b>" + (escapeHtml(item.projectName)) + "<\/b><br><span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(item.grade || '-')) + " &bull; " + (escapeHtml(item.teacher || '-')) + "<\/span>" + (chemLinksHtml) + "<\/td>\n        <td style=\"font-size:12px; color:#334155;\">" + (escapeHtml(item.members || '-')) + "<\/td>\n        <td>" + (actionBtnHtml) + "<\/td>\n      ");
       tbody.appendChild(tr);
     });
   }
@@ -63,16 +57,23 @@
   function computeSlotOccupancyCounts(dateStr, period, excludeRowNum) {
     const baseP = String(period || '').startsWith('P8') ? 'P8' : String(period || '').trim();
     const roomCounts = {};
+    const roomCaps = {};
     const supCounts = {};
     const labClassSupMap = {};
+    const defaultCap = (APP_DATA && Number(APP_DATA.maxProjectsPerRoom)) || 3;
+    (APP_DATA.rooms || []).forEach(r => {
+      roomCaps[r] = (typeof getRoomEffectiveCap === 'function') ? getRoomEffectiveCap(dateStr, baseP, r) : defaultCap;
+    });
     (APP_DATA.activeBookings || []).forEach(b => {
       if (Number(b.rowNum) === Number(excludeRowNum)) return;
       const bP = String(b.period || '').startsWith('P8') ? 'P8' : String(b.period || '').trim();
       if (b.date !== dateStr || bP !== baseP) return;
-      if (b.labRoom) {
+      const isBlkSlot = String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)';
+      const isPartialP8 = typeof isPartialP8Block === 'function' ? isPartialP8Block(b) : false;
+      if (b.labRoom && !isBlkSlot) {
         roomCounts[b.labRoom] = (roomCounts[b.labRoom] || 0) + 1;
       }
-      if (b.supervisor) {
+      if (b.supervisor && !isPartialP8) {
         const supDisp = getSupervisorDisplayName(b.supervisor) || b.supervisor;
         const supEntry = (APP_DATA.supervisors || []).find(s =>
           (s.displayName && s.displayName.toLowerCase() === supDisp.toLowerCase()) ||
@@ -82,15 +83,14 @@
         if (supEntry && supEntry.name) {
           supCounts[supEntry.name.toLowerCase()] = (supCounts[supEntry.name.toLowerCase()] || 0) + 1;
         }
-        const isBlkSlot = String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)';
         if (isBlkSlot && supDisp.toLowerCase() !== 'staff') {
-          const blkDesc = `${b.projectName || b.bookingId}${b.labRoom ? ' (' + b.labRoom + ')' : ''}`;
+          const blkDesc = ("" + (b.projectName || b.bookingId) + (b.labRoom ? ' (' + b.labRoom + ')' : ''));
           labClassSupMap[supDisp.toLowerCase()] = blkDesc;
           if (supEntry && supEntry.name) labClassSupMap[supEntry.name.toLowerCase()] = blkDesc;
         }
       }
     });
-    return { roomCounts, supCounts, labClassSupMap };
+    return { roomCounts, roomCaps, supCounts, labClassSupMap };
   }
 
   function getApprovalColorClass(val) {
@@ -126,7 +126,7 @@
         availEl.innerText = sel.value === 'Bring own'
           ? 'Student must bring their own'
           : sel.value === 'Declined'
-            ? 'Declined — Student must bring their own'
+            ? 'Declined \u2014 Student must bring their own'
             : sel.value === 'Approved'
               ? 'Lab can provide (Approved)'
               : 'Requested from lab (Pending TALT review)';
@@ -149,13 +149,13 @@
     const yesCls = curVal === 'Approved' ? 'active-yes' : '';
     const noCls = (curVal === 'Bring own' || curVal === 'Declined') ? 'active-no' : '';
     const pillsHtml =
-      `<div class="rev-lab-pills" role="group" aria-label="Does the lab have?">` +
-        `<button type="button" class="rev-lab-pill ${yesCls}" data-have="Yes" title="Yes — lab has stock (sets Approved)" onclick="onReviewLabHavePillClick(this, 'Yes')">Yes</button>` +
-        `<button type="button" class="rev-lab-pill ${noCls}" data-have="No" title="${askedLab ? 'No extra stock — student brings own' : 'Student brings own'}" onclick="onReviewLabHavePillClick(this, 'No')">No</button>` +
-      `</div>`;
-    return pillsHtml + `<select class="rev-item-approval ${cls}" onchange="syncApprovalSelectColor(this)">` + opts.map(o =>
-      `<option value="${escapeHtml(o)}" ${o === curVal ? 'selected' : ''}>${escapeHtml(o)}</option>`
-    ).join('') + `</select>`;
+      "<div class=\"rev-lab-pills\" role=\"group\" aria-label=\"Does the lab have?\">" +
+        ("<button type=\"button\" class=\"rev-lab-pill " + (yesCls) + "\" data-have=\"Yes\" title=\"Yes \u2014 lab has stock (sets Approved)\" onclick=\"onReviewLabHavePillClick(this, 'Yes')\">Yes<\/button>") +
+        ("<button type=\"button\" class=\"rev-lab-pill " + (noCls) + "\" data-have=\"No\" title=\"" + (askedLab ? 'No extra stock \u2014 student brings own' : 'Student brings own') + "\" onclick=\"onReviewLabHavePillClick(this, 'No')\">No<\/button>") +
+      "<\/div>";
+    return pillsHtml + ("<select class=\"rev-item-approval " + (cls) + "\" onchange=\"syncApprovalSelectColor(this)\">") + opts.map(o =>
+      ("<option value=\"" + (escapeHtml(o)) + "\" " + (o === curVal ? 'selected' : '') + ">" + (escapeHtml(o)) + "<\/option>")
+    ).join('') + "<\/select>";
   }
 
   function computeClientRevChemTaltBadgeHtml(ch) {
@@ -164,7 +164,7 @@
     if (!meta) return '';
     if (meta.maxConcValue == null || !meta.maxConcUnit) {
       if (String(meta.type || '').toLowerCase() === 'solid') {
-        return `<div class="rev-calc-badge" style="background:#f1f5f9; color:#475569; border-color:#cbd5e1;">Non-hazardous solid (${escapeHtml(String(ch.qty || 0))} g)</div>`;
+        return ("<div class=\"rev-calc-badge\" style=\"background:#f1f5f9; color:#475569; border-color:#cbd5e1;\">Non-hazardous solid (" + (escapeHtml(String(ch.qty || 0))) + " g)<\/div>");
       }
       return '';
     }
@@ -183,16 +183,16 @@
     if (!Number.isFinite(conv)) return '';
     const eqVol = (reqVol * conv) / meta.maxConcValue;
     const eqStr = formatCompactClientNum(eqVol);
-    const maxLbl = `${meta.maxConcValue}${meta.maxConcUnit}`;
+    const maxLbl = ("" + (meta.maxConcValue) + (meta.maxConcUnit));
     const formulaLbl = meta.formula || meta.name;
     const isOver = conv > meta.maxConcValue + 1e-9;
     const overStyle = isOver ? ' style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;"' : '';
-    return `<div class="rev-calc-badge"${overStyle}>🧪 Needs: ${escapeHtml(eqStr)} mL of ${escapeHtml(maxLbl)} (${escapeHtml(formulaLbl)})${isOver ? ' — EXCEEDS LIMIT!' : ''}</div>`;
+    return ("<div class=\"rev-calc-badge\"" + (overStyle) + ">\ud83e\uddea Needs: " + (escapeHtml(eqStr)) + " mL of " + (escapeHtml(maxLbl)) + " (" + (escapeHtml(formulaLbl)) + ")" + (isOver ? ' \u2014 EXCEEDS LIMIT!' : '') + "<\/div>");
   }
 
   function toggleReviewClarifyInput(key) {
-    const chk = document.getElementById(`revClarCheck_${key}`);
-    const qInp = document.getElementById(`revClarQ_${key}`);
+    const chk = document.getElementById(("revClarCheck_" + (key)));
+    const qInp = document.getElementById(("revClarQ_" + (key)));
     if (!chk || !qInp) return;
     if (qInp.classList) qInp.classList.toggle('hidden', !chk.checked);
     if (chk.checked && typeof qInp.focus === 'function') qInp.focus();
@@ -213,20 +213,20 @@
     const rows = [];
     logs.forEach((r, idx) => {
       const roundNo = r.round || (idx + 1);
-      const askedTag = `Round ${roundNo}${r.askedAt ? ' — ' + r.askedAt : ''}`;
-      const ansTag = r.answeredAt ? `Answered${r.answeredAt ? ' — ' + r.answeredAt : ''}` : '';
+      const askedTag = ("Round " + (roundNo) + (r.askedAt ? ' \u2014 ' + r.askedAt : ''));
+      const ansTag = r.answeredAt ? ("Answered" + (r.answeredAt ? ' \u2014 ' + r.answeredAt : '')) : '';
       const items = Array.isArray(r.items) ? r.items : [];
       const answers = Array.isArray(r.answers) ? r.answers : [];
 
       const renderRow = (label, question, answerText) => {
-        const leftHtml = `<div style="font-size:11px; color:#9a3412; font-weight:700;">${escapeHtml(askedTag)}</div>` +
-          `<div style="font-weight:700; color:#0f3d68; margin-top:2px;">${escapeHtml(label)}</div>` +
-          `<div style="margin-top:2px; white-space:pre-wrap;">${escapeHtml(question || '-')}</div>`;
+        const leftHtml = ("<div style=\"font-size:11px; color:#9a3412; font-weight:700;\">" + (escapeHtml(askedTag)) + "<\/div>") +
+          ("<div style=\"font-weight:700; color:#0f3d68; margin-top:2px;\">" + (escapeHtml(label)) + "<\/div>") +
+          ("<div style=\"margin-top:2px; white-space:pre-wrap;\">" + (escapeHtml(question || '-')) + "<\/div>");
         const rightHtml = r.answeredAt
-          ? `<div style="font-size:11px; color:#166534; font-weight:700;">${escapeHtml(ansTag)}</div>` +
-            `<div style="margin-top:2px; white-space:pre-wrap;">${escapeHtml(answerText || '-')}</div>`
-          : '<span style="color:#b45309; font-style:italic;">Awaiting student response...</span>';
-        rows.push(`<tr><td>${leftHtml}</td><td>${rightHtml}</td></tr>`);
+          ? ("<div style=\"font-size:11px; color:#166534; font-weight:700;\">" + (escapeHtml(ansTag)) + "<\/div>") +
+            ("<div style=\"margin-top:2px; white-space:pre-wrap;\">" + (escapeHtml(answerText || '-')) + "<\/div>")
+          : '<span style="color:#b45309; font-style:italic;">Awaiting student response...<\/span>';
+        rows.push(("<tr><td>" + (leftHtml) + "<\/td><td>" + (rightHtml) + "<\/td><\/tr>"));
       };
 
       items.forEach(it => {
@@ -286,19 +286,12 @@
 
     REVIEW_CURRENT_ITEM = item;
     document.getElementById('revRowNum').value = String(rowNum);
-    document.getElementById('revModalTitle').innerText = `📋 Review Booking Form (${item.bookingId})`;
-    document.getElementById('revModalSub').innerText = `${item.projectName} — ${formatFrontendDate(item.date)} (${item.period})`;
+    document.getElementById('revModalTitle').innerText = ("\ud83d\udccb Review Booking Form (" + (item.bookingId) + ")");
+    document.getElementById('revModalSub').innerText = ("" + (item.projectName) + " \u2014 " + (formatFrontendDate(item.date)) + " (" + (item.period) + ")");
 
     setModalDocLinkBtn('revBookingDocLink', item.docUrl, false);
 
-    document.getElementById('revMetaGrid').innerHTML = `
-      <div><strong>Project:</strong> ${escapeHtml(item.projectName)}</div>
-      <div><strong>Grade:</strong> ${escapeHtml(item.grade || '-')}</div>
-      <div><strong>Teacher:</strong> ${escapeHtml(item.teacher || '-')}</div>
-      <div><strong>Members:</strong> ${escapeHtml(item.members || '-')}</div>
-      <div><strong>Date &amp; Period:</strong> ${escapeHtml(formatFrontendDate(item.date))} (${escapeHtml(item.period)})</div>
-      <div><strong>Tab ID:</strong> ${renderBookingIdBadge(item.bookingId, item.docUrl)}</div>
-    `;
+    document.getElementById('revMetaGrid').innerHTML = ("\n      <div><strong>Project:<\/strong> " + (escapeHtml(item.projectName)) + "<\/div>\n      <div><strong>Grade:<\/strong> " + (escapeHtml(item.grade || '-')) + "<\/div>\n      <div><strong>Teacher:<\/strong> " + (escapeHtml(item.teacher || '-')) + "<\/div>\n      <div><strong>Members:<\/strong> " + (escapeHtml(item.members || '-')) + "<\/div>\n      <div><strong>Date &amp; Period:<\/strong> " + (escapeHtml(formatFrontendDate(item.date))) + " (" + (escapeHtml(item.period)) + ")<\/div>\n      <div><strong>Tab ID:<\/strong> " + (renderBookingIdBadge(item.bookingId, item.docUrl)) + "<\/div>\n    ");
 
     const sourceId = String(item.sourceBookingId || '').trim();
     const sourceRec = sourceId
@@ -308,9 +301,9 @@
     if (srcBox) {
       if (sourceRec) {
         const srcSup = getSupervisorDisplayName(sourceRec.supervisor) || sourceRec.supervisor || '-';
-        srcBox.innerHTML = `<strong>🔁 Continued from ${escapeHtml(sourceRec.bookingId)}</strong> (${escapeHtml(sourceRec.status)} • ${escapeHtml(sourceRec.labRoom || '-')} • ${escapeHtml(srcSup)})` +
-          (sourceRec.feedback ? `<div style="margin-top:3px;"><strong>Prior Staff Feedback:</strong> ${escapeHtml(maskSupervisorEmailsInText(sourceRec.feedback))}</div>` : '') +
-          (sourceRec.notes ? `<div style="margin-top:2px;"><strong>Prior Student Notes:</strong> ${escapeHtml(sourceRec.notes)}</div>` : '');
+        srcBox.innerHTML = ("<strong>\ud83d\udd01 Continued from " + (escapeHtml(sourceRec.bookingId)) + "<\/strong> (" + (escapeHtml(sourceRec.status)) + " \u2022 " + (escapeHtml(sourceRec.labRoom || '-')) + " \u2022 " + (escapeHtml(srcSup)) + ")") +
+          (sourceRec.feedback ? ("<div style=\"margin-top:3px;\"><strong>Prior Staff Feedback:<\/strong> " + (escapeHtml(maskSupervisorEmailsInText(sourceRec.feedback))) + "<\/div>") : '') +
+          (sourceRec.notes ? ("<div style=\"margin-top:2px;\"><strong>Prior Student Notes:<\/strong> " + (escapeHtml(sourceRec.notes)) + "<\/div>") : '');
         if (srcBox.classList) srcBox.classList.remove('hidden');
       } else {
         if (srcBox.classList) srcBox.classList.add('hidden');
@@ -325,15 +318,15 @@
     const occ = computeSlotOccupancyCounts(item.date, item.period, rowNum);
     const conflictNames = [];
 
+    const defaultCap = (APP_DATA && Number(APP_DATA.maxProjectsPerRoom)) || 3;
     document.getElementById('revRoomRadios').innerHTML = (APP_DATA.rooms || []).map(r => {
       const cnt = occ.roomCounts[r] || 0;
+      const cap = (occ.roomCaps && occ.roomCaps[r] !== undefined) ? occ.roomCaps[r] : defaultCap;
       const checked = item.labRoom === r ? 'checked' : '';
-      return `
-        <label class="radio-pill">
-          <input type="radio" name="revRoom" value="${escapeHtml(r)}" ${checked}>
-          <span>${escapeHtml(r)} (${cnt})</span>
-        </label>
-      `;
+      let capTag = ("(" + (cnt) + ")");
+      if (cap === 0) capTag = '(Lab Class \u2014 0)';
+      else if (cap < defaultCap) capTag = ("(" + (cnt) + "/" + (cap) + " \u2014 Partial P8)");
+      return ("\n        <label class=\"radio-pill\">\n          <input type=\"radio\" name=\"revRoom\" value=\"" + (escapeHtml(r)) + "\" " + (checked) + ">\n          <span>" + (escapeHtml(r)) + " " + (capTag) + "<\/span>\n        <\/label>\n      ");
     }).join('');
 
     const taltList = APP_DATA.taltRadioOrder || ['Fern', 'Kris', 'Mek', 'Win', 'Mai'];
@@ -357,28 +350,18 @@
       const supVal = getSupervisorDisplayName(tName) || tName;
       const cnt = occ.supCounts[supVal.toLowerCase()] || occ.supCounts[tName.toLowerCase()] || 0;
       const blkConflict = (occ.labClassSupMap && (occ.labClassSupMap[supVal.toLowerCase()] || occ.labClassSupMap[tName.toLowerCase()])) || '';
-      if (blkConflict) conflictNames.push(`${supVal}: ${blkConflict}`);
+      if (blkConflict) conflictNames.push(("" + (supVal) + ": " + (blkConflict)));
       const checked = !blkConflict && existingShortLower === tName.toLowerCase() ? 'checked' : '';
       const disabledAttr = blkConflict ? 'disabled' : '';
-      const pillTitle = blkConflict ? ` title="Unavailable — supervising Lab Class: ${escapeHtml(blkConflict)}"` : '';
-      const tag = blkConflict ? ' 🔒 Lab Class' : ` (${cnt})`;
-      return `
-        <label class="radio-pill" style="${blkConflict ? 'opacity:0.5; cursor:not-allowed; background:#f1f5f9;' : ''}"${pillTitle}>
-          <input type="radio" name="revSupRadio" value="${escapeHtml(supVal)}" onchange="onReviewSupRadioChange(this.value)" ${checked} ${disabledAttr}>
-          <span>${escapeHtml(tName)}${tag}</span>
-        </label>
-      `;
-    }).join('') + `
-      <label class="radio-pill">
-        <input type="radio" name="revSupRadio" value="__TEACHER__" onchange="onReviewSupRadioChange(this.value)" ${isExistingTeacher ? 'checked' : ''}>
-        <span>Teacher</span>
-      </label>
-    `;
+      const pillTitle = blkConflict ? (" title=\"Unavailable \u2014 supervising Lab Class: " + (escapeHtml(blkConflict)) + "\"") : '';
+      const tag = blkConflict ? ' \ud83d\udd12 Lab Class' : (" (" + (cnt) + ")");
+      return ("\n        <label class=\"radio-pill\" style=\"" + (blkConflict ? 'opacity:0.5; cursor:not-allowed; background:#f1f5f9;' : '') + "\"" + (pillTitle) + ">\n          <input type=\"radio\" name=\"revSupRadio\" value=\"" + (escapeHtml(supVal)) + "\" onchange=\"onReviewSupRadioChange(this.value)\" " + (checked) + " " + (disabledAttr) + ">\n          <span>" + (escapeHtml(tName)) + (tag) + "<\/span>\n        <\/label>\n      ");
+    }).join('') + ("\n      <label class=\"radio-pill\">\n        <input type=\"radio\" name=\"revSupRadio\" value=\"__TEACHER__\" onchange=\"onReviewSupRadioChange(this.value)\" " + (isExistingTeacher ? 'checked' : '') + ">\n        <span>Teacher<\/span>\n      <\/label>\n    ");
 
     const conflictWarnEl = document.getElementById('revSupConflictWarn');
     if (conflictWarnEl) {
       if (conflictNames.length > 0) {
-        conflictWarnEl.innerText = 'Unavailable (Supervising Lab Class): ' + conflictNames.join(' • ');
+        conflictWarnEl.innerText = 'Unavailable (Supervising Lab Class): ' + conflictNames.join(' \u2022 ');
         if (conflictWarnEl.classList) conflictWarnEl.classList.remove('hidden');
       } else {
         conflictWarnEl.innerText = '';
@@ -387,13 +370,13 @@
     }
 
     const teacherSel = document.getElementById('revSupTeacher');
-    teacherSel.innerHTML = ['<option value="">-- Select Teacher --</option>']
+    teacherSel.innerHTML = ['<option value="">-- Select Teacher --<\/option>']
       .concat(teacherSupervisors.map(s => {
         const supDisplay = s.displayName || s.name;
         const cnt = occ.supCounts[supDisplay.toLowerCase()] || occ.supCounts[String(s.name || '').toLowerCase()] || 0;
         const blkConflict = (occ.labClassSupMap && (occ.labClassSupMap[supDisplay.toLowerCase()] || occ.labClassSupMap[String(s.name || '').toLowerCase()])) || '';
         const isSelected = !blkConflict && existingSup && (existingSup.toLowerCase() === supDisplay.toLowerCase() || existingSup.toLowerCase() === String(s.name || '').toLowerCase());
-        return `<option value="${escapeHtml(supDisplay)}" ${isSelected ? 'selected' : ''} ${blkConflict ? 'disabled' : ''}>${escapeHtml(supDisplay)}${blkConflict ? ' (Unavailable — Lab Class)' : ` (${cnt})`}</option>`;
+        return ("<option value=\"" + (escapeHtml(supDisplay)) + "\" " + (isSelected ? 'selected' : '') + " " + (blkConflict ? 'disabled' : '') + ">" + (escapeHtml(supDisplay)) + (blkConflict ? ' (Unavailable \u2014 Lab Class)' : (" (" + (cnt) + ")")) + "<\/option>");
       }))
       .join('');
     document.getElementById('revSupTeacherWrap').classList.toggle('hidden', !isExistingTeacher);
@@ -405,13 +388,14 @@
       : null;
 
     if (eqList.length === 0) {
-      eqBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b;">No equipment requested</td></tr>';
+      eqBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b;">No equipment requested<\/td><\/tr>';
     } else {
-      const sortedEq = eqList.map((eq, idx) => ({
-        eq,
-        idx,
+      const taggedEq = eqList.map((eq, idx) => Object.assign({}, eq, { __origIdx: idx }));
+      const sortedEq = sortClientItemsByInventoryOrder(taggedEq, 'Equipment').map(eq => ({
+        eq: eq,
+        idx: eq.__origIdx,
         askedLab: !isClientDistilledWater(eq.name) && isClientLabRequest(eq.fromLab)
-      })).sort((a, b) => (a.askedLab === b.askedLab ? a.idx - b.idx : (a.askedLab ? -1 : 1)));
+      }));
 
       eqBody.innerHTML = sortedEq.map(({ eq, idx, askedLab }) => {
         const isDistilled = isClientDistilledWater(eq.name);
@@ -419,40 +403,27 @@
         const avail = formatClientItemAvailability(Object.assign({}, eq, { approval: defApp }));
         const isUnlisted = askedLab && !isClientInventoryListed(eq.name, 'Equipment');
         const rowClass = isUnlisted && !avail.isBringOwn ? 'rev-row-unlisted' : avail.rowCls;
-        const unlistedBadge = isUnlisted ? '<div class="badge-unlisted-item">⚠️ Not in Inventory — Check Lab Stock</div>' : '';
+        const unlistedBadge = isUnlisted ? '<div class="badge-unlisted-item">\u26a0\ufe0f Not in Inventory \u2014 Check Lab Stock<\/div>' : '';
         const prevItem = sourceRec ? findSourceMatch(sourceRec.equipment, eq.name) : null;
-        const prevBadge = prevItem ? `<div style="font-size:10.5px; color:#1e40af; margin-top:2px;">Prev: <b>${escapeHtml(prevItem.approval || '-')}</b>${prevItem.remark ? ' — ' + escapeHtml(prevItem.remark) : ''}</div>` : '';
-        const cKey = `eq_${idx}`;
-        const label = `Equipment: ${eq.name} (x${eq.qty})`;
-        return `
-          <tr data-idx="${idx}" class="${rowClass}">
-            <td>
-              ${askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab</span>' : '<span class="txt-bring-own">No, Bring own</span>'}
-              <div class="rev-item-avail-text ${avail.cls}" style="font-size:10.5px; margin-top:2px;">${escapeHtml(avail.label)}</div>
-            </td>
-            <td><b>${escapeHtml(eq.name)}</b>${unlistedBadge}${prevBadge}</td>
-            <td>${escapeHtml(eq.qty)}</td>
-            <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
-            <td><input type="text" class="rev-item-remark" value="${escapeHtml(eq.remark || '')}" placeholder="Item comment..."></td>
-            <td class="rev-clarify-col hidden">
-              <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_${cKey}" class="rev-clar-check" data-key="${cKey}" data-label="${escapeHtml(label)}" onchange="toggleReviewClarifyInput('${cKey}')"> Clarify</label>
-              <textarea id="revClarQ_${cKey}" class="rev-clar-q hidden" rows="2" placeholder="Question... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
-            </td>
-          </tr>
-        `;
+        const prevBadge = prevItem ? ("<div style=\"font-size:10.5px; color:#1e40af; margin-top:2px;\">Prev: <b>" + (escapeHtml(prevItem.approval || '-')) + "<\/b>" + (prevItem.remark ? ' \u2014 ' + escapeHtml(prevItem.remark) : '') + "<\/div>") : '';
+        const qtyDisp = formatClientItemQtyWithUnit(eq, false);
+        const cKey = ("eq_" + (idx));
+        const label = ("Equipment: " + (eq.name) + " (" + (qtyDisp) + ")");
+        return ("\n          <tr data-idx=\"" + (idx) + "\" class=\"" + (rowClass) + "\">\n            <td>\n              " + (askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab<\/span>' : '<span class="txt-bring-own">No, Bring own<\/span>') + "\n              <div class=\"rev-item-avail-text " + (avail.cls) + "\" style=\"font-size:10.5px; margin-top:2px;\">" + (escapeHtml(avail.label)) + "<\/div>\n            <\/td>\n            <td><b>" + (escapeHtml(eq.name)) + "<\/b>" + (unlistedBadge) + (prevBadge) + "<\/td>\n            <td>" + (escapeHtml(qtyDisp)) + "<\/td>\n            <td>" + (buildItemApprovalSelectHtml(defApp, askedLab)) + "<\/td>\n            <td><input type=\"text\" class=\"rev-item-remark\" value=\"" + (escapeHtml(eq.remark || '')) + "\" placeholder=\"Item comment...\"><\/td>\n            <td class=\"rev-clarify-col hidden\">\n              <label class=\"rev-clarify-check-label\"><input type=\"checkbox\" id=\"revClarCheck_" + (cKey) + "\" class=\"rev-clar-check\" data-key=\"" + (cKey) + "\" data-label=\"" + (escapeHtml(label)) + "\" onchange=\"toggleReviewClarifyInput('" + (cKey) + "')\"> Clarify<\/label>\n              \x3ctextarea id=\"revClarQ_" + (cKey) + "\" class=\"rev-clar-q hidden\" rows=\"2\" placeholder=\"Question... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\"><\/textarea>\n            <\/td>\n          <\/tr>\n        ");
       }).join('');
     }
 
     const chBody = document.getElementById('revChemBody');
     const chList = Array.isArray(item.chemicals) ? item.chemicals : [];
     if (chList.length === 0) {
-      chBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No chemicals requested</td></tr>';
+      chBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No chemicals requested<\/td><\/tr>';
     } else {
-      const sortedCh = chList.map((ch, idx) => ({
-        ch,
-        idx,
+      const taggedCh = chList.map((ch, idx) => Object.assign({}, ch, { __origIdx: idx }));
+      const sortedCh = sortClientItemsByInventoryOrder(taggedCh, 'Chemical').map(ch => ({
+        ch: ch,
+        idx: ch.__origIdx,
         askedLab: !isClientDistilledWater(ch.name) && isClientLabRequest(ch.fromLab)
-      })).sort((a, b) => (a.askedLab === b.askedLab ? a.idx - b.idx : (a.askedLab ? -1 : 1)));
+      }));
 
       chBody.innerHTML = sortedCh.map(({ ch, idx, askedLab }) => {
         const isDistilled = isClientDistilledWater(ch.name);
@@ -460,44 +431,28 @@
         const avail = formatClientItemAvailability(Object.assign({}, ch, { approval: defApp }));
         const isUnlisted = askedLab && !isClientInventoryListed(ch.name, 'Chemical');
         const rowClass = isUnlisted && !avail.isBringOwn ? 'rev-row-unlisted' : avail.rowCls;
-        const unlistedBadge = isUnlisted ? '<div class="badge-unlisted-item">⚠️ Not in Inventory — Check Lab Stock</div>' : '';
+        const unlistedBadge = isUnlisted ? '<div class="badge-unlisted-item">\u26a0\ufe0f Not in Inventory \u2014 Check Lab Stock<\/div>' : '';
         const prevItem = sourceRec ? findSourceMatch(sourceRec.chemicals, ch.name) : null;
-        const prevBadge = prevItem ? `<div style="font-size:10.5px; color:#1e40af; margin-top:2px;">Prev: <b>${escapeHtml(prevItem.approval || '-')}</b>${prevItem.remark ? ' — ' + escapeHtml(prevItem.remark) : ''}</div>` : '';
-        const concRaw = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
-        const stDisp = (ch.state === 'Liquid' && concRaw) ? `${ch.state} (${concRaw})` : (ch.state || '-');
+        const prevBadge = prevItem ? ("<div style=\"font-size:10.5px; color:#1e40af; margin-top:2px;\">Prev: <b>" + (escapeHtml(prevItem.approval || '-')) + "<\/b>" + (prevItem.remark ? ' \u2014 ' + escapeHtml(prevItem.remark) : '') + "<\/div>") : '';
+        const concRaw = ch.desiredConcValue ? ("" + (ch.desiredConcValue) + " " + (ch.desiredConcUnit || '')).trim() : (ch.concentration || '');
+        const stDisp = (ch.state === 'Liquid' && concRaw) ? ("" + (ch.state) + " (" + (concRaw) + ")") : (ch.state || '-');
         const taltBadgeHtml = computeClientRevChemTaltBadgeHtml(ch);
-        const qtyDisp = `${ch.qty} ${ch.unit || ''}`.trim();
-        const cKey = `ch_${idx}`;
-        const label = `Chemical: ${ch.name} (${qtyDisp})`;
-        return `
-          <tr data-idx="${idx}" class="${rowClass}">
-            <td>
-              ${askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab</span>' : '<span class="txt-bring-own">No, Bring own</span>'}
-              <div class="rev-item-avail-text ${avail.cls}" style="font-size:10.5px; margin-top:2px;">${escapeHtml(avail.label)}</div>
-            </td>
-            <td><b>${renderChemNameWithHazcard(ch.name)}</b>${unlistedBadge}${prevBadge}</td>
-            <td>${escapeHtml(stDisp)}${taltBadgeHtml}</td>
-            <td>${escapeHtml(qtyDisp)}</td>
-            <td>${buildItemApprovalSelectHtml(defApp, askedLab)}</td>
-            <td><input type="text" class="rev-item-remark" value="${escapeHtml(ch.remark || '')}" placeholder="Chem comment..."></td>
-            <td class="rev-clarify-col hidden">
-              <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_${cKey}" class="rev-clar-check" data-key="${cKey}" data-label="${escapeHtml(label)}" onchange="toggleReviewClarifyInput('${cKey}')"> Clarify</label>
-              <textarea id="revClarQ_${cKey}" class="rev-clar-q hidden" rows="2" placeholder="Question... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
-            </td>
-          </tr>
-        `;
+        const qtyDisp = ("" + (ch.qty) + " " + (ch.unit || '')).trim();
+        const cKey = ("ch_" + (idx));
+        const label = ("Chemical: " + (ch.name) + " (" + (qtyDisp) + ")");
+        return ("\n          <tr data-idx=\"" + (idx) + "\" class=\"" + (rowClass) + "\">\n            <td>\n              " + (askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab<\/span>' : '<span class="txt-bring-own">No, Bring own<\/span>') + "\n              <div class=\"rev-item-avail-text " + (avail.cls) + "\" style=\"font-size:10.5px; margin-top:2px;\">" + (escapeHtml(avail.label)) + "<\/div>\n            <\/td>\n            <td><b>" + (renderChemNameWithHazcard(ch.name)) + "<\/b>" + (unlistedBadge) + (prevBadge) + "<\/td>\n            <td>" + (escapeHtml(stDisp)) + (taltBadgeHtml) + "<\/td>\n            <td>" + (escapeHtml(qtyDisp)) + "<\/td>\n            <td>" + (buildItemApprovalSelectHtml(defApp, askedLab)) + "<\/td>\n            <td><input type=\"text\" class=\"rev-item-remark\" value=\"" + (escapeHtml(ch.remark || '')) + "\" placeholder=\"Chem comment...\"><\/td>\n            <td class=\"rev-clarify-col hidden\">\n              <label class=\"rev-clarify-check-label\"><input type=\"checkbox\" id=\"revClarCheck_" + (cKey) + "\" class=\"rev-clar-check\" data-key=\"" + (cKey) + "\" data-label=\"" + (escapeHtml(label)) + "\" onchange=\"toggleReviewClarifyInput('" + (cKey) + "')\"> Clarify<\/label>\n              \x3ctextarea id=\"revClarQ_" + (cKey) + "\" class=\"rev-clar-q hidden\" rows=\"2\" placeholder=\"Question... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\"><\/textarea>\n            <\/td>\n          <\/tr>\n        ");
       }).join('');
     }
 
     document.getElementById('revProcedureText').innerText = item.procedure || '(Not recorded / Check Google Doc)';
     document.getElementById('revWasteText').innerHTML = item.wasteDisposal
       ? renderClientWasteDisposalHtml(item.wasteDisposal)
-      : '<span style="color:#64748b;">(Not recorded / Check Google Doc)</span>';
+      : '<span style="color:#64748b;">(Not recorded / Check Google Doc)<\/span>';
     document.getElementById('revNotesText').innerText = item.notes || '-';
 
     ['proc', 'waste', 'notes'].forEach(k => {
-      const chk = document.getElementById(`revClarCheck_${k}`);
-      const q = document.getElementById(`revClarQ_${k}`);
+      const chk = document.getElementById(("revClarCheck_" + (k)));
+      const q = document.getElementById(("revClarQ_" + (k)));
       if (chk) chk.checked = false;
       if (q) {
         q.value = '';
@@ -581,7 +536,7 @@
     }
 
     const updatedEquip = (REVIEW_CURRENT_ITEM.equipment || []).map((eq, idx) => {
-      const tr = document.querySelector(`#revEquipBody tr[data-idx="${idx}"]`);
+      const tr = document.querySelector(("#revEquipBody tr[data-idx=\"" + (idx) + "\"]"));
       const appSel = tr ? tr.querySelector('.rev-item-approval') : null;
       const remInp = tr ? tr.querySelector('.rev-item-remark') : null;
       return Object.assign({}, eq, {
@@ -591,7 +546,7 @@
     });
 
     const updatedChem = (REVIEW_CURRENT_ITEM.chemicals || []).map((ch, idx) => {
-      const tr = document.querySelector(`#revChemBody tr[data-idx="${idx}"]`);
+      const tr = document.querySelector(("#revChemBody tr[data-idx=\"" + (idx) + "\"]"));
       const appSel = tr ? tr.querySelector('.rev-item-approval') : null;
       const remInp = tr ? tr.querySelector('.rev-item-remark') : null;
       return Object.assign({}, ch, {
@@ -605,7 +560,7 @@
       let emptyCheckedQ = false;
       document.querySelectorAll('#revEquipBody .rev-clar-check:checked, #revChemBody .rev-clar-check:checked').forEach(chk => {
         const k = chk.getAttribute('data-key');
-        const qInp = document.getElementById(`revClarQ_${k}`);
+        const qInp = document.getElementById(("revClarQ_" + (k)));
         const qTxt = qInp ? qInp.value.trim() : '';
         if (!qTxt) {
           emptyCheckedQ = true;
@@ -620,9 +575,9 @@
         { k: 'notes', label: 'Student Notes' }
       ];
       secMeta.forEach(s => {
-        const chk = document.getElementById(`revClarCheck_${s.k}`);
+        const chk = document.getElementById(("revClarCheck_" + (s.k)));
         if (chk && chk.checked) {
-          const qInp = document.getElementById(`revClarQ_${s.k}`);
+          const qInp = document.getElementById(("revClarQ_" + (s.k)));
           const qTxt = qInp ? qInp.value.trim() : '';
           if (!qTxt) {
             emptyCheckedQ = true;
@@ -674,7 +629,7 @@
       }
       if (res && res.ok) {
         closeReviewBookingModal();
-        showToast(`Booking updated to ${status}.`, 'success', 9000);
+        showToast(("Booking updated to " + (status) + "."), 'success', 9000);
         loadInitialData();
       } else {
         showAlertModal('Decision Update Failed', (res ? res.message : 'Unknown error'), 'error');
@@ -687,21 +642,32 @@
   }
 
   // --- 5. Curriculum Room Blocker ---
+  function setBlockSlotOpenSlots(idx, val) {
+    if (!BLOCK_SLOTS[idx]) return;
+    const n = Number(val);
+    BLOCK_SLOTS[idx].openSlots = (Number.isInteger(n) && n >= 0 && n <= 2) ? n : 0;
+  }
+
   function renderBlockSlots() {
     const box = document.getElementById('selectedSlotsBox');
     if (!box) return;
-    box.innerHTML = BLOCK_SLOTS.map((s, idx) =>
-      `<span class="slot-chip">${escapeHtml(formatFrontendDate(s.date))} (${escapeHtml(s.period)}) <b style="cursor:pointer;" onclick="BLOCK_SLOTS.splice(${idx},1);renderBlockSlots();renderBlockWeekGrid();">×</b></span>`
-    ).join('');
+    box.innerHTML = BLOCK_SLOTS.map((s, idx) => {
+      const isP8 = String(s.period || '').startsWith('P8');
+      const curOpen = isP8 && Number.isInteger(Number(s.openSlots)) ? Number(s.openSlots) : 0;
+      const p8SelHtml = isP8
+        ? ("<select class=\"slot-chip-p8-sel\" aria-label=\"P8 open slots\" onchange=\"setBlockSlotOpenSlots(" + (idx) + ", this.value)\">" +
+            "<option value=\"0\" " + (curOpen === 0 ? 'selected' : '') + ">Full (0 open)<\/option>" +
+            "<option value=\"1\" " + (curOpen === 1 ? 'selected' : '') + ">Partial (1 open)<\/option>" +
+            "<option value=\"2\" " + (curOpen === 2 ? 'selected' : '') + ">Partial (2 open)<\/option>" +
+          "<\/select>")
+        : '';
+      return ("<span class=\"slot-chip\">" + (escapeHtml(formatFrontendDate(s.date))) + " (" + (escapeHtml(s.period)) + ")" + (p8SelHtml) + " <b style=\"cursor:pointer;\" onclick=\"BLOCK_SLOTS.splice(" + (idx) + ",1);renderBlockSlots();renderBlockWeekGrid();\">\u00d7<\/b><\/span>");
+    }).join('');
   }
 
   function addBlockEquipRow() {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><input type="text" list="equipDatalist" class="beq-name" placeholder="Select lab equipment"></td>
-      <td><input type="number" class="beq-qty" min="1" step="1"></td>
-      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove()">X</button></td>
-    `;
+    tr.innerHTML = "\n      <td><input type=\"text\" list=\"equipDatalist\" class=\"beq-name\" placeholder=\"Select lab equipment\"><\/td>\n      <td><input type=\"number\" class=\"beq-qty\" min=\"1\" step=\"1\"><\/td>\n      <td><button type=\"button\" class=\"btn btn-danger\" onclick=\"this.closest('tr').remove()\">X<\/button><\/td>\n    ";
     const body = document.getElementById('blockEquipBody');
     if (body) body.appendChild(tr);
   }
@@ -728,7 +694,7 @@
     const submitEl = btn || document.getElementById('submitBlockBtn');
     showGlobalSpinner('Blocking Lab Class Slots...', 'Updating Schedule & Live Inventory');
 
-    withButtonLock(submitEl, '⏳ Blocking Slots...', () =>
+    withButtonLock(submitEl, '\u23f3 Blocking Slots...', () =>
       callServer('apiBlockLabClassSlots', {
         classTitle: title,
         subject: subject,
@@ -741,7 +707,7 @@
       hideGlobalSpinner();
       if (res && res.ok) {
         const cnt = (res.data && res.data.count) || res.count;
-        showToast(`Blocked ${cnt} curriculum slot(s) on the Schedule.`, 'success', 9000);
+        showToast(("Blocked " + (cnt) + " curriculum slot(s) on the Schedule."), 'success', 9000);
         BLOCK_SLOTS = [];
         renderBlockSlots();
         renderBlockWeekGrid();
@@ -777,7 +743,7 @@
     if (!grid || !APP_DATA || !APP_DATA.sortedDates) return;
     const dates = APP_DATA.sortedDates;
     if (dates.length === 0) {
-      grid.innerHTML = '<div style="color:#64748b; font-size:12px;">No school dates available.</div>';
+      grid.innerHTML = '<div style="color:#64748b; font-size:12px;">No school dates available.<\/div>';
       return;
     }
     const baseMonday = getMondayOfDate(dates[0]);
@@ -791,7 +757,7 @@
       const isValid = validSet.has(dStr);
       const cells = periods.map(p => {
         if (!isValid) {
-          return `<div class="block-grid-cell" style="opacity:0.4; cursor:not-allowed; background:#f1f5f9;">${escapeHtml(p)}</div>`;
+          return ("<div class=\"block-grid-cell\" style=\"opacity:0.4; cursor:not-allowed; background:#f1f5f9;\">" + (escapeHtml(p)) + "<\/div>");
         }
         const isSel = BLOCK_SLOTS.some(s => s.date === dStr && s.period === p);
         const existingBlks = (APP_DATA.allQueueRecords || []).filter(r =>
@@ -800,11 +766,11 @@
           (String(r.period || '').startsWith('P8') ? 'P8' : String(r.period || '').trim()) === p
         );
         const blkBadge = existingBlks.length > 0
-          ? `<span title="${escapeHtml(existingBlks.map(b => `${b.labRoom}: ${b.projectName}`).join(' | '))}" style="font-size:10px; margin-left:4px;">🔒${existingBlks.length}</span>`
+          ? ("<span title=\"" + (escapeHtml(existingBlks.map(b => ("" + (b.labRoom) + ": " + (b.projectName))).join(' | '))) + "\" style=\"font-size:10px; margin-left:4px;\">\ud83d\udd12" + (existingBlks.length) + "<\/span>")
           : '';
-        return `<div class="block-grid-cell ${isSel ? 'selected' : ''}" onclick="toggleBlockGridSlot(this,'${escapeHtml(dStr)}','${escapeHtml(p)}')">${escapeHtml(p)}${blkBadge}</div>`;
+        return ("<div class=\"block-grid-cell " + (isSel ? 'selected' : '') + "\" onclick=\"toggleBlockGridSlot(this,'" + (escapeHtml(dStr)) + "','" + (escapeHtml(p)) + "')\">" + (escapeHtml(p)) + (blkBadge) + "<\/div>");
       }).join('');
-      cols.push(`<div class="week-day-col"><div class="week-day-head"><strong>${escapeHtml(formatFrontendDate(dStr))}</strong></div><div style="display:flex; flex-direction:column; gap:5px; padding:6px;">${cells}</div></div>`);
+      cols.push(("<div class=\"week-day-col\"><div class=\"week-day-head\"><strong>" + (escapeHtml(formatFrontendDate(dStr))) + "<\/strong><\/div><div style=\"display:flex; flex-direction:column; gap:5px; padding:6px;\">" + (cells) + "<\/div><\/div>"));
     }
     grid.innerHTML = cols.join('');
     renderBookedLabClassList();
@@ -821,8 +787,8 @@
     if (massTitleSel) {
       const prevT = massTitleSel.value || '';
       const distinctTitles = [...new Set(allBlks.map(b => b.projectName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-      massTitleSel.innerHTML = '<option value="">-- Select Lab Class Title --</option>' +
-        distinctTitles.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+      massTitleSel.innerHTML = '<option value="">-- Select Lab Class Title --<\/option>' +
+        distinctTitles.map(t => ("<option value=\"" + (escapeHtml(t)) + "\">" + (escapeHtml(t)) + "<\/option>")).join('');
       if (prevT && distinctTitles.includes(prevT)) massTitleSel.value = prevT;
     }
 
@@ -840,7 +806,7 @@
     const filtered = allBlks.filter(b => {
       if (selRoom && b.labRoom !== selRoom) return false;
       if (q) {
-        const hay = `${b.bookingId || ''} ${b.projectName || ''} ${b.labRoom || ''} ${b.feedback || ''} ${b.equipmentSummary || ''}`.toLowerCase();
+        const hay = ("" + (b.bookingId || '') + " " + (b.projectName || '') + " " + (b.labRoom || '') + " " + (b.feedback || '') + " " + (b.equipmentSummary || '')).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -849,32 +815,17 @@
     const tbody = document.getElementById('bookedLabClassesBody');
     if (!tbody) return;
     if (filtered.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:16px;">No matching active booked lab class slots.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:16px;">No matching active booked lab class slots.<\/td><\/tr>';
       return;
     }
 
     tbody.innerHTML = filtered.map(b => {
-      const supDisp = getSupervisorDisplayName(b.supervisor) || b.supervisor || 'Staff';
+      const isPartial = typeof isPartialP8Block === 'function' && isPartialP8Block(b);
+      const supDisp = isPartial ? 'No Supervisor (Setup)' : (getSupervisorDisplayName(b.supervisor) || b.supervisor || 'Staff');
       const eqHtml = formatLogItemsCell(b.equipment, b.equipmentSummary, false);
-      const subjBadge = b.subject ? `<div style="margin-top:2px;"><span class="badge-chip" style="background:#ede9fe; color:#5b21b6;">${escapeHtml(b.subject)}</span></div>` : '';
-      return `
-        <tr>
-          <td style="white-space:nowrap;">
-            <b>${escapeHtml(formatFrontendDate(b.date))}</b> (${escapeHtml(b.period)})<br>
-            <span class="booking-id-pill">${escapeHtml(b.bookingId)}</span>
-          </td>
-          <td><b>${escapeHtml(b.projectName)}</b>${subjBadge}</td>
-          <td><b>${escapeHtml(b.labRoom || '-')}</b><br><span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisp)}</span></td>
-          <td style="font-size:12px;">${eqHtml}</td>
-          <td style="font-size:12px;">${escapeHtml(maskSupervisorEmailsInText(b.feedback || '-'))}</td>
-          <td style="white-space:nowrap;">
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="openLabClassManageModal(${Number(b.rowNum)})">View / Edit</button>
-              <button type="button" class="btn btn-danger" style="min-height:32px; padding:4px 10px; font-size:12px;" onclick="releaseLabClassBlock(${Number(b.rowNum)}, false)">Release</button>
-            </div>
-          </td>
-        </tr>
-      `;
+      const subjBadge = b.subject ? ("<div style=\"margin-top:2px;\"><span class=\"badge-chip\" style=\"background:#ede9fe; color:#5b21b6;\">" + (escapeHtml(b.subject)) + "<\/span><\/div>") : '';
+      const partialBadge = isPartial ? ("<div style=\"margin-top:2px;\"><span class=\"badge-chip\" style=\"background:#dbeafe; color:#1e40af;\">Partial P8 (" + (Number(b.openSlots)) + " open)<\/span><\/div>") : '';
+      return ("\n        <tr>\n          <td style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(b.date))) + "<\/b> (" + (escapeHtml(b.period)) + ")<br>\n            <span class=\"booking-id-pill\">" + (escapeHtml(b.bookingId)) + "<\/span>" + (partialBadge) + "\n          <\/td>\n          <td><b>" + (escapeHtml(b.projectName)) + "<\/b>" + (subjBadge) + "<\/td>\n          <td><b>" + (escapeHtml(b.labRoom || '-')) + "<\/b><br><span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisp)) + "<\/span><\/td>\n          <td style=\"font-size:12px;\">" + (eqHtml) + "<\/td>\n          <td style=\"font-size:12px;\">" + (escapeHtml(maskSupervisorEmailsInText(b.feedback || '-'))) + "<\/td>\n          <td style=\"white-space:nowrap;\">\n            <div style=\"display:flex; gap:6px; flex-wrap:wrap;\">\n              <button type=\"button\" class=\"btn btn-secondary\" style=\"min-height:32px; padding:4px 10px; font-size:12px;\" onclick=\"openLabClassManageModal(" + (Number(b.rowNum)) + ")\">View / Edit<\/button>\n              <button type=\"button\" class=\"btn btn-danger\" style=\"min-height:32px; padding:4px 10px; font-size:12px;\" onclick=\"releaseLabClassBlock(" + (Number(b.rowNum)) + ", false)\">Release<\/button>\n            <\/div>\n          <\/td>\n        <\/tr>\n      ");
     }).join('');
   }
 
@@ -896,15 +847,15 @@
       showAlertModal('No Matching Slots', 'No Lab Class slots match that title.', 'warn');
       return;
     }
-    const previewLines = matching.slice(0, 8).map(m => `• ${formatFrontendDate(m.date)} (${m.period}) — ${m.labRoom} [Current: ${m.subject || 'None'}]`);
-    if (matching.length > 8) previewLines.push(`...and ${matching.length - 8} more slot(s)`);
+    const previewLines = matching.slice(0, 8).map(m => ("\u2022 " + (formatFrontendDate(m.date)) + " (" + (m.period) + ") \u2014 " + (m.labRoom) + " [Current: " + (m.subject || 'None') + "]"));
+    if (matching.length > 8) previewLines.push(("...and " + (matching.length - 8) + " more slot(s)"));
     const ok = await showConfirmModal(
-      `Mass-Update Subject (${matching.length} Slot${matching.length > 1 ? 's' : ''})`,
-      `Set Subject to "${subject}" for all ${matching.length} slot(s) titled "${matchTitle}"?\n\n${previewLines.join('\n')}`,
+      ("Mass-Update Subject (" + (matching.length) + " Slot" + (matching.length > 1 ? 's' : '') + ")"),
+      ("Set Subject to \"" + (subject) + "\" for all " + (matching.length) + " slot(s) titled \"" + (matchTitle) + "\"?\n\n" + (previewLines.join('\n'))),
       { isConfirm: true, okText: 'Apply Subject to All', tone: 'info' }
     );
     if (!ok) return;
-    showGlobalSpinner('Updating Lab Class Subjects...', `Setting "${subject}" across ${matching.length} slot(s)`);
+    showGlobalSpinner('Updating Lab Class Subjects...', ("Setting \"" + (subject) + "\" across " + (matching.length) + " slot(s)"));
     callServer('apiMassUpdateLabClassSubject', {
       matchTitle: matchTitle,
       subject: subject,
@@ -923,15 +874,28 @@
     });
   }
 
+  function syncManageBlkP8CapacityUI() {
+    const periodSel = document.getElementById('manageBlkPeriod');
+    const wrap = document.getElementById('manageBlkP8CapWrap');
+    const openSel = document.getElementById('manageBlkOpenSlots');
+    const supSel = document.getElementById('manageBlkSup');
+    const supNote = document.getElementById('manageBlkSupNote');
+    const isP8 = periodSel && String(periodSel.value || '').startsWith('P8');
+    if (wrap && wrap.classList) wrap.classList.toggle('hidden', !isP8);
+    if (!isP8 && openSel) openSel.value = '0';
+    const isPartial = Boolean(isP8 && openSel && Number(openSel.value) > 0);
+    if (supSel) {
+      supSel.disabled = isPartial;
+      if (isPartial) supSel.value = '';
+    }
+    if (supNote && supNote.classList) supNote.classList.toggle('hidden', !isPartial);
+  }
+
   function addManageBlkEquipRow(item) {
     const tbody = document.getElementById('manageBlkEquipBody');
     if (!tbody) return;
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><input type="text" list="equipDatalist" class="mblk-eq-name" value="${escapeHtml((item && item.name) || '')}" placeholder="Select lab equipment"></td>
-      <td><input type="number" class="mblk-eq-qty" min="1" step="1" value="${escapeHtml((item && item.qty) || '')}"></td>
-      <td><button type="button" class="btn btn-danger" style="min-height:32px; padding:4px 8px;" onclick="this.closest('tr').remove()">X</button></td>
-    `;
+    tr.innerHTML = ("\n      <td><input type=\"text\" list=\"equipDatalist\" class=\"mblk-eq-name\" value=\"" + (escapeHtml((item && item.name) || '')) + "\" placeholder=\"Select lab equipment\"><\/td>\n      <td><input type=\"number\" class=\"mblk-eq-qty\" min=\"1\" step=\"1\" value=\"" + (escapeHtml((item && item.qty) || '')) + "\"><\/td>\n      <td><button type=\"button\" class=\"btn btn-danger\" style=\"min-height:32px; padding:4px 8px;\" onclick=\"this.closest('tr').remove()\">X<\/button><\/td>\n    ");
     tbody.appendChild(tr);
   }
 
@@ -948,8 +912,8 @@
     }
 
     document.getElementById('manageBlkRowNum').value = String(rec.rowNum);
-    document.getElementById('manageBlkModalTitle').innerText = `🏫 Manage Lab Class: ${rec.bookingId}`;
-    document.getElementById('manageBlkModalSub').innerText = `${formatFrontendDate(rec.date)} (${rec.period}) • ${rec.labRoom || 'Unassigned'}`;
+    document.getElementById('manageBlkModalTitle').innerText = ("\ud83c\udfeb Manage Lab Class: " + (rec.bookingId));
+    document.getElementById('manageBlkModalSub').innerText = ("" + (formatFrontendDate(rec.date)) + " (" + (rec.period) + ") \u2022 " + (rec.labRoom || 'Unassigned'));
     document.getElementById('manageBlkTitle').value = rec.projectName || '';
     const subjSel = document.getElementById('manageBlkSubject');
     if (subjSel) subjSel.value = rec.subject || '';
@@ -986,13 +950,21 @@
         const lbl = s.displayName || s.name;
         if (lbl && lbl !== 'Staff') {
           const blkConflict = occ.labClassSupMap && (occ.labClassSupMap[lbl.toLowerCase()] || occ.labClassSupMap[String(s.name || '').toLowerCase()]);
-          const opt = new Option(blkConflict ? `${lbl} (Unavailable — Lab Class)` : lbl, lbl);
+          const opt = new Option(blkConflict ? ("" + (lbl) + " (Unavailable \u2014 Lab Class)") : lbl, lbl);
           if (blkConflict) opt.disabled = true;
           supSel.add(opt);
         }
       });
       supSel.value = getSupervisorDisplayName(rec.supervisor) || rec.supervisor || 'Staff';
     }
+
+    const openSel = document.getElementById('manageBlkOpenSlots');
+    if (openSel) {
+      const pBase = String(rec.period || '').startsWith('P8') ? 'P8' : '';
+      const ov = (pBase === 'P8' && Number.isInteger(Number(rec.openSlots)) && Number(rec.openSlots) > 0) ? String(rec.openSlots) : '0';
+      openSel.value = ov;
+    }
+    syncManageBlkP8CapacityUI();
 
     const eqBody = document.getElementById('manageBlkEquipBody');
     if (eqBody) {
@@ -1020,8 +992,10 @@
     const subject = document.getElementById('manageBlkSubject') ? document.getElementById('manageBlkSubject').value : '';
     const date = document.getElementById('manageBlkDate').value;
     const period = document.getElementById('manageBlkPeriod').value;
+    const openSel = document.getElementById('manageBlkOpenSlots');
+    const openSlots = (String(period || '').startsWith('P8') && openSel) ? Number(openSel.value || 0) : 0;
     const labRoom = document.getElementById('manageBlkRoom').value;
-    const supervisor = document.getElementById('manageBlkSup').value;
+    const supervisor = openSlots > 0 ? '' : document.getElementById('manageBlkSup').value;
     const remark = document.getElementById('manageBlkRemark').value.trim();
 
     if (!classTitle || !date || !period || !labRoom) {
@@ -1037,7 +1011,7 @@
 
     const saveBtn = document.getElementById('manageBlkSaveBtn');
     showGlobalSpinner('Saving Lab Class Slot...', 'Updating Queue, Schedule & Slot Stock');
-    withButtonLock(saveBtn, '⏳ Saving...', () =>
+    withButtonLock(saveBtn, '\u23f3 Saving...', () =>
       callServer('apiManageLabClassBlock', {
         rowNum,
         action: 'update',
@@ -1045,6 +1019,7 @@
         subject,
         date,
         period,
+        openSlots,
         labRoom,
         supervisor,
         equipment,
@@ -1076,10 +1051,10 @@
     if (isObserverView() || !effectiveIsTalt()) return;
     const rec = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum)) ||
       (APP_DATA.activeBookings || []).find(r => Number(r.rowNum) === Number(rowNum));
-    const label = rec ? `${rec.projectName} (${formatFrontendDate(rec.date)} ${rec.period}, ${rec.labRoom})` : `Row ${rowNum}`;
+    const label = rec ? ("" + (rec.projectName) + " (" + (formatFrontendDate(rec.date)) + " " + (rec.period) + ", " + (rec.labRoom) + ")") : ("Row " + (rowNum));
     const ok = await showConfirmModal(
       'Release Booked Lab Class Slot?',
-      `Release ${label} back to OPEN on the Schedule and free any held equipment?`,
+      ("Release " + (label) + " back to OPEN on the Schedule and free any held equipment?"),
       { isConfirm: true, okText: 'Yes, Release Slot', tone: 'error' }
     );
     if (!ok) return;
@@ -1169,28 +1144,7 @@
 
     const kpiGrid = document.getElementById('statsKpiGrid');
     if (kpiGrid) {
-      kpiGrid.innerHTML = `
-        <div class="kpi-card">
-          <div class="kpi-label">Total Student Bookings</div>
-          <div class="kpi-val">${totalBookings}</div>
-          <div class="kpi-sub">${approvedCount} Approved • ${pendingCount} Pending • ${rejectedCount} Rejected</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Avg Bookings / Active Day</div>
-          <div class="kpi-val">${avgPerDay}</div>
-          <div class="kpi-sub">Across ${activeDays} booked school day(s)</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Avg Bookings / Active Week</div>
-          <div class="kpi-val">${avgPerWeek}</div>
-          <div class="kpi-sub">Across ${activeWeeks} active school week(s)</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Active Projects Booking</div>
-          <div class="kpi-val">${Object.keys(projectCounts).length}</div>
-          <div class="kpi-sub">Out of ${(APP_DATA.projects || []).length} total projects</div>
-        </div>
-      `;
+      kpiGrid.innerHTML = ("\n        <div class=\"kpi-card\">\n          <div class=\"kpi-label\">Total Student Bookings<\/div>\n          <div class=\"kpi-val\">" + (totalBookings) + "<\/div>\n          <div class=\"kpi-sub\">" + (approvedCount) + " Approved \u2022 " + (pendingCount) + " Pending \u2022 " + (rejectedCount) + " Rejected<\/div>\n        <\/div>\n        <div class=\"kpi-card\">\n          <div class=\"kpi-label\">Avg Bookings / Active Day<\/div>\n          <div class=\"kpi-val\">" + (avgPerDay) + "<\/div>\n          <div class=\"kpi-sub\">Across " + (activeDays) + " booked school day(s)<\/div>\n        <\/div>\n        <div class=\"kpi-card\">\n          <div class=\"kpi-label\">Avg Bookings / Active Week<\/div>\n          <div class=\"kpi-val\">" + (avgPerWeek) + "<\/div>\n          <div class=\"kpi-sub\">Across " + (activeWeeks) + " active school week(s)<\/div>\n        <\/div>\n        <div class=\"kpi-card\">\n          <div class=\"kpi-label\">Active Projects Booking<\/div>\n          <div class=\"kpi-val\">" + (Object.keys(projectCounts).length) + "<\/div>\n          <div class=\"kpi-sub\">Out of " + ((APP_DATA.projects || []).length) + " total projects<\/div>\n        <\/div>\n      ");
     }
 
     const weekBox = document.getElementById('weeklyChartBox');
@@ -1198,34 +1152,18 @@
       const weekEntries = Object.entries(weekCounts).sort((a, b) => a[0].localeCompare(b[0]));
       const maxWeek = Math.max(1, ...weekEntries.map(e => e[1]));
       weekBox.innerHTML = weekEntries.length === 0
-        ? '<div style="color:#64748b; font-size:13px;">No booking data yet.</div>'
-        : weekEntries.map(([wk, cnt]) => `
-          <div class="bar-row">
-            <div class="bar-label">Wk of ${escapeHtml(formatFrontendDate(wk))}</div>
-            <div class="bar-track"><div class="bar-fill" style="width:${(cnt / maxWeek) * 100}%"></div></div>
-            <div class="bar-val">${cnt}</div>
-          </div>
-        `).join('');
+        ? '<div style="color:#64748b; font-size:13px;">No booking data yet.<\/div>'
+        : weekEntries.map(([wk, cnt]) => ("\n          <div class=\"bar-row\">\n            <div class=\"bar-label\">Wk of " + (escapeHtml(formatFrontendDate(wk))) + "<\/div>\n            <div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:" + ((cnt / maxWeek) * 100) + "%\"><\/div><\/div>\n            <div class=\"bar-val\">" + (cnt) + "<\/div>\n          <\/div>\n        ")).join('');
     }
 
     const dayBox = document.getElementById('dailyChartBox');
     if (dayBox) {
       const dayEntries = Object.entries(dayCounts).sort((a, b) => a[0].localeCompare(b[0]));
       const maxDay = Math.max(1, ...dayEntries.map(e => e[1]));
-      const periodSummaryHtml = `
-        <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-          ${Object.entries(periodCounts).map(([p, c]) => `<span class="day-meta-tag">${escapeHtml(p)}: ${c}</span>`).join('')}
-        </div>
-      `;
+      const periodSummaryHtml = ("\n        <div style=\"display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;\">\n          " + (Object.entries(periodCounts).map(([p, c]) => ("<span class=\"day-meta-tag\">" + (escapeHtml(p)) + ": " + (c) + "<\/span>")).join('')) + "\n        <\/div>\n      ");
       dayBox.innerHTML = periodSummaryHtml + (dayEntries.length === 0
-        ? '<div style="color:#64748b; font-size:13px;">No daily booking data yet.</div>'
-        : dayEntries.map(([d, cnt]) => `
-          <div class="bar-row">
-            <div class="bar-label">${escapeHtml(formatFrontendDate(d))}</div>
-            <div class="bar-track"><div class="bar-fill bar-fill-teal" style="width:${(cnt / maxDay) * 100}%"></div></div>
-            <div class="bar-val">${cnt}</div>
-          </div>
-        `).join(''));
+        ? '<div style="color:#64748b; font-size:13px;">No daily booking data yet.<\/div>'
+        : dayEntries.map(([d, cnt]) => ("\n          <div class=\"bar-row\">\n            <div class=\"bar-label\">" + (escapeHtml(formatFrontendDate(d))) + "<\/div>\n            <div class=\"bar-track\"><div class=\"bar-fill bar-fill-teal\" style=\"width:" + ((cnt / maxDay) * 100) + "%\"><\/div><\/div>\n            <div class=\"bar-val\">" + (cnt) + "<\/div>\n          <\/div>\n        ")).join(''));
     }
 
     const roomBox = document.getElementById('roomUtilChartBox');
@@ -1233,14 +1171,8 @@
       const roomEntries = Object.entries(roomStats);
       const maxRoom = Math.max(1, ...roomEntries.map(([, s]) => s.total));
       roomBox.innerHTML = roomEntries.every(([, s]) => s.total === 0)
-        ? '<div style="color:#64748b; font-size:13px;">No room assignments or blocks recorded yet.</div>'
-        : roomEntries.map(([rm, st]) => `
-          <div class="bar-row">
-            <div class="bar-label" title="${escapeHtml(rm)} (${st.approved} student / ${st.blocked} class blocks)">${escapeHtml(rm)}</div>
-            <div class="bar-track"><div class="bar-fill bar-fill-teal" style="width:${(st.total / maxRoom) * 100}%"></div></div>
-            <div class="bar-val" style="width:92px;">${st.approved}B / ${st.blocked}Blk</div>
-          </div>
-        `).join('');
+        ? '<div style="color:#64748b; font-size:13px;">No room assignments or blocks recorded yet.<\/div>'
+        : roomEntries.map(([rm, st]) => ("\n          <div class=\"bar-row\">\n            <div class=\"bar-label\" title=\"" + (escapeHtml(rm)) + " (" + (st.approved) + " student / " + (st.blocked) + " class blocks)\">" + (escapeHtml(rm)) + "<\/div>\n            <div class=\"bar-track\"><div class=\"bar-fill bar-fill-teal\" style=\"width:" + ((st.total / maxRoom) * 100) + "%\"><\/div><\/div>\n            <div class=\"bar-val\" style=\"width:92px;\">" + (st.approved) + "B / " + (st.blocked) + "Blk<\/div>\n          <\/div>\n        ")).join('');
     }
 
     const gearBox = document.getElementById('topGearChartBox');
@@ -1248,14 +1180,8 @@
       const topGear = Object.entries(gearCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
       const maxGear = Math.max(1, ...topGear.map(e => e[1]));
       gearBox.innerHTML = topGear.length === 0
-        ? '<div style="color:#64748b; font-size:13px;">No lab inventory requests recorded yet.</div>'
-        : topGear.map(([name, cnt]) => `
-          <div class="bar-row">
-            <div class="bar-label" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
-            <div class="bar-track"><div class="bar-fill bar-fill-indigo" style="width:${(cnt / maxGear) * 100}%"></div></div>
-            <div class="bar-val">${cnt}&times;</div>
-          </div>
-        `).join('');
+        ? '<div style="color:#64748b; font-size:13px;">No lab inventory requests recorded yet.<\/div>'
+        : topGear.map(([name, cnt]) => ("\n          <div class=\"bar-row\">\n            <div class=\"bar-label\" title=\"" + (escapeHtml(name)) + "\">" + (escapeHtml(name)) + "<\/div>\n            <div class=\"bar-track\"><div class=\"bar-fill bar-fill-indigo\" style=\"width:" + ((cnt / maxGear) * 100) + "%\"><\/div><\/div>\n            <div class=\"bar-val\">" + (cnt) + "&times;<\/div>\n          <\/div>\n        ")).join('');
     }
 
     const projBox = document.getElementById('projectFreqChartBox');
@@ -1263,14 +1189,8 @@
       const projEntries = Object.entries(projectCounts).sort((a, b) => b[1] - a[1]);
       const maxProj = Math.max(1, ...projEntries.map(e => e[1]));
       projBox.innerHTML = projEntries.length === 0
-        ? '<div style="color:#64748b; font-size:13px;">No project bookings recorded yet.</div>'
-        : projEntries.map(([projName, cnt]) => `
-          <div class="bar-row">
-            <div class="bar-label" style="width:260px;" title="${escapeHtml(projName)}">${escapeHtml(projName)}</div>
-            <div class="bar-track"><div class="bar-fill bar-fill-indigo" style="width:${(cnt / maxProj) * 100}%"></div></div>
-            <div class="bar-val">${cnt} session${cnt > 1 ? 's' : ''}</div>
-          </div>
-        `).join('');
+        ? '<div style="color:#64748b; font-size:13px;">No project bookings recorded yet.<\/div>'
+        : projEntries.map(([projName, cnt]) => ("\n          <div class=\"bar-row\">\n            <div class=\"bar-label\" style=\"width:260px;\" title=\"" + (escapeHtml(projName)) + "\">" + (escapeHtml(projName)) + "<\/div>\n            <div class=\"bar-track\"><div class=\"bar-fill bar-fill-indigo\" style=\"width:" + ((cnt / maxProj) * 100) + "%\"><\/div><\/div>\n            <div class=\"bar-val\">" + (cnt) + " session" + (cnt > 1 ? 's' : '') + "<\/div>\n          <\/div>\n        ")).join('');
     }
 
     if (typeof renderChemPrepStatsPanel === 'function') renderChemPrepStatsPanel();
@@ -1290,46 +1210,52 @@
 
   function formatLogItemsCell(items, fallbackText, isChem) {
     if (Array.isArray(items) && items.length > 0) {
-      return items.map(it => {
+      const sorted = sortClientItemsByInventoryOrder(items, isChem ? 'Chemical' : 'Equipment');
+      return sorted.map(it => {
         const prefix = isClientLabRequest(it.fromLab) ? '[Ask Lab]' : '[Own]';
-        const concRaw = it.desiredConcValue ? `${it.desiredConcValue} ${it.desiredConcUnit || ''}`.trim() : (it.concentration || '');
-        const conc = (isChem && it.state === 'Liquid' && concRaw) ? ` (${concRaw})` : '';
-        const unit = isChem ? ` ${it.unit || (it.state === 'Liquid' ? 'mL' : 'g')}` : '';
-        return `<div><span style="font-weight:700; color:#0f3d68;">${escapeHtml(prefix)}</span> ${escapeHtml(it.name)}${escapeHtml(conc)} &times; ${escapeHtml(it.qty)}${escapeHtml(unit)}</div>`;
+        const concRaw = it.desiredConcValue ? ("" + (it.desiredConcValue) + " " + (it.desiredConcUnit || '')).trim() : (it.concentration || '');
+        const conc = (isChem && it.state === 'Liquid' && concRaw) ? (" (" + (concRaw) + ")") : '';
+        const unit = isChem
+          ? (" " + (it.unit || (it.state === 'Liquid' ? 'mL' : 'g')))
+          : (it.unit ? (" " + (it.unit)) : '');
+        return ("<div><span style=\"font-weight:700; color:#0f3d68;\">" + (escapeHtml(prefix)) + "<\/span> " + (escapeHtml(it.name)) + (escapeHtml(conc)) + " &times; " + (escapeHtml(it.qty)) + (escapeHtml(unit)) + "<\/div>");
       }).join('');
     }
     const clean = String(fallbackText || '').trim();
-    return clean ? `<span style="color:#475569;">${escapeHtml(clean)}</span>` : '<span style="color:#94a3b8;">None</span>';
+    return clean ? ("<span style=\"color:#475569;\">" + (escapeHtml(clean)) + "<\/span>") : '<span style="color:#94a3b8;">None<\/span>';
   }
 
   function formatLogItemsCompactCell(items, fallbackText, isChem, rowNum, focusKey) {
     const label = isChem ? 'Chem' : 'Eq';
     const hasItems = Array.isArray(items) && items.length > 0;
-    let previewHtml = '<span style="color:#94a3b8;">None</span>';
+    let previewHtml = '<span style="color:#94a3b8;">None<\/span>';
     let showExpand = false;
     if (hasItems) {
-      const joined = items.map(it => {
+      const sorted = sortClientItemsByInventoryOrder(items, isChem ? 'Chemical' : 'Equipment');
+      const joined = sorted.map(it => {
         const prefix = isClientLabRequest(it.fromLab) ? '[Ask Lab]' : '[Own]';
-        const concRaw = it.desiredConcValue ? `${it.desiredConcValue} ${it.desiredConcUnit || ''}`.trim() : (it.concentration || '');
-        const conc = (isChem && it.state === 'Liquid' && concRaw) ? ` (${concRaw})` : '';
-        const unit = isChem ? ` ${it.unit || (it.state === 'Liquid' ? 'mL' : 'g')}` : '';
-        return `${prefix} ${it.name}${conc} × ${it.qty}${unit}`;
+        const concRaw = it.desiredConcValue ? ("" + (it.desiredConcValue) + " " + (it.desiredConcUnit || '')).trim() : (it.concentration || '');
+        const conc = (isChem && it.state === 'Liquid' && concRaw) ? (" (" + (concRaw) + ")") : '';
+        const unit = isChem
+          ? (" " + (it.unit || (it.state === 'Liquid' ? 'mL' : 'g')))
+          : (it.unit ? (" " + (it.unit)) : '');
+        return ("" + (prefix) + " " + (it.name) + (conc) + " \u00d7 " + (it.qty) + (unit));
       }).join(', ');
-      previewHtml = `<div class="log-cell-clamp" title="${escapeHtml(joined)}"><strong>${label} (${items.length}):</strong> ${escapeHtml(joined)}</div>`;
+      previewHtml = ("<div class=\"log-cell-clamp\" title=\"" + (escapeHtml(joined)) + "\"><strong>" + (label) + " (" + (items.length) + "):<\/strong> " + (escapeHtml(joined)) + "<\/div>");
       showExpand = true;
     } else {
       const clean = String(fallbackText || '').trim();
       if (clean && clean !== 'None') {
-        previewHtml = `<div class="log-cell-clamp" style="color:#475569;" title="${escapeHtml(clean)}"><strong>${label}:</strong> ${escapeHtml(clean)}</div>`;
+        previewHtml = ("<div class=\"log-cell-clamp\" style=\"color:#475569;\" title=\"" + (escapeHtml(clean)) + "\"><strong>" + (label) + ":<\/strong> " + (escapeHtml(clean)) + "<\/div>");
         showExpand = true;
       } else {
-        previewHtml = `<div style="color:#94a3b8;"><strong>${label}:</strong> None</div>`;
+        previewHtml = ("<div style=\"color:#94a3b8;\"><strong>" + (label) + ":<\/strong> None<\/div>");
       }
     }
     const expandBtn = showExpand
-      ? `<button type="button" class="log-expand-btn" onclick="openObserverQueueDetail(${Number(rowNum)}, '${escapeHtml(focusKey)}')" title="Open modal & scroll to ${label}">Expand &#8599;</button>`
+      ? ("<button type=\"button\" class=\"log-expand-btn\" onclick=\"openObserverQueueDetail(" + (Number(rowNum)) + ", '" + (escapeHtml(focusKey)) + "')\" title=\"Open modal & scroll to " + (label) + "\">Expand &#8599;<\/button>")
       : '';
-    return `<div class="log-item-row"><div style="min-width:0; flex:1;">${previewHtml}</div>${expandBtn}</div>`;
+    return ("<div class=\"log-item-row\"><div style=\"min-width:0; flex:1;\">" + (previewHtml) + "<\/div>" + (expandBtn) + "<\/div>");
   }
 
   function setLogStatusFilter(statusVal) {
@@ -1364,12 +1290,7 @@
         { val: 'EXPIRED', label: 'Expired' },
         { val: 'UNAVAILABLE (Lab Class)', label: 'Lab Class' }
       ];
-      pillsBox.innerHTML = specs.map(sp => `
-        <button type="button" class="filter-pill ${statusF === sp.val ? 'active' : ''}" onclick="setLogStatusFilter('${escapeHtml(sp.val)}')">
-          <span>${escapeHtml(sp.label)}</span>
-          <span class="filter-pill-count">${counts[sp.val] || 0}</span>
-        </button>
-      `).join('');
+      pillsBox.innerHTML = specs.map(sp => ("\n        <button type=\"button\" class=\"filter-pill " + (statusF === sp.val ? 'active' : '') + "\" onclick=\"setLogStatusFilter('" + (escapeHtml(sp.val)) + "')\">\n          <span>" + (escapeHtml(sp.label)) + "<\/span>\n          <span class=\"filter-pill-count\">" + (counts[sp.val] || 0) + "<\/span>\n        <\/button>\n      ")).join('');
     }
 
     const tbody = document.getElementById('allBookingsLogBody');
@@ -1396,7 +1317,7 @@
       }
       if (statusF && String(r.status || '').trim() !== statusF) return false;
       if (q) {
-        const hay = `${r.bookingId || ''} ${r.projectId || ''} ${r.projectName || ''} ${r.labRoom || ''} ${r.supervisor || ''} ${r.feedback || ''} ${r.equipmentSummary || ''} ${r.chemicalsSummary || ''}`.toLowerCase();
+        const hay = ("" + (r.bookingId || '') + " " + (r.projectId || '') + " " + (r.projectName || '') + " " + (r.labRoom || '') + " " + (r.supervisor || '') + " " + (r.feedback || '') + " " + (r.equipmentSummary || '') + " " + (r.chemicalsSummary || '')).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1417,7 +1338,7 @@
     populateBulkTaltSelect();
 
     if (rows.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="${isObserver ? 7 : 8}" style="text-align:center; color:#64748b; padding:20px;">No matching bookings found for the selected filters.</td></tr>`;
+      tbody.innerHTML = ("<tr><td colspan=\"" + (isObserver ? 7 : 8) + "\" style=\"text-align:center; color:#64748b; padding:20px;\">No matching bookings found for the selected filters.<\/td><\/tr>");
       updateBulkToolbarSelectionUI();
       return;
     }
@@ -1433,42 +1354,19 @@
       const isChecked = window.SELECTED_LOG_ROWS && window.SELECTED_LOG_ROWS.has(rNum);
       const chkCell = isObserver
         ? ''
-        : `<td class="log-chk-col" style="text-align:center;"><input type="checkbox" class="log-row-chk" data-rownum="${rNum}" ${isChecked ? 'checked' : ''} onchange="toggleBookingLogRowSelection(${rNum}, this.checked)" aria-label="Select ${escapeHtml(r.bookingId)}"></td>`;
-      const subjChip = (isBlkRow && r.subject) ? `<div style="margin-top:2px;"><span class="badge-chip" style="background:#ede9fe; color:#5b21b6;">${escapeHtml(r.subject)}</span></div>` : '';
+        : ("<td class=\"log-chk-col\" style=\"text-align:center;\"><input type=\"checkbox\" class=\"log-row-chk\" data-rownum=\"" + (rNum) + "\" " + (isChecked ? 'checked' : '') + " onchange=\"toggleBookingLogRowSelection(" + (rNum) + ", this.checked)\" aria-label=\"Select " + (escapeHtml(r.bookingId)) + "\"><\/td>");
+      const subjChip = (isBlkRow && r.subject) ? ("<div style=\"margin-top:2px;\"><span class=\"badge-chip\" style=\"background:#ede9fe; color:#5b21b6;\">" + (escapeHtml(r.subject)) + "<\/span><\/div>") : '';
       const maskedFeedback = maskSupervisorEmailsInText(r.feedback || '-');
       const hasFeedbackText = Boolean(maskedFeedback && maskedFeedback !== '-');
       const fbCellHtml = hasFeedbackText
-        ? `<div class="log-item-row"><div class="log-cell-clamp log-cell-clamp-3" style="flex:1; min-width:0;" title="${escapeHtml(maskedFeedback)}">${escapeHtml(maskedFeedback)}</div><button type="button" class="log-expand-btn" onclick="openObserverQueueDetail(${rNum}, 'feedback')" title="Open modal & scroll to Feedback">Expand &#8599;</button></div>`
-        : '<span style="color:#94a3b8;">-</span>';
+        ? ("<div class=\"log-item-row\"><div class=\"log-cell-clamp log-cell-clamp-3\" style=\"flex:1; min-width:0;\" title=\"" + (escapeHtml(maskedFeedback)) + "\">" + (escapeHtml(maskedFeedback)) + "<\/div><button type=\"button\" class=\"log-expand-btn\" onclick=\"openObserverQueueDetail(" + (rNum) + ", 'feedback')\" title=\"Open modal & scroll to Feedback\">Expand &#8599;<\/button><\/div>")
+        : '<span style="color:#94a3b8;">-<\/span>';
       const actionBtn = isObserver
-        ? `<button type="button" class="btn btn-secondary btn-compact" onclick="openObserverQueueDetail(${rNum})">View Details</button>`
+        ? ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">View Details<\/button>")
         : (isBlkRow
-          ? `<div style="display:flex; flex-direction:column; gap:4px;"><button type="button" class="btn btn-secondary btn-compact" onclick="openObserverQueueDetail(${rNum})">Details</button><button type="button" class="btn btn-secondary btn-compact" onclick="openLabClassManageModal(${rNum})">Manage Class</button></div>`
-          : `<div style="display:flex; flex-direction:column; gap:4px;"><button type="button" class="btn btn-secondary btn-compact" onclick="openObserverQueueDetail(${rNum})">Details</button><button type="button" class="btn btn-secondary btn-compact" onclick="openEditBookingModal(${rNum})">Edit (PIN)</button></div>`);
-      return `
-        <tr>
-          ${chkCell}
-          <td style="white-space:nowrap;">
-            <b>${escapeHtml(formatFrontendDate(r.date))}</b> (${escapeHtml(r.period)})<br>
-            ${renderBookingIdBadge(r.bookingId, r.docUrl)}
-          </td>
-          <td>
-            <b style="cursor:pointer;" onclick="openObserverQueueDetail(${rNum})" title="Click to open Booking Details">${escapeHtml(r.projectName)}</b>${subjChip}<br>
-            <span style="font-size:11.5px; color:#475569;">${escapeHtml(r.projectId || '-')} &bull; ${escapeHtml(r.grade || '-')}</span>
-          </td>
-          <td>
-            <b>${escapeHtml(r.labRoom || 'Unassigned')}</b><br>
-            <span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisplay || 'Unassigned')}</span>
-          </td>
-          <td style="font-size:12px;">
-            ${eqHtml}
-            ${isBlkRow ? '' : chHtml}
-          </td>
-          <td><span class="status-tag ${stCls}">${escapeHtml(r.status)}</span></td>
-          <td style="font-size:12px;">${fbCellHtml}</td>
-          <td>${actionBtn}</td>
-        </tr>
-      `;
+          ? ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openLabClassManageModal(" + (rNum) + ")\">Manage Class<\/button><\/div>")
+          : ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openEditBookingModal(" + (rNum) + ")\">Edit (PIN)<\/button><\/div>"));
+      return ("\n        <tr>\n          " + (chkCell) + "\n          <td style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/b> (" + (escapeHtml(r.period)) + ")<br>\n            " + (renderBookingIdBadge(r.bookingId, r.docUrl)) + "\n          <\/td>\n          <td>\n            <b style=\"cursor:pointer;\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\" title=\"Click to open Booking Details\">" + (escapeHtml(r.projectName)) + "<\/b>" + (subjChip) + "<br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(r.projectId || '-')) + " &bull; " + (escapeHtml(r.grade || '-')) + "<\/span>\n          <\/td>\n          <td>\n            <b>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<\/b><br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || 'Unassigned')) + "<\/span>\n          <\/td>\n          <td style=\"font-size:12px;\">\n            " + (eqHtml) + "\n            " + (isBlkRow ? '' : chHtml) + "\n          <\/td>\n          <td><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n          <td style=\"font-size:12px;\">" + (fbCellHtml) + "<\/td>\n          <td>" + (actionBtn) + "<\/td>\n        <\/tr>\n      ");
     }).join('');
     updateBulkToolbarSelectionUI();
   }
@@ -1477,7 +1375,7 @@
     const sel = document.getElementById('bulkAssignTaltSelect');
     if (!sel) return;
     const prev = sel.value || '';
-    sel.innerHTML = '<option value="">-- Assign TALT (BLK-) --</option>';
+    sel.innerHTML = '<option value="">-- Assign TALT (BLK-) --<\/option>';
     sel.add(new Option('Staff', 'Staff'));
     (APP_DATA.supervisors || []).forEach(s => {
       const lbl = s.displayName || s.name;
@@ -1514,7 +1412,7 @@
   function updateBulkToolbarSelectionUI() {
     const cnt = window.SELECTED_LOG_ROWS ? window.SELECTED_LOG_ROWS.size : 0;
     const pill = document.getElementById('logSelectedCountPill');
-    if (pill) pill.innerText = `${cnt} selected`;
+    if (pill) pill.innerText = ("" + (cnt) + " selected");
   }
 
   function exportSelectedLogsJson() {
@@ -1524,10 +1422,10 @@
       return;
     }
     const recs = (APP_DATA.allQueueRecords || []).filter(r => rowNums.includes(Number(r.rowNum)));
-    const payload = { schemaVersion: APP_DATA.appVersion || 'v3.3.6b', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
+    const payload = { schemaVersion: APP_DATA.appVersion || 'v3.3.7a', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
     if (typeof downloadTextAsFile === 'function') {
-      downloadTextAsFile(`scifair_selected_logs_${recs.length}.json`, JSON.stringify(payload, null, 2), 'application/json');
-      showToast(`Exported ${recs.length} selected log record(s) to JSON.`, 'success', 5000);
+      downloadTextAsFile(("scifair_selected_logs_" + (recs.length) + ".json"), JSON.stringify(payload, null, 2), 'application/json');
+      showToast(("Exported " + (recs.length) + " selected log record(s) to JSON."), 'success', 5000);
     }
   }
 
@@ -1540,10 +1438,10 @@
       wrap = document.createElement('div');
       wrap.id = 'logBulkPromptInline';
       wrap.style.cssText = 'width:100%; margin-top:8px; padding:8px 10px; background:#fff; border:1px solid #93c5fd; border-radius:6px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
-      wrap.innerHTML = `<strong style="font-size:12px; color:#0f3d68;">${escapeHtml(titleText)}</strong>` +
-        `<input id="logBulkPromptInp" type="${isPassword ? 'password' : 'text'}" placeholder="${escapeHtml(placeholderText)}" style="flex:1; min-width:220px; margin:0;">` +
-        `<button type="button" id="logBulkPromptOk" class="btn btn-primary btn-compact">Confirm</button>` +
-        `<button type="button" id="logBulkPromptCancel" class="btn btn-secondary btn-compact">Cancel</button>`;
+      wrap.innerHTML = ("<strong style=\"font-size:12px; color:#0f3d68;\">" + (escapeHtml(titleText)) + "<\/strong>") +
+        ("<input id=\"logBulkPromptInp\" type=\"" + (isPassword ? 'password' : 'text') + "\" placeholder=\"" + (escapeHtml(placeholderText)) + "\" style=\"flex:1; min-width:220px; margin:0;\">") +
+        "<button type=\"button\" id=\"logBulkPromptOk\" class=\"btn btn-primary btn-compact\">Confirm<\/button>" +
+        "<button type=\"button\" id=\"logBulkPromptCancel\" class=\"btn btn-secondary btn-compact\">Cancel<\/button>";
       bar.appendChild(wrap);
       const inp = document.getElementById('logBulkPromptInp');
       const cleanup = val => { if (wrap) wrap.remove(); resolve(val); };
@@ -1569,7 +1467,7 @@
     if (['ASSIGN_TALT', 'ASSIGN_SUBJECT', 'RELEASE_LAB_CLASS', 'DELETE_FROM_LOGS'].includes(action)) {
       const nonBlk = selectedRecs.filter(r => !String(r.bookingId || '').startsWith('BLK-'));
       if (nonBlk.length > 0) {
-        showAlertModal('Lab Classes Only', `Action ${action} only applies to Lab Class (BLK-) entries. Uncheck student booking(s): ${nonBlk.map(r => r.bookingId).join(', ')}.`, 'warn');
+        showAlertModal('Lab Classes Only', ("Action " + (action) + " only applies to Lab Class (BLK-) entries. Uncheck student booking(s): " + (nonBlk.map(r => r.bookingId).join(', ')) + "."), 'warn');
         return;
       }
     }
@@ -1583,19 +1481,19 @@
       if (!subj) { showAlertModal('Select Subject', 'Choose a Subject from the dropdown first.', 'warn'); return; }
       payload.subject = subj;
     } else if (action === 'REJECT') {
-      const reason = await promptBulkInlineInput(`Bulk Reject (${rowNums.length} row(s), no notifications):`, 'Enter rejection reason / feedback...', false);
+      const reason = await promptBulkInlineInput(("Bulk Reject (" + (rowNums.length) + " row(s), no notifications):"), 'Enter rejection reason / feedback...', false);
       if (!reason) return;
       payload.feedback = reason;
     } else if (action === 'RELEASE_LAB_CLASS') {
-      const ok = await showConfirmModal('Bulk Release Lab Classes?', `Release ${rowNums.length} Lab Class slot(s) back to OPEN (no notifications sent)?`, { isConfirm: true, okText: 'Release Slots', tone: 'warn' });
+      const ok = await showConfirmModal('Bulk Release Lab Classes?', ("Release " + (rowNums.length) + " Lab Class slot(s) back to OPEN (no notifications sent)?"), { isConfirm: true, okText: 'Release Slots', tone: 'warn' });
       if (!ok) return;
     } else if (action === 'DELETE_FROM_LOGS') {
-      const pin = await promptBulkInlineInput(`Delete ${rowNums.length} Lab Class row(s) from Queue (Admin Password required):`, 'Enter Admin PIN...', true);
+      const pin = await promptBulkInlineInput(("Delete " + (rowNums.length) + " Lab Class row(s) from Queue (Admin Password required):"), 'Enter Admin PIN...', true);
       if (!pin) return;
       payload.adminPin = pin;
     }
 
-    showGlobalSpinner(`Running Bulk ${action}...`, 'Updating Queue, Schedule & Audit Logs (No notifications sent)...');
+    showGlobalSpinner(("Running Bulk " + (action) + "..."), 'Updating Queue, Schedule & Audit Logs (No notifications sent)...');
     callServer('apiBulkManageBookingLogs', payload)
       .then(res => {
         hideGlobalSpinner();
@@ -1630,12 +1528,12 @@
   function populateEditDropdowns() {
     const roomSel = document.getElementById('editBookingRoom');
     if (roomSel) {
-      roomSel.innerHTML = '<option value="">(Unassigned)</option>';
+      roomSel.innerHTML = '<option value="">(Unassigned)<\/option>';
       (APP_DATA.rooms || []).forEach(r => roomSel.add(new Option(r, r)));
     }
     const supSel = document.getElementById('editBookingSup');
     if (supSel) {
-      supSel.innerHTML = '<option value="">(Unassigned)</option>';
+      supSel.innerHTML = '<option value="">(Unassigned)<\/option>';
       const taltOrder = (APP_DATA.taltRadioOrder || ['Fern', 'Kris', 'Mek', 'Win', 'Mai']).map(n => n.toLowerCase());
       const allSups = (APP_DATA.supervisors || []).slice();
       const taltSups = [];
@@ -1679,8 +1577,8 @@
 
     populateEditDropdowns();
     document.getElementById('editRowNum').value = String(rec.rowNum);
-    document.getElementById('editModalTitle').innerText = `✏️ Edit Booking: ${rec.bookingId}`;
-    document.getElementById('editModalSub').innerText = `${rec.projectName} — ${formatFrontendDate(rec.date)} (${rec.period})`;
+    document.getElementById('editModalTitle').innerText = ("\u270f\ufe0f Edit Booking: " + (rec.bookingId));
+    document.getElementById('editModalSub').innerText = ("" + (rec.projectName) + " \u2014 " + (formatFrontendDate(rec.date)) + " (" + (rec.period) + ")");
 
     setModalDocLinkBtn('editBookingDocLink', rec.docUrl, String(rec.bookingId || '').startsWith('BLK-'));
 
@@ -1822,7 +1720,7 @@
     );
 
     if (logs.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b; padding:20px;">No matching audit log entries found.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b; padding:20px;">No matching audit log entries found.<\/td><\/tr>';
       return;
     }
 
@@ -1830,18 +1728,7 @@
       const stCls = getStatusTagClass(l.action);
       const supDisplay = getSupervisorDisplayName(l.supervisor);
       const revDisplay = getSupervisorDisplayName(l.reviewer) || l.reviewer;
-      return `
-        <tr>
-          <td style="white-space:nowrap;">${escapeHtml(l.logTimestamp)}</td>
-          <td>${escapeHtml(revDisplay)}</td>
-          <td>${renderBookingIdBadge(l.bookingId, l.docUrl)}</td>
-          <td style="white-space:nowrap;"><b>${escapeHtml(formatFrontendDate(l.date))}</b> (${escapeHtml(l.period)})</td>
-          <td>${escapeHtml(l.projectName)}</td>
-          <td><span class="status-tag ${stCls}">${escapeHtml(l.action)}</span></td>
-          <td>${escapeHtml(l.room || '-')}<br><span style="font-size:11.5px; color:#475569;">${escapeHtml(supDisplay || '-')}</span></td>
-          <td>${escapeHtml(maskSupervisorEmailsInText(l.feedback || '-'))}</td>
-        </tr>
-      `;
+      return ("\n        <tr>\n          <td style=\"white-space:nowrap;\">" + (escapeHtml(l.logTimestamp)) + "<\/td>\n          <td>" + (escapeHtml(revDisplay)) + "<\/td>\n          <td>" + (renderBookingIdBadge(l.bookingId, l.docUrl)) + "<\/td>\n          <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(formatFrontendDate(l.date))) + "<\/b> (" + (escapeHtml(l.period)) + ")<\/td>\n          <td>" + (escapeHtml(l.projectName)) + "<\/td>\n          <td><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(l.action)) + "<\/span><\/td>\n          <td>" + (escapeHtml(l.room || '-')) + "<br><span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || '-')) + "<\/span><\/td>\n          <td>" + (escapeHtml(maskSupervisorEmailsInText(l.feedback || '-'))) + "<\/td>\n        <\/tr>\n      ");
     }).join('');
   }
 
@@ -1875,7 +1762,7 @@
     const labelParts = [];
     Object.keys(countMap).map(Number).sort((a, b) => b - a).forEach(sz => {
       const cnt = countMap[sz];
-      labelParts.push(cnt > 1 ? `${cnt} x ${sz}mL` : `${sz}mL`);
+      labelParts.push(cnt > 1 ? ("" + (cnt) + " x " + (sz) + "mL") : ("" + (sz) + "mL"));
     });
     return {
       flasks: flasks,
@@ -1917,14 +1804,14 @@
       const it = items[i];
       const parsed = parseClientItemConcAndVol(it, chemMeta.maxConcUnit);
       if (!Number.isFinite(parsed.val) || parsed.val <= 0 || !Number.isFinite(parsed.qty) || parsed.qty <= 0) {
-        return { ok: false, error: `Invalid volume or concentration on booking ${it.bookingId || ''}.` };
+        return { ok: false, error: ("Invalid volume or concentration on booking " + (it.bookingId || '') + ".") };
       }
       const conv = convertClientConc(parsed.val, parsed.unit || chemMeta.maxConcUnit, chemMeta.maxConcUnit, chemMeta.molarMass);
       if (!Number.isFinite(conv)) {
-        return { ok: false, error: `Molar Mass missing in Lab Inventory for ${parsed.unit} <-> ${chemMeta.maxConcUnit} conversion.` };
+        return { ok: false, error: ("Molar Mass missing in Lab Inventory for " + (parsed.unit) + " <-> " + (chemMeta.maxConcUnit) + " conversion.") };
       }
       if (conv > chemMeta.maxConcValue + 1e-9) {
-        return { ok: false, error: `Request ${it.bookingId || ''} (${parsed.val} ${parsed.unit}) exceeds max conc ${chemMeta.maxConcValue}${chemMeta.maxConcUnit}.` };
+        return { ok: false, error: ("Request " + (it.bookingId || '') + " (" + (parsed.val) + " " + (parsed.unit) + ") exceeds max conc " + (chemMeta.maxConcValue) + (chemMeta.maxConcUnit) + ".") };
       }
       const maxEqVolMl = Math.round(((parsed.qty * conv) / chemMeta.maxConcValue) * 10000) / 10000;
       totalUsageMl += maxEqVolMl;
@@ -1940,32 +1827,32 @@
     const totalPreparedMl = split.totalFlaskVolMl;
     const remainingMl = Math.max(0, Math.round((totalPreparedMl - totalUsageMl) * 10000) / 10000);
     const formulaLabel = chemMeta.formula || chemMeta.name;
-    const maxConcLabel = `${chemMeta.maxConcValue}${chemMeta.maxConcUnit}`;
+    const maxConcLabel = ("" + (chemMeta.maxConcValue) + (chemMeta.maxConcUnit));
     const isSolidCabinet = String(chemMeta.type || '').toLowerCase() === 'solid';
 
     const calcSoluteForVol = (volMl) => {
       if (isSolidCabinet) {
         if (chemMeta.maxConcUnit === 'M') {
           const mm = Number(chemMeta.molarMass);
-          if (!Number.isFinite(mm) || mm <= 0) return { err: `Molar Mass required in Lab Inventory for solid "${chemMeta.name}".` };
+          if (!Number.isFinite(mm) || mm <= 0) return { err: ("Molar Mass required in Lab Inventory for solid \"" + (chemMeta.name) + "\".") };
           return { val: mm * chemMeta.maxConcValue * (volMl / 1000) };
         }
         if (chemMeta.maxConcUnit === '% w/v') {
           return { val: (chemMeta.maxConcValue / 100) * volMl };
         }
-        return { err: `Unsupported solid Max Conc. Unit "${chemMeta.maxConcUnit}".` };
+        return { err: ("Unsupported solid Max Conc. Unit \"" + (chemMeta.maxConcUnit) + "\".") };
       }
       const stockVal = Number(chemMeta.stockConcValue);
       const stockUnit = normalizeClientConcUnit(chemMeta.stockConcUnit);
       if (!Number.isFinite(stockVal) || stockVal <= 0 || !stockUnit) {
-        return { err: `Stock Conc. Value & Unit required in Lab Inventory for liquid "${chemMeta.name}".` };
+        return { err: ("Stock Conc. Value & Unit required in Lab Inventory for liquid \"" + (chemMeta.name) + "\".") };
       }
       const maxInStock = convertClientConc(chemMeta.maxConcValue, chemMeta.maxConcUnit, stockUnit, chemMeta.molarMass);
       if (!Number.isFinite(maxInStock)) {
-        return { err: `Molar Mass required in Lab Inventory to convert ${chemMeta.maxConcUnit} to cabinet stock (${stockUnit}).` };
+        return { err: ("Molar Mass required in Lab Inventory to convert " + (chemMeta.maxConcUnit) + " to cabinet stock (" + (stockUnit) + ").") };
       }
       if (maxInStock > stockVal + 1e-9) {
-        return { err: `CLEAPSS max conc (${maxConcLabel}) exceeds cabinet stock (${stockVal}${stockUnit}).` };
+        return { err: ("CLEAPSS max conc (" + (maxConcLabel) + ") exceeds cabinet stock (" + (stockVal) + (stockUnit) + ").") };
       }
       return { val: (maxInStock * volMl) / stockVal };
     };
@@ -1975,19 +1862,19 @@
 
     const totalSolute = Math.round(totalSoluteRes.val * 10000) / 10000;
     const soluteUnit = isSolidCabinet ? 'g' : 'mL';
-    const stockTag = isSolidCabinet ? '' : ` (from ${chemMeta.stockConcValue}${chemMeta.stockConcUnit} stock)`;
+    const stockTag = isSolidCabinet ? '' : (" (from " + (chemMeta.stockConcValue) + (chemMeta.stockConcUnit) + " stock)");
     const flaskPhrase = split.flasks.length > 1
-      ? `${split.flaskSplitLabel} flasks (${totalPreparedMl}mL total)`
-      : `${totalPreparedMl}mL flask`;
+      ? ("" + (split.flaskSplitLabel) + " flasks (" + (totalPreparedMl) + "mL total)")
+      : ("" + (totalPreparedMl) + "mL flask");
     const perFlaskBreakdown = split.flasks.map(fVol => {
       const fRes = calcSoluteForVol(fVol);
-      return `${formatCompactClientNum(fRes.val)}${soluteUnit} in ${fVol}mL`;
+      return ("" + (formatCompactClientNum(fRes.val)) + (soluteUnit) + " in " + (fVol) + "mL");
     });
-    const soluteUsedText = `${formatCompactClientNum(totalSolute)}${soluteUnit} ${formulaLabel}${stockTag}`;
+    const soluteUsedText = ("" + (formatCompactClientNum(totalSolute)) + (soluteUnit) + " " + (formulaLabel) + (stockTag));
     const prepNote =
-      `${soluteUsedText} in ${flaskPhrase} (=${maxConcLabel} ${formulaLabel}, max conc). ` +
-      `Actual usage = ${formatCompactClientNum(totalUsageMl)}mL | Remaining = ${formatCompactClientNum(remainingMl)}mL` +
-      (split.flasks.length > 1 ? ` [${perFlaskBreakdown.join(' + ')}]` : '');
+      ("" + (soluteUsedText) + " in " + (flaskPhrase) + " (=" + (maxConcLabel) + " " + (formulaLabel) + ", max conc). ") +
+      ("Actual usage = " + (formatCompactClientNum(totalUsageMl)) + "mL | Remaining = " + (formatCompactClientNum(remainingMl)) + "mL") +
+      (split.flasks.length > 1 ? (" [" + (perFlaskBreakdown.join(' + ')) + "]") : '');
 
     return {
       ok: true,
@@ -1995,7 +1882,7 @@
       formula: formulaLabel,
       cabinetType: isSolidCabinet ? 'Solid' : 'Liquid',
       maxConcLabel: maxConcLabel,
-      stockConcLabel: isSolidCabinet ? '-' : `${chemMeta.stockConcValue}${chemMeta.stockConcUnit}`,
+      stockConcLabel: isSolidCabinet ? '-' : ("" + (chemMeta.stockConcValue) + (chemMeta.stockConcUnit)),
       totalUsageMl: totalUsageMl,
       flasks: split.flasks,
       flaskSplitLabel: split.flaskSplitLabel,
@@ -2064,7 +1951,7 @@
         if (ch.prepBatchId) return;
 
         const g = ensureGroup(meta.name, meta);
-        const itemKey = `${rec.rowNum}:${chemIdx}`;
+        const itemKey = ("" + (rec.rowNum) + ":" + (chemIdx));
         const parsed = parseClientItemConcAndVol(ch, meta.maxConcUnit);
         const conv = (Number.isFinite(parsed.val) && parsed.val > 0)
           ? convertClientConc(parsed.val, parsed.unit || meta.maxConcUnit, meta.maxConcUnit, meta.molarMass)
@@ -2087,7 +1974,7 @@
           name: ch.name,
           qty: ch.qty,
           unit: ch.unit || 'mL',
-          concentration: parsed.val > 0 ? `${parsed.val} ${parsed.unit}` : (ch.concentration || ''),
+          concentration: parsed.val > 0 ? ("" + (parsed.val) + " " + (parsed.unit)) : (ch.concentration || ''),
           desiredConcValue: parsed.val > 0 ? parsed.val : ch.desiredConcValue,
           desiredConcUnit: parsed.unit || ch.desiredConcUnit,
           maxEqVolMl: maxEqVolMl
@@ -2096,7 +1983,7 @@
         if (rec.status === 'APPROVED' && ch.approval === 'Approved') {
           g.activeItems.push(entry);
           totalActiveRequests++;
-          const seenToken = `${g.chemKey}|${itemKey}`;
+          const seenToken = ("" + (g.chemKey) + "|" + (itemKey));
           if (!CHEM_PREP_SELECTION[g.chemKey]) CHEM_PREP_SELECTION[g.chemKey] = new Set();
           if (!CHEM_PREP_SEEN_KEYS.has(seenToken)) {
             CHEM_PREP_SEEN_KEYS.add(seenToken);
@@ -2123,9 +2010,9 @@
       const hay = [
         g.chemicalName,
         g.meta && g.meta.formula,
-        ...g.activeItems.map(i => `${i.bookingId} ${i.projectName}`),
-        ...g.pendingItems.map(i => `${i.bookingId} ${i.projectName}`),
-        ...g.lockedBatches.map(b => `${b.batchId} ${b.prepNote}`)
+        ...g.activeItems.map(i => ("" + (i.bookingId) + " " + (i.projectName))),
+        ...g.pendingItems.map(i => ("" + (i.bookingId) + " " + (i.projectName))),
+        ...g.lockedBatches.map(b => ("" + (b.batchId) + " " + (b.prepNote)))
       ].join(' ').toLowerCase();
       return hay.includes(q);
     });
@@ -2143,14 +2030,14 @@
       const activeChems = Object.values(groupsMap).filter(g => g.activeItems.length > 0).length;
       const lockedTotal = (APP_DATA.chemicalPrepLogs || []).length;
       summaryEl.innerHTML =
-        `<span class="status-pill-btn">🧪 Chemicals to Prepare: <b>${activeChems}</b></span>` +
-        `<span class="status-pill-btn">✅ Approved Unprepped Requests: <b>${totalActiveRequests}</b></span>` +
-        `<span class="status-pill-btn">⏳ Pending Requests (Unapproved): <b>${totalPendingRequests}</b></span>` +
-        `<span class="status-pill-btn">🔒 Logged Prep Batches: <b>${lockedTotal}</b></span>`;
+        ("<span class=\"status-pill-btn\">\ud83e\uddea Chemicals to Prepare: <b>" + (activeChems) + "<\/b><\/span>") +
+        ("<span class=\"status-pill-btn\">\u2705 Approved Unprepped Requests: <b>" + (totalActiveRequests) + "<\/b><\/span>") +
+        ("<span class=\"status-pill-btn\">\u23f3 Pending Requests (Unapproved): <b>" + (totalPendingRequests) + "<\/b><\/span>") +
+        ("<span class=\"status-pill-btn\">\ud83d\udd12 Logged Prep Batches: <b>" + (lockedTotal) + "<\/b><\/span>");
     }
 
     if (allGroups.length === 0) {
-      container.innerHTML = '<div class="review-section-card" style="text-align:center; padding:24px; color:#64748b;">No approved hazardous chemical requests awaiting preparation or matching logged batches.</div>';
+      container.innerHTML = '<div class="review-section-card" style="text-align:center; padding:24px; color:#64748b;">No approved hazardous chemical requests awaiting preparation or matching logged batches.<\/div>';
       return;
     }
 
@@ -2159,17 +2046,17 @@
 
   function renderSingleChemPrepCardHtml(g, gIdx) {
     const meta = g.meta || {};
-    const formulaBadge = meta.formula ? ` <span class="badge-chip">${escapeHtml(meta.formula)}</span>` : '';
+    const formulaBadge = meta.formula ? (" <span class=\"badge-chip\">" + (escapeHtml(meta.formula)) + "<\/span>") : '';
     const cabinetType = String(meta.type || '').toLowerCase() === 'liquid' ? 'Liquid' : 'Solid';
     const cabinetBadge = cabinetType === 'Liquid'
-      ? `Cabinet: Liquid${meta.stockConcValue ? ` (${escapeHtml(String(meta.stockConcValue))}${escapeHtml(meta.stockConcUnit || '')} stock)` : ''}`
+      ? ("Cabinet: Liquid" + (meta.stockConcValue ? (" (" + (escapeHtml(String(meta.stockConcValue))) + (escapeHtml(meta.stockConcUnit || '')) + " stock)") : ''))
       : 'Cabinet: Solid';
 
-    let maxDisplay = meta.maxConcValue != null && meta.maxConcUnit ? `${meta.maxConcValue}${meta.maxConcUnit}` : '-';
+    let maxDisplay = meta.maxConcValue != null && meta.maxConcUnit ? ("" + (meta.maxConcValue) + (meta.maxConcUnit)) : '-';
     if (meta.maxConcValue != null && meta.molarMass && (meta.maxConcUnit === 'M' || meta.maxConcUnit === '% w/v')) {
       const altUnit = meta.maxConcUnit === 'M' ? '% w/v' : 'M';
       const altVal = convertClientConc(meta.maxConcValue, meta.maxConcUnit, altUnit, meta.molarMass);
-      if (Number.isFinite(altVal)) maxDisplay += ` / ${formatCompactClientNum(altVal)}${altUnit}`;
+      if (Number.isFinite(altVal)) maxDisplay += (" / " + (formatCompactClientNum(altVal)) + (altUnit));
     }
 
     const selSet = CHEM_PREP_SELECTION[g.chemKey] || new Set();
@@ -2178,34 +2065,11 @@
 
     let lockedHtml = '';
     if (g.lockedBatches.length > 0) {
-      lockedHtml = `<div class="chem-prep-block-title">Prepared &amp; Locked Batches (${g.lockedBatches.length})</div>` +
+      lockedHtml = ("<div class=\"chem-prep-block-title\">Prepared &amp; Locked Batches (" + (g.lockedBatches.length) + ")<\/div>") +
         g.lockedBatches.map(b => {
           const reqs = Array.isArray(b.includedRequests) ? b.includedRequests : [];
-          const reqRows = reqs.map(rq => `
-            <li class="chem-prep-item-row locked">
-              <div class="chem-prep-item-left">
-                <input type="checkbox" checked disabled title="Locked in ${escapeHtml(b.batchId)}">
-                <div>
-                  <button type="button" class="chem-prep-receipt-link" onclick="openChemPrepReceiptModalById('${escapeHtml(rq.bookingId)}', ${Number(rq.rowNum || 0)})">${escapeHtml(rq.bookingId)} &bull; ${escapeHtml(rq.projectName || '-')}</button>
-                  <span style="color:#64748b; font-size:11.5px;">(${escapeHtml(formatFrontendDate(rq.date || ''))} ${escapeHtml(rq.period || '')})</span>
-                </div>
-              </div>
-              <div style="font-size:12px;">
-                Requested <b>${escapeHtml(String(rq.reqVolMl || 0))}mL</b> of <b>${escapeHtml(String(rq.reqConc || ''))}${escapeHtml(rq.reqUnit || '')}</b>
-                &rarr; <b>${escapeHtml(formatCompactClientNum(rq.maxEqVolMl || 0))}mL</b> max conc
-              </div>
-            </li>
-          `).join('');
-          return `
-            <div class="chem-prep-locked-batch">
-              <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px;">
-                <div><span class="status-tag st-APPROVED">✓ ${escapeHtml(b.batchId)}</span> <b>${escapeHtml(b.soluteUsedText || '')}</b> in <b>${escapeHtml(b.flaskSplit || '')}</b></div>
-                <div style="color:#64748b;">Prepared ${escapeHtml(b.preparedAt || '')} by ${escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')}</div>
-              </div>
-              <div style="font-size:11.5px; color:#334155; margin-bottom:6px;">${escapeHtml(b.prepNote || '')}</div>
-              <ul class="chem-prep-list">${reqRows}</ul>
-            </div>
-          `;
+          const reqRows = reqs.map(rq => ("\n            <li class=\"chem-prep-item-row locked\">\n              <div class=\"chem-prep-item-left\">\n                <input type=\"checkbox\" checked disabled title=\"Locked in " + (escapeHtml(b.batchId)) + "\">\n                <div>\n                  <button type=\"button\" class=\"chem-prep-receipt-link\" onclick=\"openChemPrepReceiptModalById('" + (escapeHtml(rq.bookingId)) + "', " + (Number(rq.rowNum || 0)) + ")\">" + (escapeHtml(rq.bookingId)) + " &bull; " + (escapeHtml(rq.projectName || '-')) + "<\/button>\n                  <span style=\"color:#64748b; font-size:11.5px;\">(" + (escapeHtml(formatFrontendDate(rq.date || ''))) + " " + (escapeHtml(rq.period || '')) + ")<\/span>\n                <\/div>\n              <\/div>\n              <div style=\"font-size:12px;\">\n                Requested <b>" + (escapeHtml(String(rq.reqVolMl || 0))) + "mL<\/b> of <b>" + (escapeHtml(String(rq.reqConc || ''))) + (escapeHtml(rq.reqUnit || '')) + "<\/b>\n                &rarr; <b>" + (escapeHtml(formatCompactClientNum(rq.maxEqVolMl || 0))) + "mL<\/b> max conc\n              <\/div>\n            <\/li>\n          ")).join('');
+          return ("\n            <div class=\"chem-prep-locked-batch\">\n              <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px;\">\n                <div><span class=\"status-tag st-APPROVED\">\u2713 " + (escapeHtml(b.batchId)) + "<\/span> <b>" + (escapeHtml(b.soluteUsedText || '')) + "<\/b> in <b>" + (escapeHtml(b.flaskSplit || '')) + "<\/b><\/div>\n                <div style=\"color:#64748b;\">Prepared " + (escapeHtml(b.preparedAt || '')) + " by " + (escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')) + "<\/div>\n              <\/div>\n              <div style=\"font-size:11.5px; color:#334155; margin-bottom:6px;\">" + (escapeHtml(b.prepNote || '')) + "<\/div>\n              <ul class=\"chem-prep-list\">" + (reqRows) + "<\/ul>\n            <\/div>\n          ");
         }).join('');
     }
 
@@ -2213,55 +2077,23 @@
     if (g.activeItems.length > 0) {
       let recipeBoxHtml = '';
       if (selectedActive.length === 0) {
-        recipeBoxHtml = `<div class="chem-prep-recipe-box" style="background:#f8fafc; border-color:#cbd5e1; color:#64748b;">Select one or more approved requests below to calculate volumetric flask split and TALT solute amount.</div>`;
+        recipeBoxHtml = "<div class=\"chem-prep-recipe-box\" style=\"background:#f8fafc; border-color:#cbd5e1; color:#64748b;\">Select one or more approved requests below to calculate volumetric flask split and TALT solute amount.<\/div>";
       } else if (!batchCalc || !batchCalc.ok) {
-        recipeBoxHtml = `<div class="chem-prep-recipe-box" style="background:#fef3c7; border-color:#fcd34d; color:#92400e;"><strong>Configuration Note:</strong> ${escapeHtml((batchCalc && batchCalc.error) || 'Unable to compute batch calculation')}</div>`;
+        recipeBoxHtml = ("<div class=\"chem-prep-recipe-box\" style=\"background:#fef3c7; border-color:#fcd34d; color:#92400e;\"><strong>Configuration Note:<\/strong> " + (escapeHtml((batchCalc && batchCalc.error) || 'Unable to compute batch calculation')) + "<\/div>");
       } else {
         const splitExtra = batchCalc.perFlaskBreakdown.length > 1
-          ? `<div style="margin-top:4px; font-size:12px;"><b>Per-Flask Breakdown:</b> ${escapeHtml(batchCalc.perFlaskBreakdown.join('  +  '))}</div>`
+          ? ("<div style=\"margin-top:4px; font-size:12px;\"><b>Per-Flask Breakdown:<\/b> " + (escapeHtml(batchCalc.perFlaskBreakdown.join('  +  '))) + "<\/div>")
           : '';
-        recipeBoxHtml = `
-          <div class="chem-prep-recipe-box">
-            <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-              <div><b>Prepared Solution Target:</b> ${escapeHtml(batchCalc.flaskSplitLabel)} flask${batchCalc.flasks.length > 1 ? 's' : ''} (= ${escapeHtml(batchCalc.maxConcLabel)} ${escapeHtml(batchCalc.formula)})</div>
-              <div><b>Total Actual Usage:</b> ${escapeHtml(formatCompactClientNum(batchCalc.totalUsageMl))} mL &nbsp;|&nbsp; <b>Remaining:</b> ${escapeHtml(formatCompactClientNum(batchCalc.remainingMl))} mL</div>
-            </div>
-            <div style="margin-top:4px;"><b>TALT Measure:</b> <span style="font-size:13.5px; font-weight:800; color:#0f3d68;">${escapeHtml(batchCalc.soluteUsedText)}</span></div>
-            ${splitExtra}
-            <div style="margin-top:4px; font-size:11.5px; color:#334155;"><i>Note: ${escapeHtml(batchCalc.prepNote)}</i></div>
-          </div>
-        `;
+        recipeBoxHtml = ("\n          <div class=\"chem-prep-recipe-box\">\n            <div style=\"display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;\">\n              <div><b>Prepared Solution Target:<\/b> " + (escapeHtml(batchCalc.flaskSplitLabel)) + " flask" + (batchCalc.flasks.length > 1 ? 's' : '') + " (= " + (escapeHtml(batchCalc.maxConcLabel)) + " " + (escapeHtml(batchCalc.formula)) + ")<\/div>\n              <div><b>Total Actual Usage:<\/b> " + (escapeHtml(formatCompactClientNum(batchCalc.totalUsageMl))) + " mL &nbsp;|&nbsp; <b>Remaining:<\/b> " + (escapeHtml(formatCompactClientNum(batchCalc.remainingMl))) + " mL<\/div>\n            <\/div>\n            <div style=\"margin-top:4px;\"><b>TALT Measure:<\/b> <span style=\"font-size:13.5px; font-weight:800; color:#0f3d68;\">" + (escapeHtml(batchCalc.soluteUsedText)) + "<\/span><\/div>\n            " + (splitExtra) + "\n            <div style=\"margin-top:4px; font-size:11.5px; color:#334155;\"><i>Note: " + (escapeHtml(batchCalc.prepNote)) + "<\/i><\/div>\n          <\/div>\n        ");
       }
 
       const activeRowsHtml = g.activeItems.map(it => {
         const checkedAttr = selSet.has(it.itemKey) ? 'checked' : '';
-        return `
-          <li class="chem-prep-item-row">
-            <div class="chem-prep-item-left">
-              <input type="checkbox" class="chem-prep-check" ${checkedAttr} onchange="onChemPrepSelectionChange(${gIdx}, '${escapeHtml(it.itemKey)}', this.checked)">
-              <div>
-                <button type="button" class="chem-prep-receipt-link" onclick="openChemPrepReceiptModal(${it.rowNum})">${escapeHtml(it.bookingId)} &bull; ${escapeHtml(it.projectName)}</button>
-                <div style="font-size:11.5px; color:#64748b;">${escapeHtml(formatFrontendDate(it.date))} (${escapeHtml(it.period)}) &bull; ${escapeHtml(it.labRoom || 'Room TBD')}</div>
-              </div>
-            </div>
-            <div style="text-align:right; font-size:12px;">
-              <div>Requested: <b>${escapeHtml(String(it.qty))} ${escapeHtml(it.unit)}</b> @ <b>${escapeHtml(it.concentration)}</b></div>
-              <div style="color:#0369a1; font-weight:700;">Usage: ${escapeHtml(formatCompactClientNum(it.maxEqVolMl))} mL of ${escapeHtml(String(meta.maxConcValue))}${escapeHtml(meta.maxConcUnit)}</div>
-            </div>
-          </li>
-        `;
+        return ("\n          <li class=\"chem-prep-item-row\">\n            <div class=\"chem-prep-item-left\">\n              <input type=\"checkbox\" class=\"chem-prep-check\" " + (checkedAttr) + " onchange=\"onChemPrepSelectionChange(" + (gIdx) + ", '" + (escapeHtml(it.itemKey)) + "', this.checked)\">\n              <div>\n                <button type=\"button\" class=\"chem-prep-receipt-link\" onclick=\"openChemPrepReceiptModal(" + (it.rowNum) + ")\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n                <div style=\"font-size:11.5px; color:#64748b;\">" + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ") &bull; " + (escapeHtml(it.labRoom || 'Room TBD')) + "<\/div>\n              <\/div>\n            <\/div>\n            <div style=\"text-align:right; font-size:12px;\">\n              <div>Requested: <b>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + "<\/b> @ <b>" + (escapeHtml(it.concentration)) + "<\/b><\/div>\n              <div style=\"color:#0369a1; font-weight:700;\">Usage: " + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL of " + (escapeHtml(String(meta.maxConcValue))) + (escapeHtml(meta.maxConcUnit)) + "<\/div>\n            <\/div>\n          <\/li>\n        ");
       }).join('');
 
       const canLock = Boolean(batchCalc && batchCalc.ok && selectedActive.length > 0);
-      activeHtml = `
-        <div class="chem-prep-block-title">New Unprepared Approved Requests (${g.activeItems.length})</div>
-        ${recipeBoxHtml}
-        <ul class="chem-prep-list">${activeRowsHtml}</ul>
-        <div class="chem-prep-card-footer">
-          <span style="font-size:12px; color:#475569;">Checked requests will be locked with batch ID &amp; logged to <code>Backend!ChemicalPrepLog</code>.</span>
-          <button type="button" class="btn btn-primary" ${canLock ? '' : 'disabled'} onclick="submitChemicalPrepBatchFor(${gIdx})">✓ Mark Prepared &amp; Lock Selected (${selectedActive.length})</button>
-        </div>
-      `;
+      activeHtml = ("\n        <div class=\"chem-prep-block-title\">New Unprepared Approved Requests (" + (g.activeItems.length) + ")<\/div>\n        " + (recipeBoxHtml) + "\n        <ul class=\"chem-prep-list\">" + (activeRowsHtml) + "<\/ul>\n        <div class=\"chem-prep-card-footer\">\n          <span style=\"font-size:12px; color:#475569;\">Checked requests will be locked with batch ID &amp; logged to <code>Backend!ChemicalPrepLog<\/code>.<\/span>\n          <button type=\"button\" class=\"btn btn-primary\" " + (canLock ? '' : 'disabled') + " onclick=\"submitChemicalPrepBatchFor(" + (gIdx) + ")\">\u2713 Mark Prepared &amp; Lock Selected (" + (selectedActive.length) + ")<\/button>\n        <\/div>\n      ");
     }
 
     let pendingHtml = '';
@@ -2269,44 +2101,11 @@
       const pendingUsage = Math.round(g.pendingItems.reduce((s, it) => s + (Number(it.maxEqVolMl) || 0), 0) * 10000) / 10000;
       const approvedUsage = batchCalc ? batchCalc.totalUsageMl : 0;
       const forecastSplit = splitClientVolumetricFlasks(approvedUsage + pendingUsage);
-      const pendingRowsHtml = g.pendingItems.map(it => `
-        <li class="chem-prep-item-row" style="opacity:0.78; background:#fffbeb; border-color:#fde68a;">
-          <div class="chem-prep-item-left">
-            <input type="checkbox" disabled title="Approve booking first before locking prep batch">
-            <div>
-              <button type="button" class="chem-prep-receipt-link" onclick="openChemPrepReceiptModal(${it.rowNum})">${escapeHtml(it.bookingId)} &bull; ${escapeHtml(it.projectName)}</button>
-              <div style="font-size:11.5px; color:#92400e;">${escapeHtml(it.status)} &bull; ${escapeHtml(formatFrontendDate(it.date))} (${escapeHtml(it.period)})</div>
-            </div>
-          </div>
-          <div style="text-align:right; font-size:12px;">
-            <div>${escapeHtml(String(it.qty))} ${escapeHtml(it.unit)} @ ${escapeHtml(it.concentration)}</div>
-            <div style="color:#b45309; font-weight:700;">Forecast: +${escapeHtml(formatCompactClientNum(it.maxEqVolMl))} mL</div>
-          </div>
-        </li>
-      `).join('');
-      pendingHtml = `
-        <div class="chem-prep-block-title" style="color:#b45309;">Unapproved Forecast — PENDING / Clarification (${g.pendingItems.length}) &bull; Combined Forecast Flask: ${escapeHtml(forecastSplit.flaskSplitLabel)} (${escapeHtml(formatCompactClientNum(approvedUsage + pendingUsage))} mL)</div>
-        <ul class="chem-prep-list">${pendingRowsHtml}</ul>
-      `;
+      const pendingRowsHtml = g.pendingItems.map(it => ("\n        <li class=\"chem-prep-item-row\" style=\"opacity:0.78; background:#fffbeb; border-color:#fde68a;\">\n          <div class=\"chem-prep-item-left\">\n            <input type=\"checkbox\" disabled title=\"Approve booking first before locking prep batch\">\n            <div>\n              <button type=\"button\" class=\"chem-prep-receipt-link\" onclick=\"openChemPrepReceiptModal(" + (it.rowNum) + ")\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n              <div style=\"font-size:11.5px; color:#92400e;\">" + (escapeHtml(it.status)) + " &bull; " + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ")<\/div>\n            <\/div>\n          <\/div>\n          <div style=\"text-align:right; font-size:12px;\">\n            <div>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + " @ " + (escapeHtml(it.concentration)) + "<\/div>\n            <div style=\"color:#b45309; font-weight:700;\">Forecast: +" + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL<\/div>\n          <\/div>\n        <\/li>\n      ")).join('');
+      pendingHtml = ("\n        <div class=\"chem-prep-block-title\" style=\"color:#b45309;\">Unapproved Forecast \u2014 PENDING / Clarification (" + (g.pendingItems.length) + ") &bull; Combined Forecast Flask: " + (escapeHtml(forecastSplit.flaskSplitLabel)) + " (" + (escapeHtml(formatCompactClientNum(approvedUsage + pendingUsage))) + " mL)<\/div>\n        <ul class=\"chem-prep-list\">" + (pendingRowsHtml) + "<\/ul>\n      ");
     }
 
-    return `
-      <div class="chem-prep-card" data-chem-key="${escapeHtml(g.chemKey)}">
-        <div class="chem-prep-card-header">
-          <div>
-            <div style="font-size:15.5px; font-weight:800; color:#0f3d68;">${renderChemNameWithHazcard(g.chemicalName, meta)}${formulaBadge}</div>
-            <div style="font-size:12px; color:#475569; margin-top:2px;">${cabinetBadge} &bull; CLEAPSS Max Conc: <b>${escapeHtml(maxDisplay)}</b></div>
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <span class="status-tag st-APPROVED">${g.activeItems.length} Unprepped</span>
-            <span class="status-tag st-PENDING">${g.lockedBatches.length} Logged Batch${g.lockedBatches.length === 1 ? '' : 'es'}</span>
-          </div>
-        </div>
-        ${lockedHtml}
-        ${activeHtml}
-        ${pendingHtml}
-      </div>
-    `;
+    return ("\n      <div class=\"chem-prep-card\" data-chem-key=\"" + (escapeHtml(g.chemKey)) + "\">\n        <div class=\"chem-prep-card-header\">\n          <div>\n            <div style=\"font-size:15.5px; font-weight:800; color:#0f3d68;\">" + (renderChemNameWithHazcard(g.chemicalName, meta)) + (formulaBadge) + "<\/div>\n            <div style=\"font-size:12px; color:#475569; margin-top:2px;\">" + (cabinetBadge) + " &bull; CLEAPSS Max Conc: <b>" + (escapeHtml(maxDisplay)) + "<\/b><\/div>\n          <\/div>\n          <div style=\"display:flex; gap:6px; flex-wrap:wrap;\">\n            <span class=\"status-tag st-APPROVED\">" + (g.activeItems.length) + " Unprepped<\/span>\n            <span class=\"status-tag st-PENDING\">" + (g.lockedBatches.length) + " Logged Batch" + (g.lockedBatches.length === 1 ? '' : 'es') + "<\/span>\n          <\/div>\n        <\/div>\n        " + (lockedHtml) + "\n        " + (activeHtml) + "\n        " + (pendingHtml) + "\n      <\/div>\n    ");
   }
 
   function onChemPrepSelectionChange(groupIdx, itemKey, isChecked) {
@@ -2335,11 +2134,11 @@
     }
 
     const summaryMsg =
-      `Mark batch prepared & lock ${selectedActive.length} request(s) for ${g.chemicalName}?\n\n` +
-      `• Solute / Stock: ${batchCalc.soluteUsedText}\n` +
-      `• Volumetric Flask(s): ${batchCalc.flaskSplitLabel} (${batchCalc.totalPreparedMl}mL)\n` +
-      `• Actual Usage: ${formatCompactClientNum(batchCalc.totalUsageMl)}mL\n` +
-      `• Remaining Surplus: ${formatCompactClientNum(batchCalc.remainingMl)}mL`;
+      ("Mark batch prepared & lock " + (selectedActive.length) + " request(s) for " + (g.chemicalName) + "?\n\n") +
+      ("\u2022 Solute / Stock: " + (batchCalc.soluteUsedText) + "\n") +
+      ("\u2022 Volumetric Flask(s): " + (batchCalc.flaskSplitLabel) + " (" + (batchCalc.totalPreparedMl) + "mL)\n") +
+      ("\u2022 Actual Usage: " + (formatCompactClientNum(batchCalc.totalUsageMl)) + "mL\n") +
+      ("\u2022 Remaining Surplus: " + (formatCompactClientNum(batchCalc.remainingMl)) + "mL");
 
     showConfirmModal('Confirm Chemical Preparation Batch', summaryMsg, {
       isConfirm: true,
@@ -2347,7 +2146,7 @@
       okText: 'Mark Prepared & Lock'
     }).then(confirmed => {
       if (!confirmed) return;
-      showGlobalSpinner('Recording Chemical Prep Batch...', `Locking ${selectedActive.length} request(s) for ${g.chemicalName}...`);
+      showGlobalSpinner('Recording Chemical Prep Batch...', ("Locking " + (selectedActive.length) + " request(s) for " + (g.chemicalName) + "..."));
       callServer('apiSubmitChemicalPrepBatch', {
         chemicalName: g.chemicalName,
         requests: selectedActive.map(it => ({ rowNum: it.rowNum, chemIdx: it.chemIdx }))
@@ -2376,7 +2175,7 @@
       openChemPrepReceiptModal(rec.rowNum);
       return;
     }
-    showAlertModal('Receipt Archived', `Booking ${bookingId} is no longer in the active Queue.`, 'info');
+    showAlertModal('Receipt Archived', ("Booking " + (bookingId) + " is no longer in the active Queue."), 'info');
   }
 
   function openChemPrepReceiptModal(rowNum) {
@@ -2389,43 +2188,24 @@
     const subEl = document.getElementById('prepReceiptSub');
     const bodyEl = document.getElementById('prepReceiptBody');
 
-    if (titleEl) titleEl.innerText = `🧾 Receipt: ${rec.bookingId} — ${rec.projectName}`;
-    if (subEl) subEl.innerText = `${formatFrontendDate(rec.date)} (${rec.period}) • Room: ${rec.labRoom || 'TBD'} • Supervisor: ${getSupervisorDisplayName(rec.supervisor) || 'TBD'}`;
+    if (titleEl) titleEl.innerText = ("\ud83e\uddfe Receipt: " + (rec.bookingId) + " \u2014 " + (rec.projectName));
+    if (subEl) subEl.innerText = ("" + (formatFrontendDate(rec.date)) + " (" + (rec.period) + ") \u2022 Room: " + (rec.labRoom || 'TBD') + " \u2022 Supervisor: " + (getSupervisorDisplayName(rec.supervisor) || 'TBD'));
 
     setModalDocLinkBtn('prepReceiptDocLink', rec.docUrl, false);
 
     const eqRows = (rec.equipment || []).map(eq =>
-      `<li><b>${escapeHtml(eq.name)}</b> &times; ${escapeHtml(String(eq.qty))} — <i>${isClientLabRequest(eq.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(eq.approval || 'Pending')})${eq.remark ? ` — ${escapeHtml(eq.remark)}` : ''}</li>`
-    ).join('') || '<li style="color:#64748b;">None</li>';
+      ("<li><b>" + (escapeHtml(eq.name)) + "<\/b> &times; " + (escapeHtml(String(eq.qty))) + " \u2014 <i>" + (isClientLabRequest(eq.fromLab) ? 'Ask lab' : 'Own') + "<\/i> (" + (escapeHtml(eq.approval || 'Pending')) + ")" + (eq.remark ? (" \u2014 " + (escapeHtml(eq.remark))) : '') + "<\/li>")
+    ).join('') || '<li style="color:#64748b;">None<\/li>';
 
     const chRows = (rec.chemicals || []).map(ch => {
-      const concStr = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
-      const lockStr = ch.prepBatchId ? ` <span class="status-tag st-APPROVED">Locked: ${escapeHtml(ch.prepBatchId)}</span>` : '';
+      const concStr = ch.desiredConcValue ? ("" + (ch.desiredConcValue) + " " + (ch.desiredConcUnit || '')).trim() : (ch.concentration || '');
+      const lockStr = ch.prepBatchId ? (" <span class=\"status-tag st-APPROVED\">Locked: " + (escapeHtml(ch.prepBatchId)) + "<\/span>") : '';
       const badgeHtml = computeClientRevChemTaltBadgeHtml(ch);
-      return `<li><b>${renderChemNameWithHazcard(ch.name)}</b> (${escapeHtml(String(ch.qty))} ${escapeHtml(ch.unit || '')}${concStr ? ` @ ${escapeHtml(concStr)}` : ''}) — <i>${isClientLabRequest(ch.fromLab) ? 'Ask lab' : 'Own'}</i> (${escapeHtml(ch.approval || 'Pending')})${lockStr}${badgeHtml}</li>`;
-    }).join('') || '<li style="color:#64748b;">None</li>';
+      return ("<li><b>" + (renderChemNameWithHazcard(ch.name)) + "<\/b> (" + (escapeHtml(String(ch.qty))) + " " + (escapeHtml(ch.unit || '')) + (concStr ? (" @ " + (escapeHtml(concStr))) : '') + ") \u2014 <i>" + (isClientLabRequest(ch.fromLab) ? 'Ask lab' : 'Own') + "<\/i> (" + (escapeHtml(ch.approval || 'Pending')) + ")" + (lockStr) + (badgeHtml) + "<\/li>");
+    }).join('') || '<li style="color:#64748b;">None<\/li>';
 
     if (bodyEl) {
-      bodyEl.innerHTML = `
-        <div class="review-meta-grid">
-          <div><div class="meta-label">Project / Grade</div><div class="meta-val">${escapeHtml(rec.projectId)} (${escapeHtml(rec.grade || '-')})</div></div>
-          <div><div class="meta-label">Teacher / Advisor</div><div class="meta-val">${escapeHtml(rec.teacher || '-')}</div></div>
-          <div><div class="meta-label">Students</div><div class="meta-val">${escapeHtml(rec.members || '-')}</div></div>
-          <div><div class="meta-label">Status</div><div class="meta-val"><span class="status-tag ${getStatusTagClass(rec.status)}">${escapeHtml(rec.status)}</span></div></div>
-        </div>
-        <div class="review-section-card" style="margin-bottom:8px;">
-          <div class="review-sec-title">Equipment</div>
-          <ul style="margin:4px 0 0 18px; padding:0;">${eqRows}</ul>
-        </div>
-        <div class="review-section-card" style="margin-bottom:8px;">
-          <div class="review-sec-title">Chemicals</div>
-          <ul style="margin:4px 0 0 18px; padding:0;">${chRows}</ul>
-        </div>
-        <div class="grid-2" style="margin-bottom:0;">
-          <div class="review-section-card"><div class="review-sec-title">Procedure</div><div class="review-sec-body">${escapeHtml(rec.procedure || '-')}</div></div>
-          <div class="review-section-card"><div class="review-sec-title">Waste Disposal &amp; Notes</div><div class="review-sec-body">${renderClientWasteDisposalHtml(rec.wasteDisposal)}${rec.notes ? `<div style="margin-top:6px;"><b>Notes:</b> ${escapeHtml(rec.notes)}</div>` : ''}</div></div>
-        </div>
-      `;
+      bodyEl.innerHTML = ("\n        <div class=\"review-meta-grid\">\n          <div><div class=\"meta-label\">Project / Grade<\/div><div class=\"meta-val\">" + (escapeHtml(rec.projectId)) + " (" + (escapeHtml(rec.grade || '-')) + ")<\/div><\/div>\n          <div><div class=\"meta-label\">Teacher / Advisor<\/div><div class=\"meta-val\">" + (escapeHtml(rec.teacher || '-')) + "<\/div><\/div>\n          <div><div class=\"meta-label\">Students<\/div><div class=\"meta-val\">" + (escapeHtml(rec.members || '-')) + "<\/div><\/div>\n          <div><div class=\"meta-label\">Status<\/div><div class=\"meta-val\"><span class=\"status-tag " + (getStatusTagClass(rec.status)) + "\">" + (escapeHtml(rec.status)) + "<\/span><\/div><\/div>\n        <\/div>\n        <div class=\"review-section-card\" style=\"margin-bottom:8px;\">\n          <div class=\"review-sec-title\">Equipment<\/div>\n          <ul style=\"margin:4px 0 0 18px; padding:0;\">" + (eqRows) + "<\/ul>\n        <\/div>\n        <div class=\"review-section-card\" style=\"margin-bottom:8px;\">\n          <div class=\"review-sec-title\">Chemicals<\/div>\n          <ul style=\"margin:4px 0 0 18px; padding:0;\">" + (chRows) + "<\/ul>\n        <\/div>\n        <div class=\"grid-2\" style=\"margin-bottom:0;\">\n          <div class=\"review-section-card\"><div class=\"review-sec-title\">Procedure<\/div><div class=\"review-sec-body\">" + (escapeHtml(rec.procedure || '-')) + "<\/div><\/div>\n          <div class=\"review-section-card\"><div class=\"review-sec-title\">Waste Disposal &amp; Notes<\/div><div class=\"review-sec-body\">" + (renderClientWasteDisposalHtml(rec.wasteDisposal)) + (rec.notes ? ("<div style=\"margin-top:6px;\"><b>Notes:<\/b> " + (escapeHtml(rec.notes)) + "<\/div>") : '') + "<\/div><\/div>\n        <\/div>\n      ");
     }
 
     const modal = document.getElementById('chemPrepReceiptModal');
@@ -2442,39 +2222,16 @@
     if (!box) return;
     const logs = Array.isArray(APP_DATA && APP_DATA.chemicalPrepLogs) ? APP_DATA.chemicalPrepLogs : [];
     if (logs.length === 0) {
-      box.innerHTML = '<div style="color:#64748b; font-size:13px;">No chemical preparation batches logged yet.</div>';
+      box.innerHTML = '<div style="color:#64748b; font-size:13px;">No chemical preparation batches logged yet.<\/div>';
       return;
     }
     const totalPrepared = logs.reduce((s, b) => s + (Number(b.totalPreparedMl) || 0), 0);
     const totalUsed = logs.reduce((s, b) => s + (Number(b.totalUsageMl) || 0), 0);
     const totalRem = logs.reduce((s, b) => s + (Number(b.remainingMl) || 0), 0);
 
-    const kpiHtml = `
-      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-        <span class="day-meta-tag">Prep Batches: <b>${logs.length}</b></span>
-        <span class="day-meta-tag">Total Prepared: <b>${escapeHtml(formatCompactClientNum(totalPrepared))} mL</b></span>
-        <span class="day-meta-tag">Student Actual Usage: <b>${escapeHtml(formatCompactClientNum(totalUsed))} mL</b></span>
-        <span class="day-meta-tag">Remaining Surplus: <b>${escapeHtml(formatCompactClientNum(totalRem))} mL</b></span>
-      </div>
-    `;
-    const rowsHtml = logs.slice(0, 20).map(b => `
-      <tr>
-        <td style="white-space:nowrap;"><b>${escapeHtml(b.batchId)}</b><br><span style="font-size:11px; color:#64748b;">${escapeHtml(b.preparedAt)}</span></td>
-        <td>${escapeHtml(b.chemicalName)} ${b.formula ? `(${escapeHtml(b.formula)})` : ''}</td>
-        <td>${escapeHtml(b.targetMaxConc)}</td>
-        <td>${escapeHtml(b.flaskSplit)}</td>
-        <td>${escapeHtml(b.soluteUsedText)}</td>
-        <td>${escapeHtml(formatCompactClientNum(b.totalUsageMl))} mL / ${escapeHtml(formatCompactClientNum(b.remainingMl))} mL</td>
-      </tr>
-    `).join('');
+    const kpiHtml = ("\n      <div style=\"display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;\">\n        <span class=\"day-meta-tag\">Prep Batches: <b>" + (logs.length) + "<\/b><\/span>\n        <span class=\"day-meta-tag\">Total Prepared: <b>" + (escapeHtml(formatCompactClientNum(totalPrepared))) + " mL<\/b><\/span>\n        <span class=\"day-meta-tag\">Student Actual Usage: <b>" + (escapeHtml(formatCompactClientNum(totalUsed))) + " mL<\/b><\/span>\n        <span class=\"day-meta-tag\">Remaining Surplus: <b>" + (escapeHtml(formatCompactClientNum(totalRem))) + " mL<\/b><\/span>\n      <\/div>\n    ");
+    const rowsHtml = logs.slice(0, 20).map(b => ("\n      <tr>\n        <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(b.batchId)) + "<\/b><br><span style=\"font-size:11px; color:#64748b;\">" + (escapeHtml(b.preparedAt)) + "<\/span><\/td>\n        <td>" + (escapeHtml(b.chemicalName)) + " " + (b.formula ? ("(" + (escapeHtml(b.formula)) + ")") : '') + "<\/td>\n        <td>" + (escapeHtml(b.targetMaxConc)) + "<\/td>\n        <td>" + (escapeHtml(b.flaskSplit)) + "<\/td>\n        <td>" + (escapeHtml(b.soluteUsedText)) + "<\/td>\n        <td>" + (escapeHtml(formatCompactClientNum(b.totalUsageMl))) + " mL / " + (escapeHtml(formatCompactClientNum(b.remainingMl))) + " mL<\/td>\n      <\/tr>\n    ")).join('');
 
-    box.innerHTML = kpiHtml + `
-      <div class="table-responsive">
-        <table>
-          <thead><tr><th>Batch ID</th><th>Chemical</th><th>Max Conc</th><th>Flask(s)</th><th>Solute / Stock</th><th>Usage / Remaining</th></tr></thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </div>
-    `;
+    box.innerHTML = kpiHtml + ("\n      <div class=\"table-responsive\">\n        <table>\n          <thead><tr><th>Batch ID<\/th><th>Chemical<\/th><th>Max Conc<\/th><th>Flask(s)<\/th><th>Solute / Stock<\/th><th>Usage / Remaining<\/th><\/tr><\/thead>\n          <tbody>" + (rowsHtml) + "<\/tbody>\n        <\/table>\n      <\/div>\n    ");
   }
 </script>

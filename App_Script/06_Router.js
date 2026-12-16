@@ -1,7 +1,7 @@
 /**
  * @file 06_Router.js
  * @purpose Web App entry point, HTML includer, shared RPC envelope executor, initial payload builder, tutorial status, stock check & internal workbook audit.
- * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminSaveGChatWebhook, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot
+ * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminSaveGChatWebhook, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Projects, Student!Schedule, Student!Supervisors, Student!Lab Inventory, Backend!Config, Backend!Queue, Backend!Logs, Backend!Stats, Backend!TutorialStatus
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -139,11 +139,17 @@ function doGet(e) {
 
 /**
  * HTML Partial Inclusion Helper
+ * Evaluates scriptlet templates only for Header/Footer; serves static/script partials directly.
  * @param {string} filename
  * @returns {string}
  */
 function include(filename) {
-  const t = HtmlService.createTemplateFromFile(filename);
+  const name = String(filename || '').trim();
+  const usesScriptlets = name === 'Header' || name === 'Footer';
+  if (!usesScriptlets && typeof HtmlService.createHtmlOutputFromFile === 'function') {
+    return HtmlService.createHtmlOutputFromFile(name).getContent();
+  }
+  const t = HtmlService.createTemplateFromFile(name);
   t.appVersion = ECOSYSTEM_CONFIG.APP_VERSION;
   t.appName = ECOSYSTEM_CONFIG.APP_NAME;
   t.ECOSYSTEM_CONFIG = ECOSYSTEM_CONFIG;
@@ -530,7 +536,8 @@ function apiGetInitialAppData() {
           docUrl: rec.docUrl,
           feedback: rec.feedback,
           tabTitle: rec.tabTitle,
-          subject: rec.subject
+          subject: rec.subject,
+          openSlots: rec.openSlots
         };
         if (hasQueueVisibility || isOwnerProject) {
           publicItem.equipment = rec.equipment;
@@ -619,6 +626,7 @@ function apiGetInitialAppData() {
       taltRadioOrder: ECOSYSTEM_CONFIG.TALT_RADIO_ORDER,
       inventory: inventory,
       rooms: ECOSYSTEM_CONFIG.LAB_ROOMS,
+      maxProjectsPerRoom: Number(cfg.MAX_PROJECTS_PER_ROOM) || 3,
       labClassSubjects: ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS,
       riskTopics: ECOSYSTEM_CONFIG.RISK_TOPICS,
       periodLunchLabels: ECOSYSTEM_CONFIG.PERIOD_LUNCH_LABELS,
@@ -726,7 +734,7 @@ function serializeAdminExportCategory_(category) {
   if (cat === 'student_bookings' || cat === 'lab_classes') {
     const qSheet = backendSS.getSheetByName('Queue');
     if (qSheet && qSheet.getLastRow() >= 2) {
-      const width = Math.max(24, qSheet.getLastColumn ? qSheet.getLastColumn() : 24);
+      const width = Math.max(25, qSheet.getLastColumn ? qSheet.getLastColumn() : 25);
       const rows = qSheet.getRange(2, 1, qSheet.getLastRow() - 1, width).getValues();
       records = rows
         .map((r, i) => parseQueueRow_(r, i + 2))
@@ -1040,7 +1048,8 @@ function apiAdminCommitImportData(pin, category, jsonText) {
               JSON.stringify(Array.isArray(rec.clarificationLog) ? rec.clarificationLog : []),
               sanitizeFormulaCell_(String(rec.subject || '')),
               JSON.stringify(Array.isArray(rec.riskAssessment) ? rec.riskAssessment : []),
-              String(rec.sourceBookingId || '').trim()
+              String(rec.sourceBookingId || '').trim(),
+              (rec.openSlots !== null && rec.openSlots !== undefined && Number(rec.openSlots) > 0) ? Number(rec.openSlots) : ''
             ]);
             addedCount++;
             rebuildPairs.add(`${d}|${p}`);

@@ -4,7 +4,7 @@
    * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff) plus non-persisting section ? help triggers on Booking Form.
    * @exports getTutorialTrackKey, getTutorialLocalStorageKey, hasCompletedTutorial, markTutorialDone, resolveTutorialSteps, handleTutorialKeydown, updateTutorialSpotlightPosition, renderTutorialStep, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
    * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
    */
 
   const TUTORIAL_STEPS_BY_TRACK = {
@@ -14,7 +14,7 @@
         navBtnId: 'navWeekBtn',
         targetSelector: '#weekGridContainer',
         title: 'Weekly Calendar & Green Navigation',
-        description: 'View open rooms and scheduled bookings Monday–Friday. Color badges show Open (Blue), Pending (Yellow), Approved (Green), and Curriculum Lab Classes (Red). Use the green This Week pill between < Prev Week and Next Week > anytime.',
+        description: 'View open rooms and scheduled bookings Monday\u2013Friday. Color badges show Open (Blue), Pending (Yellow), Approved (Green), and Curriculum Lab Classes (Red). Use the green This Week pill between < Prev Week and Next Week > anytime.',
         tip: 'Click any blue "+ Click to Book" slot to pre-fill Date & Period, or click the circular Refresh icon next to ? for live updates.'
       },
       {
@@ -75,7 +75,7 @@
         navBtnId: 'navWeekBtn',
         targetSelector: '#weekGridContainer',
         title: 'Weekly Lab Schedule Overview',
-        description: 'Monitor upcoming student Science Fair reservations and scheduled Lab Classes Monday–Friday in read-only mode.',
+        description: 'Monitor upcoming student Science Fair reservations and scheduled Lab Classes Monday\u2013Friday in read-only mode.',
         tip: 'Use < Prev Week, the green This Week pill, and Next Week > to check supervision dates.'
       },
       {
@@ -99,7 +99,7 @@
         navBtnId: 'navLogsBtn',
         targetSelector: '#logsTab',
         title: 'Compact Booking Logs & Details Auto-Scroll',
-        description: 'Filter history by project, grade, period, or status (including Expired). Rows stay compact; click Expand ↗ on Equipment, Chemicals, or Feedback (or View Details) to jump right to that section inside the Booking Modal.',
+        description: 'Filter history by project, grade, period, or status (including Expired). Rows stay compact; click Expand \u2197 on Equipment, Chemicals, or Feedback (or View Details) to jump right to that section inside the Booking Modal.',
         tip: 'Click any Tab ID badge to open the formatted Google Doc booking tab (with Risk Assessment table).'
       },
       {
@@ -126,7 +126,7 @@
         targetSelector: '#userBadge',
         title: 'Staff Role, Hidden My Bookings & Simulator',
         description: 'In Staff Admin View, "My Bookings" is hidden to keep navigation focused while giving you all 4 periods and lead-time bypass.',
-        tip: 'Click your email badge anytime to toggle "Viewing as Student ⇄" (which restores My Bookings and switches ? to the Student guide!).'
+        tip: 'Click your email badge anytime to toggle "Viewing as Student \u21c4" (which restores My Bookings and switches ? to the Student guide!).'
       },
       {
         tabId: 'calTab',
@@ -134,7 +134,7 @@
         targetSelector: '#dailyTableWrapper',
         title: 'Daily Room Matrix, Green Today & 3-Line Space Alerts',
         description: 'Inspect Chem Lab 2, Bio Lab 1, and Bio Lab 2 side-by-side using <, green Today, and >. Real-time Google Chat webhooks now post shortened 3-line alerts, while TALT email receives the 7 AM Daily Digest.',
-        tip: 'Click "+ Book / Manage" in any room cell to pre-select that date, period, and room, or hit Refresh (↻) next to ?.'
+        tip: 'Click "+ Book / Manage" in any room cell to pre-select that date, period, and room, or hit Refresh (\u21bb) next to ?.'
       },
       {
         tabId: 'approveTab',
@@ -157,7 +157,7 @@
         navBtnId: 'navBlockBtn',
         targetSelector: '#taltTab',
         title: 'Block Out & Manage Curriculum Lab Classes',
-        description: 'Select multiple Mon–Fri slots (no room is preselected by default), choose from the 17-option Subject dropdown (or mass-edit Subject by Title), and lock as UNAVAILABLE (initially assigned to "Staff").',
+        description: 'Select multiple Mon\u2013Fri slots (no room is preselected by default), choose from the 17-option Subject dropdown (or mass-edit Subject by Title), and lock as UNAVAILABLE (initially assigned to "Staff").',
         tip: 'Manage, reschedule, release, or reassign existing BLK- slots in the Currently Booked Lab Class Slots manager below.'
       },
       {
@@ -165,7 +165,7 @@
         navBtnId: 'navLogsBtn',
         targetSelector: '#logsTab',
         title: 'Booking Logs: Compact Rows, Bulk Actions & PIN Edits',
-        description: 'Rows clamp Equipment/Chemicals/Feedback to 2–3 lines — click Expand ↗ or PIN-free Details to jump directly to that section in the modal. Use checkboxes for Bulk Assign TALT / Set Subject / Release (BLK- only) or Bulk Reject (0 notifications; NO Bulk Approve).',
+        description: 'Rows clamp Equipment/Chemicals/Feedback to 2\u20133 lines \u2014 click Expand \u2197 or PIN-free Details to jump directly to that section in the modal. Use checkboxes for Bulk Assign TALT / Set Subject / Release (BLK- only) or Bulk Reject (0 notifications; NO Bulk Approve).',
         tip: 'Deleting BLK- Lab Classes & inline Booking Log edits require the Admin PIN (student bookings cannot be deleted). Past-date NEEDS CLARIFICATION auto-expires to EXPIRED.'
       },
       {
@@ -181,7 +181,7 @@
         navBtnId: 'navWeekBtn',
         targetSelector: '#btnOnboardingGuide',
         title: 'Refresh Data & Replay Role Tour',
-        description: 'Use the circular Refresh button (↻) beside ? to reload sheet state cleanly, or click ? to replay the Staff (or Simulator Student) tour.',
+        description: 'Use the circular Refresh button (\u21bb) beside ? to reload sheet state cleanly, or click ? to replay the Staff (or Simulator Student) tour.',
         tip: 'All returning users restart the updated walkthrough once per major version.'
       },
       {
@@ -227,7 +227,7 @@
       targetSelector: '#riskAssessmentSectionWrap',
       title: 'Risk Assessment: 6 Hazard Topics & Examples',
       description: 'Use each row\'s subtitle & example to describe the specific Risk and safety Measure for hazards present in your session (Chemical, Thermal, Sharps & Glassware, Biological & Microbial, Electrical, Mechanical & Physical Hazards).',
-      tip: 'Leave rows blank if a hazard does not apply — Google Docs automatically records blank Risk/Measure entries as "Students haven\'t identified the relevant risk" / "a safety measure".'
+      tip: 'Leave rows blank if a hazard does not apply \u2014 Google Docs automatically records blank Risk/Measure entries as "Students haven\'t identified the relevant risk" / "a safety measure".'
     }
   };
 
@@ -269,7 +269,7 @@
   function getTutorialLocalStorageKey(track) {
     const data = window.APP_DATA || {};
     const email = String(data.userEmail || 'anonymous').toLowerCase().trim();
-    return `scifair_tut_v2:${email}:${track}`;
+    return ("scifair_tut_v2:" + (email) + ":" + (track));
   }
 
   function hasCompletedTutorial(track) {
@@ -466,14 +466,14 @@
       trackBadge.innerText = t === 'staff' ? 'Staff Guide' : (t === 'teacher' ? 'Teacher Guide' : 'Student Guide');
       trackBadge.classList.toggle('track-staff', t === 'staff' || t === 'teacher');
     }
-    if (stepCounter) stepCounter.innerText = `Step ${stepIdx + 1} of ${steps.length}`;
+    if (stepCounter) stepCounter.innerText = ("Step " + (stepIdx + 1) + " of " + (steps.length));
     if (titleEl) titleEl.innerText = step.title;
     if (descEl) descEl.innerText = step.description;
     if (tipEl) tipEl.innerText = step.tip || '';
 
     if (prevBtn) prevBtn.disabled = (stepIdx === 0);
     if (nextBtn) {
-      nextBtn.innerText = (stepIdx === steps.length - 1) ? 'Finish Tour ✓' : 'Next →';
+      nextBtn.innerText = (stepIdx === steps.length - 1) ? 'Finish Tour \u2713' : 'Next \u2192';
     }
 
     if (dotsBox) {
@@ -482,7 +482,7 @@
         const dot = document.createElement('button');
         dot.type = 'button';
         dot.className = 'tutorial-dot' + (i === stepIdx ? ' active' : '');
-        dot.setAttribute('aria-label', `Go to tutorial step ${i + 1}`);
+        dot.setAttribute('aria-label', ("Go to tutorial step " + (i + 1)));
         dot.onclick = (function(idx) {
           return function() { renderTutorialStep(idx); };
         })(i);
@@ -557,7 +557,7 @@
 
     ['student', 'teacher', 'staff'].forEach(t => {
       try {
-        localStorage.removeItem(`scifair_tut_v1:${email}:${t}`);
+        localStorage.removeItem(("scifair_tut_v1:" + (email) + ":" + (t)));
       } catch (e) {}
     });
     data.tutorialStatus = { studentDone: false, teacherDone: false, staffDone: false };
@@ -573,7 +573,7 @@
         .withSuccessHandler(function(res) {
           if (btn) {
             btn.disabled = false;
-            btn.innerText = '🎓 Reset My Onboarding Tutorial';
+            btn.innerText = '\ud83c\udf93 Reset My Onboarding Tutorial';
           }
           if (res && res.ok && res.data && window.APP_DATA) {
             window.APP_DATA.tutorialStatus = res.data;
@@ -585,7 +585,7 @@
         .withFailureHandler(function(err) {
           if (btn) {
             btn.disabled = false;
-            btn.innerText = '🎓 Reset My Onboarding Tutorial';
+            btn.innerText = '\ud83c\udf93 Reset My Onboarding Tutorial';
           }
           const msg = 'Error resetting tutorial: ' + (err && err.message ? err.message : 'Unknown error');
           if (typeof showAlertModal === 'function') showAlertModal('Tutorial Reset Error', msg, 'error');
@@ -594,7 +594,7 @@
     } else {
       if (btn) {
         btn.disabled = false;
-        btn.innerText = '🎓 Reset My Onboarding Tutorial';
+        btn.innerText = '\ud83c\udf93 Reset My Onboarding Tutorial';
       }
       if (typeof closeStealthModal === 'function') closeStealthModal();
       startGuidedTutorial({ manual: false });

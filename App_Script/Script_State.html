@@ -2,9 +2,9 @@
   /**
    * @file Script_State.html
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
-   * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, formatDateYMD, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab
+   * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, getActiveSchoolWeekMonday, formatDateYMD, findClientInventoryMeta, getClientInventoryUnits, formatClientItemQtyWithUnit, sortClientItemsByInventoryOrder, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab, maskSupervisorEmailsInText, isClientDistilledWater, hasClientAutoclaveOrIncubator, isClientInventoryListed, parseClientWasteDisposal, renderClientWasteDisposalHtml, handleClarifyTextareaKeydown, formatClientItemAvailability, renderClientRiskAssessmentTable, refreshAppFromHeader
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
    */
 
   let APP_DATA = {};
@@ -82,7 +82,7 @@
       if (category && String(i.category || '').toLowerCase() !== String(category).toLowerCase()) return false;
       const n = String(i.name || '').trim().toLowerCase();
       const f = String(i.formula || '').trim().toLowerCase();
-      return n === clean || (f && `${n} (${f})` === clean);
+      return n === clean || (f && ("" + (n) + " (" + (f) + ")") === clean);
     });
   }
 
@@ -108,11 +108,11 @@
   function renderClientWasteDisposalHtml(raw) {
     const parsed = parseClientWasteDisposal(raw);
     if (parsed.isStructured && parsed.rows.length > 0) {
-      return '<div class="table-responsive"><table class="waste-table" style="font-size:12px; margin-top:4px;"><thead><tr><th>Waste Item</th><th>Treatment / Neutralization</th><th>How to Dispose?</th></tr></thead><tbody>' +
-        parsed.rows.map(w => `<tr><td><b>${escapeHtml(w.item || '-')}</b></td><td>${escapeHtml(w.treatment || '-')}</td><td>${escapeHtml(w.disposal || '-')}</td></tr>`).join('') +
-        '</tbody></table></div>';
+      return '<div class="table-responsive"><table class="waste-table" style="font-size:12px; margin-top:4px;"><thead><tr><th>Waste Item<\/th><th>Treatment / Neutralization<\/th><th>How to Dispose?<\/th><\/tr><\/thead><tbody>' +
+        parsed.rows.map(w => ("<tr><td><b>" + (escapeHtml(w.item || '-')) + "<\/b><\/td><td>" + (escapeHtml(w.treatment || '-')) + "<\/td><td>" + (escapeHtml(w.disposal || '-')) + "<\/td><\/tr>")).join('') +
+        '<\/tbody><\/table><\/div>';
     }
-    return `<div style="white-space:pre-wrap; color:#334155;">${escapeHtml(parsed.legacyText || '-')}</div>`;
+    return ("<div style=\"white-space:pre-wrap; color:#334155;\">" + (escapeHtml(parsed.legacyText || '-')) + "<\/div>");
   }
 
   function handleClarifyTextareaKeydown(e) {
@@ -138,7 +138,7 @@
       return { label: 'Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
     }
     if (app === 'Declined') {
-      return { label: 'Declined — Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
+      return { label: 'Declined \u2014 Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
     }
     if (app === 'Approved') {
       return { label: 'Lab can provide (Approved)', isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
@@ -155,7 +155,7 @@
     {
       topic: 'Thermal (Heat & Cold) Hazards',
       sub: 'Hotplates, boiling liquids, open flames, autoclaves, or dry ice/cryogens.',
-      example: 'Risk: Hotplate/beaker >100°C burn | Measure: Use heat-proof gloves & tongs; keep cords clear'
+      example: 'Risk: Hotplate/beaker >100\u00b0C burn | Measure: Use heat-proof gloves & tongs; keep cords clear'
     },
     {
       topic: 'Sharps & Glassware Hazards',
@@ -190,19 +190,9 @@
       const tLow = topic.toLowerCase();
       const match = list.find(e => e && String(e.topic || '').toLowerCase().trim() === tLow) || list[idx] || {};
       const guide = CLIENT_RISK_TOPIC_GUIDES[idx] || {};
-      const subHtml = guide.sub ? `<div class="risk-topic-sub">${escapeHtml(guide.sub)}</div>` : '';
-      const exHtml = guide.example ? `<div class="risk-topic-example"><strong>e.g.,</strong> ${escapeHtml(guide.example)}</div>` : '';
-      return `
-        <tr data-topic="${escapeHtml(topic)}">
-          <td>
-            <div class="risk-topic-title">${escapeHtml(topic)}</div>
-            ${subHtml}
-            ${exHtml}
-          </td>
-          <td><input type="text" class="risk-desc-inp" value="${escapeHtml(match.risk || '')}" placeholder="Describe hazard (or leave blank if N/A)"></td>
-          <td><input type="text" class="risk-measure-inp" value="${escapeHtml(match.measure || '')}" placeholder="Safety control / PPE (or leave blank)"></td>
-        </tr>
-      `;
+      const subHtml = guide.sub ? ("<div class=\"risk-topic-sub\">" + (escapeHtml(guide.sub)) + "<\/div>") : '';
+      const exHtml = guide.example ? ("<div class=\"risk-topic-example\"><strong>e.g.,<\/strong> " + (escapeHtml(guide.example)) + "<\/div>") : '';
+      return ("\n        <tr data-topic=\"" + (escapeHtml(topic)) + "\">\n          <td>\n            <div class=\"risk-topic-title\">" + (escapeHtml(topic)) + "<\/div>\n            " + (subHtml) + "\n            " + (exHtml) + "\n          <\/td>\n          <td><input type=\"text\" class=\"risk-desc-inp\" value=\"" + (escapeHtml(match.risk || '')) + "\" placeholder=\"Describe hazard (or leave blank if N/A)\"><\/td>\n          <td><input type=\"text\" class=\"risk-measure-inp\" value=\"" + (escapeHtml(match.measure || '')) + "\" placeholder=\"Safety control / PPE (or leave blank)\"><\/td>\n        <\/tr>\n      ");
     }).join('');
   }
 
@@ -252,9 +242,9 @@
     const idText = String(bookingId || '').trim() || '-';
     const safeUrl = safeDocUrl(docUrl);
     if (safeUrl !== '#' && !idText.startsWith('BLK-')) {
-      return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" class="booking-id-badge" title="Open Booking Tab in Google Docs">${escapeHtml(idText)} &#x2197;</a>`;
+      return ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" class=\"booking-id-badge\" title=\"Open Booking Tab in Google Docs\">" + (escapeHtml(idText)) + " &#x2197;<\/a>");
     }
-    return `<span class="booking-id-badge booking-id-muted">${escapeHtml(idText)}</span>`;
+    return ("<span class=\"booking-id-badge booking-id-muted\">" + (escapeHtml(idText)) + "<\/span>");
   }
 
   function showGlobalSpinner(title, sub) {
@@ -286,7 +276,7 @@
   function callServer(methodName, ...args) {
     return new Promise((resolve, reject) => {
       if (typeof google === 'undefined' || !google.script || !google.script.run || typeof google.script.run[methodName] !== 'function') {
-        reject(new Error(`RPC_UNAVAILABLE: ${methodName}`));
+        reject(new Error(("RPC_UNAVAILABLE: " + (methodName))));
         return;
       }
       let settled = false;
@@ -379,16 +369,10 @@
     }
 
     const toast = document.createElement('div');
-    toast.className = `app-toast toast-${safeType}`;
+    toast.className = ("app-toast toast-" + (safeType));
     if (toast.setAttribute) toast.setAttribute('role', 'status');
 
-    toast.innerHTML = `
-      <div class="toast-body-row">
-        <div class="toast-message">${escapeHtml(message)}</div>
-        <button type="button" class="toast-close-btn" aria-label="Dismiss notification">&times;</button>
-      </div>
-      <div class="toast-progress-track"><div class="toast-progress-fill"></div></div>
-    `;
+    toast.innerHTML = ("\n      <div class=\"toast-body-row\">\n        <div class=\"toast-message\">" + (escapeHtml(message)) + "<\/div>\n        <button type=\"button\" class=\"toast-close-btn\" aria-label=\"Dismiss notification\">&times;<\/button>\n      <\/div>\n      <div class=\"toast-progress-track\"><div class=\"toast-progress-fill\"><\/div><\/div>\n    ");
 
     let remaining = dwell;
     let startedAt = Date.now();
@@ -412,7 +396,7 @@
       }
       const fill = toast.querySelector ? toast.querySelector('.toast-progress-fill') : null;
       if (fill && fill.style) {
-        fill.style.transition = `transform ${ms}ms linear`;
+        fill.style.transition = ("transform " + (ms) + "ms linear");
         fill.style.transform = 'scaleX(0)';
       }
     };
@@ -423,7 +407,7 @@
       const fill = toast.querySelector ? toast.querySelector('.toast-progress-fill') : null;
       if (fill && fill.style) {
         fill.style.transition = 'none';
-        fill.style.transform = `scaleX(${Math.max(0.05, remaining / dwell)})`;
+        fill.style.transform = ("scaleX(" + (Math.max(0.05, remaining / dwell)) + ")");
       }
     };
 
@@ -469,7 +453,7 @@
 
     const tone = options.tone || (options.isConfirm ? 'warn' : 'info');
     const borderColor = tone === 'error' ? '#dc2626' : (tone === 'warn' ? '#d97706' : (tone === 'success' ? '#16a34a' : '#0f3d68'));
-    if (boxEl && boxEl.style) boxEl.style.borderTop = `4px solid ${borderColor}`;
+    if (boxEl && boxEl.style) boxEl.style.borderTop = ("4px solid " + (borderColor));
     if (titleEl) {
       titleEl.innerText = title || 'Notice';
       if (titleEl.style) titleEl.style.color = borderColor;
@@ -535,21 +519,105 @@
     const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     if (isNaN(d.getTime())) return dateStr;
     const mIdx = Number(parts[1]) - 1;
-    return `${DAY_SHORT[d.getDay()]}, ${MONTH_SHORT[mIdx]}-${parts[2]}`;
+    return ("" + (DAY_SHORT[d.getDay()]) + ", " + (MONTH_SHORT[mIdx]) + "-" + (parts[2]));
   }
 
   function getMondayOfDate(dateStr) {
     const parts = String(dateStr || '').split('-');
     const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     const day = d.getDay();
-    return new Date(d.getFullYear(), d.getMonth(), day === 0 ? d.getDate() + 1 : d.getDate() - (day - 1));
+    return new Date(d.getFullYear(), d.getMonth(), day === 0 ? d.getDate() - 6 : d.getDate() - (day - 1));
+  }
+
+  function getActiveSchoolWeekMonday(todayStr, availableDates) {
+    if (!todayStr) return null;
+    const baseMon = getMondayOfDate(todayStr);
+    const avail = Array.isArray(availableDates) ? availableDates : [];
+    if (avail.length === 0) {
+      const parts = String(todayStr).split('-');
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      const day = d.getDay();
+      if (day === 6 || day === 0) {
+        return new Date(baseMon.getFullYear(), baseMon.getMonth(), baseMon.getDate() + 7);
+      }
+      return baseMon;
+    }
+    const thisFri = new Date(baseMon.getFullYear(), baseMon.getMonth(), baseMon.getDate() + 4);
+    const friStr = formatDateYMD(thisFri);
+    const hasRemainingThisWeek = avail.some(ds => ds >= todayStr && ds <= friStr);
+    if (hasRemainingThisWeek) return baseMon;
+    const nextAvail = avail.find(ds => ds > friStr);
+    if (nextAvail) return getMondayOfDate(nextAvail);
+    return baseMon;
+  }
+
+  function findClientInventoryMeta(rawName, category) {
+    const clean = String(rawName || '').trim().replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim().toLowerCase();
+    if (!clean || !APP_DATA || !Array.isArray(APP_DATA.inventory)) return null;
+    const catLower = category ? String(category).toLowerCase() : '';
+    return APP_DATA.inventory.find(i => {
+      if (!i || !i.name) return false;
+      if (catLower && String(i.category || '').toLowerCase() !== catLower) return false;
+      return String(i.name).trim().toLowerCase() === clean;
+    }) || null;
+  }
+
+  function getClientInventoryUnits(rawName, category) {
+    const meta = findClientInventoryMeta(rawName, category);
+    if (!meta) return [];
+    if (Array.isArray(meta.units) && meta.units.length > 0) return meta.units.slice();
+    const rawUnit = String(meta.unit || '').trim();
+    if (!rawUnit) return [];
+    return rawUnit.split(',').map(u => u.trim()).filter(Boolean);
+  }
+
+  function formatClientItemQtyWithUnit(item, isChem) {
+    if (!item) return '';
+    const q = item.qty != null ? String(item.qty).trim() : '';
+    const u = String(item.unit || '').trim() || (isChem ? (item.state === 'Liquid' ? 'mL' : 'g') : '');
+    return u ? ("" + (q) + " " + (u)).trim() : q;
+  }
+
+  function sortClientItemsByInventoryOrder(items, category) {
+    if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? items.slice() : [];
+    const orderMap = {};
+    if (APP_DATA && Array.isArray(APP_DATA.inventory)) {
+      const catLower = category ? String(category).toLowerCase() : '';
+      APP_DATA.inventory.forEach((inv, iIdx) => {
+        if (!inv || !inv.name) return;
+        if (catLower && String(inv.category || '').toLowerCase() !== catLower) return;
+        const k = String(inv.name).trim().toLowerCase();
+        if (orderMap[k] === undefined) {
+          orderMap[k] = Number.isFinite(Number(inv.sheetOrder)) ? Number(inv.sheetOrder) : (iIdx + 2);
+        }
+      });
+    }
+    const getTier = (it) => {
+      if (!it) return 3;
+      const app = String(it.approval || '').trim().toLowerCase();
+      if (app === 'declined') return 3;
+      if (isClientDistilledWater(it.name) || !isClientLabRequest(it.fromLab) || app === 'bring own') return 2;
+      if (app === 'approved') return 0;
+      return 1;
+    };
+    const getOrder = (it) => {
+      const clean = String((it && it.name) || '').trim().replace(/^\[(?:Prep|Clean up|Waste Disinfection)\]\s*/i, '').trim().toLowerCase();
+      return orderMap[clean] !== undefined ? orderMap[clean] : 999999;
+    };
+    return items.map((it, idx) => ({ it: it, idx: idx, tier: getTier(it), order: getOrder(it) }))
+      .sort((a, b) => {
+        if (a.tier !== b.tier) return a.tier - b.tier;
+        if (a.order !== b.order) return a.order - b.order;
+        return a.idx - b.idx;
+      })
+      .map(x => x.it);
   }
 
   function formatDateYMD(d) {
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     const dd = String(d.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+    return ("" + (yyyy) + "-" + (mm) + "-" + (dd));
   }
 
   function closeProjectPillDropdown() {
@@ -580,12 +648,7 @@
     }
 
     const curIdx = projSel ? String(projSel.value) : '0';
-    dd.innerHTML = projects.map((p, idx) => `
-      <button type="button" class="project-pill-opt ${String(idx) === curIdx ? 'active' : ''}" role="option" aria-selected="${String(idx) === curIdx ? 'true' : 'false'}" onclick="selectProjectFromPill(${idx})">
-        <span style="font-weight:700; color:#0f3d68;">${escapeHtml(p.projectId)}: ${escapeHtml(p.name)}</span>
-        <span style="font-size:11px; color:#64748b;">${escapeHtml(p.grade)} &bull; Lunch ${escapeHtml(p.allowedLunch)} &bull; ${escapeHtml(p.teacher || 'Advisor')}</span>
-      </button>
-    `).join('');
+    dd.innerHTML = projects.map((p, idx) => ("\n      <button type=\"button\" class=\"project-pill-opt " + (String(idx) === curIdx ? 'active' : '') + "\" role=\"option\" aria-selected=\"" + (String(idx) === curIdx ? 'true' : 'false') + "\" onclick=\"selectProjectFromPill(" + (idx) + ")\">\n        <span style=\"font-weight:700; color:#0f3d68;\">" + (escapeHtml(p.projectId)) + ": " + (escapeHtml(p.name)) + "<\/span>\n        <span style=\"font-size:11px; color:#64748b;\">" + (escapeHtml(p.grade)) + " &bull; Lunch " + (escapeHtml(p.allowedLunch)) + " &bull; " + (escapeHtml(p.teacher || 'Advisor')) + "<\/span>\n      <\/button>\n    ")).join('');
 
     if (dd.classList) dd.classList.remove('hidden');
     if (btn && typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', 'true');
@@ -617,8 +680,8 @@
 
     if (showPill) {
       const proj = APP_DATA.projects[projSel.value];
-      banner.innerText = `${proj.projectId}: ${proj.name} ▾`;
-      banner.title = `${proj.projectId}: ${proj.name} — Click to switch active project`;
+      banner.innerText = ("" + (proj.projectId) + ": " + (proj.name) + " \u25be");
+      banner.title = ("" + (proj.projectId) + ": " + (proj.name) + " \u2014 Click to switch active project");
       if (banner.classList) {
         banner.classList.remove('hidden');
         banner.classList.add('clickable');
@@ -663,15 +726,15 @@
         if (badge.classList) badge.classList.add('badge-clickable');
         badge.title = 'Click to switch between Staff Admin View and Student View';
         badge.innerText = SIMULATE_STUDENT
-          ? `${APP_DATA.userEmail} (Viewing as Student ⇄)`
-          : `${APP_DATA.userEmail} (${APP_DATA.userRoleLabel || 'Staff'} ⇄)`;
+          ? ("" + (APP_DATA.userEmail) + " (Viewing as Student \u21c4)")
+          : ("" + (APP_DATA.userEmail) + " (" + (APP_DATA.userRoleLabel || 'Staff') + " \u21c4)");
       } else if (isObserver) {
         if (badge.classList) badge.classList.remove('badge-clickable');
         badge.title = 'Read-Only Observer Role';
-        badge.innerText = `${APP_DATA.userEmail} (${APP_DATA.userRoleLabel || 'Teacher'} • Read-Only)`;
+        badge.innerText = ("" + (APP_DATA.userEmail) + " (" + (APP_DATA.userRoleLabel || 'Teacher') + " \u2022 Read-Only)");
       } else {
         if (badge.classList) badge.classList.remove('badge-clickable');
-        badge.innerText = `${APP_DATA.userEmail} (${APP_DATA.userRoleLabel || 'Student'})`;
+        badge.innerText = ("" + (APP_DATA.userEmail) + " (" + (APP_DATA.userRoleLabel || 'Student') + ")");
       }
     }
 
@@ -688,7 +751,7 @@
 
     const minDays = Number(APP_DATA.minAdvanceDays) || 0;
     const leadLabel = (minDays > 0 && APP_DATA.isLeadTimeLockEnabled)
-      ? `Booking Date (Min. ${minDays} School Days in Advance) *`
+      ? ("Booking Date (Min. " + (minDays) + " School Days in Advance) *")
       : 'Booking Date (Open Booking Active) *';
 
     const headerSub = document.getElementById('headerSubtext');
@@ -697,7 +760,7 @@
         ? 'Staff Admin Mode: Unrestricted lead time, approve requests, and manage curriculum room blocks'
         : isObserver
           ? 'Teacher / HoD Observer Mode (Read-Only): View weekly/daily lab schedules, queue, logs, and utilization stats'
-          : (minDays > 0 ? `Click any open slot to reserve a lab session (minimum ${minDays} school days in advance)` : 'Click any open slot to reserve a lab session');
+          : (minDays > 0 ? ("Click any open slot to reserve a lab session (minimum " + (minDays) + " school days in advance)") : 'Click any open slot to reserve a lab session');
     }
 
     const bookingDateLbl = document.getElementById('bookingDateLabel');
@@ -752,7 +815,7 @@
           if (lastCalWeekMonday && curWeekMonday !== lastCalWeekMonday) {
             const sep = document.createElement('option');
             sep.disabled = true;
-            sep.innerText = '──────────────────────────────';
+            sep.innerText = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500';
             if (sep.style) sep.style.color = '#94a3b8';
             calDateSel.appendChild(sep);
           }
@@ -762,8 +825,8 @@
           const isBookable = allowedDates.includes(d);
           const tag = isPast
             ? ' [Past]'
-            : (isObserver ? '' : (isBookable ? '' : (minDays > 0 ? ` [View Only <${minDays}d]` : '')));
-          calDateSel.add(new Option(`${formatFrontendDate(d)} — Day ${meta.dayType} (${meta.bellSchedule})${tag}`, d));
+            : (isObserver ? '' : (isBookable ? '' : (minDays > 0 ? (" [View Only <" + (minDays) + "d]") : '')));
+          calDateSel.add(new Option(("" + (formatFrontendDate(d)) + " \u2014 Day " + (meta.dayType) + " (" + (meta.bellSchedule) + ")" + (tag)), d));
         }
       });
       if (prevCalVal && allListedDates.includes(prevCalVal)) {
@@ -838,7 +901,7 @@
     APP_DATA = data;
     window.APP_DATA = data;
 
-    const ver = data.appVersion || 'v3.3.6b';
+    const ver = data.appVersion || 'v3.3.7a';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });
@@ -846,11 +909,11 @@
     const contactSpan = document.getElementById('noProjectContactSpan');
     if (contactSpan && data.supportEmail) {
       const safeSup = escapeHtml(data.supportEmail);
-      contactSpan.innerHTML = `Please contact <a href="mailto:${safeSup}" style="color:#991b1b; font-weight:bold;">${safeSup}</a> if this is an error.`;
+      contactSpan.innerHTML = ("Please contact <a href=\"mailto:" + (safeSup) + "\" style=\"color:#991b1b; font-weight:bold;\">" + (safeSup) + "<\/a> if this is an error.");
     }
 
     if (data.todayStr) {
-      WEEK_START_DATE = getMondayOfDate(data.todayStr);
+      WEEK_START_DATE = getActiveSchoolWeekMonday(data.todayStr, data.availableDates);
     }
 
     const hasQueueVisibility = Boolean(data.isStaff || data.isTalt || isObserverView(data));
@@ -865,7 +928,7 @@
         : (data.allQueueRecords || []).filter(r => r.status === 'NEEDS CLARIFICATION').length;
       const clarifyPill = document.getElementById('clarifyBadgePill');
       if (clarifyPill) {
-        clarifyPill.innerText = `${clarifyCount} Clarify`;
+        clarifyPill.innerText = ("" + (clarifyCount) + " Clarify");
         if (clarifyPill.classList) clarifyPill.classList.toggle('hidden', clarifyCount <= 0);
       }
       const clarifyBanner = document.getElementById('clarifyAlertBanner');
@@ -876,9 +939,9 @@
       const logProjSel = document.getElementById('logFilterProject');
       if (logProjSel) {
         const prevLogProj = logProjSel.value;
-        logProjSel.innerHTML = '<option value="">All Projects</option>';
+        logProjSel.innerHTML = '<option value="">All Projects<\/option>';
         (data.projects || []).forEach(p => {
-          logProjSel.add(new Option(`${p.projectId}: ${p.name}`, p.projectId));
+          logProjSel.add(new Option(("" + (p.projectId) + ": " + (p.name)), p.projectId));
         });
         if (prevLogProj) logProjSel.value = prevLogProj;
       }
@@ -886,12 +949,7 @@
       if (data.isStaff || data.isTalt) {
         const blockRoomRadios = document.getElementById('blockRoomRadios');
         if (blockRoomRadios) {
-          blockRoomRadios.innerHTML = (data.rooms || []).map(r => `
-            <label class="radio-pill">
-              <input type="radio" name="blockRoomRadio" value="${escapeHtml(r)}">
-              <span>${escapeHtml(r)}</span>
-            </label>
-          `).join('');
+          blockRoomRadios.innerHTML = (data.rooms || []).map(r => ("\n            <label class=\"radio-pill\">\n              <input type=\"radio\" name=\"blockRoomRadio\" value=\"" + (escapeHtml(r)) + "\">\n              <span>" + (escapeHtml(r)) + "<\/span>\n            <\/label>\n          ")).join('');
         }
         const subjects = Array.isArray(data.labClassSubjects) ? data.labClassSubjects : [];
         ['blockSubject', 'manageBlkSubject', 'massEditNewSubject', 'bulkAssignSubjectSelect'].forEach(selId => {
@@ -899,7 +957,7 @@
           if (sel) {
             const firstOpt = selId === 'bulkAssignSubjectSelect' ? '-- Subject (BLK-) --' : '-- Select Subject --';
             const prev = sel.value || '';
-            sel.innerHTML = `<option value="">${firstOpt}</option>` + subjects.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+            sel.innerHTML = ("<option value=\"\">" + (firstOpt) + "<\/option>") + subjects.map(s => ("<option value=\"" + (escapeHtml(s)) + "\">" + (escapeHtml(s)) + "<\/option>")).join('');
             if (prev && subjects.includes(prev)) sel.value = prev;
           }
         });
@@ -927,7 +985,7 @@
         if (bookingFormEl && bookingFormEl.classList) bookingFormEl.classList.add('hidden');
       } else {
         if (bookingFormEl && bookingFormEl.classList) bookingFormEl.classList.remove('hidden');
-        data.projects.forEach((p, idx) => projSel.add(new Option(`${p.projectId}: ${p.name}`, idx)));
+        data.projects.forEach((p, idx) => projSel.add(new Option(("" + (p.projectId) + ": " + (p.name)), idx)));
         if (prevProjIdx !== '' && data.projects[prevProjIdx]) {
           projSel.value = prevProjIdx;
         }
@@ -989,7 +1047,7 @@
                 const docTab = window.open(safeDoc, '_blank');
                 if (typeof window.focus === 'function') window.focus();
                 if (!docTab && typeof showToast === 'function') {
-                  showToast('Popup blocked: click "Open Doc →" inside the modal (or allow popups to auto-open the Google Doc tab).', 'info', 7500);
+                  showToast('Popup blocked: click "Open Doc \u2192" inside the modal (or allow popups to auto-open the Google Doc tab).', 'info', 7500);
                 }
               } catch (e) {}
             }

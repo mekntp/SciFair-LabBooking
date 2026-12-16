@@ -2,24 +2,58 @@
   /**
    * @file Script_CalendarViews.html
    * @purpose Weekly View (Today + Your Team highlights), Daily View (Student & Read-Only/Staff 3-Room Matrix), Slot Detail Modal, Student Clarification & Cancellation, Quick Actions, and My Bookings with Status Count Pills.
-   * @exports getPeriodCapacitySummary, isBookingForCurrentTeam, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, openObserverQueueDetail, duplicateCurrentSlotBooking, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings
+   * @exports isPartialP8Block, getRoomEffectiveCap, getPeriodCapacitySummary, isBookingForCurrentTeam, changeWeek, jumpToCurrentWeek, renderWeekCalendar, updateDailyNavButtons, navigateDailyDate, jumpToDailyToday, openDailyViewForDate, renderCalendarGrid, openSlotDetailModal, openObserverQueueDetail, duplicateCurrentSlotBooking, toggleSlotRecordedForm, cancelStudentBookingFromSlot, openStudentEditFromSlot, closeSlotModal, submitStudentClarification, quickSelectBook, quickSelectBlock, openMyBookingDetail, setMyBookingsStatusFilter, renderMyBookings, openPrintHtmlWindow, buildIndividualBookingPrepHtml, printIndividualBookingPrepSheet, buildRoomDailyPrepHtml, printRoomDailyPrepSheet
    * @dependencies Script_State.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
    */
+
+  function isPartialP8Block(b) {
+    if (!b) return false;
+    const isBlk = String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)';
+    if (!isBlk) return false;
+    if (!String(b.period || '').startsWith('P8')) return false;
+    const ov = Number(b.openSlots);
+    return Number.isInteger(ov) && ov > 0;
+  }
+
+  function getRoomEffectiveCap(dateStr, baseP, room) {
+    const defaultCap = (APP_DATA && Number(APP_DATA.maxProjectsPerRoom)) || 3;
+    const roomBlks = (APP_DATA.activeBookings || []).filter(b =>
+      b.date === dateStr &&
+      (String(b.period || '').startsWith('P8') ? 'P8' : String(b.period || '').trim()) === baseP &&
+      b.labRoom === room &&
+      (String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)')
+    );
+    if (roomBlks.length === 0) return defaultCap;
+    if (baseP !== 'P8') return 0;
+    let minCap = defaultCap;
+    roomBlks.forEach(b => {
+      const ov = (b.openSlots !== null && b.openSlots !== undefined && b.openSlots !== '') ? Number(b.openSlots) : 0;
+      const cap = (Number.isInteger(ov) && ov > 0) ? Math.min(defaultCap, ov) : 0;
+      if (cap < minCap) minCap = cap;
+    });
+    return minCap;
+  }
 
   function getPeriodCapacitySummary(dateStr, baseP) {
     let totalOpen = 0;
     (APP_DATA.rooms || []).forEach(room => {
-      const roomBookings = (APP_DATA.activeBookings || []).filter(b =>
-        b.date === dateStr && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && b.labRoom === room
-      );
-      const isClassBlocked = roomBookings.some(b => b.status === 'UNAVAILABLE (Lab Class)');
-      if (!isClassBlocked) {
-        totalOpen += Math.max(0, 3 - roomBookings.length);
+      const effCap = getRoomEffectiveCap(dateStr, baseP, room);
+      if (effCap > 0) {
+        const studentRoomBookings = (APP_DATA.activeBookings || []).filter(b =>
+          b.date === dateStr &&
+          (String(b.period || '').startsWith('P8') ? 'P8' : String(b.period || '').trim()) === baseP &&
+          b.labRoom === room &&
+          !(String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)')
+        );
+        totalOpen += Math.max(0, effCap - studentRoomBookings.length);
       }
     });
     const unassigned = (APP_DATA.activeBookings || []).filter(b =>
-      b.date === dateStr && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && !b.labRoom
+      b.date === dateStr &&
+      (String(b.period || '').startsWith('P8') ? 'P8' : String(b.period || '').trim()) === baseP &&
+      !b.labRoom &&
+      !(String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)')
     ).length;
     totalOpen = Math.max(0, totalOpen - unassigned);
     return totalOpen;
@@ -32,11 +66,11 @@
     const activeProj = (APP_DATA.projects && idx !== '' && APP_DATA.projects[idx]) ? APP_DATA.projects[idx] : null;
     if (activeProj) {
       return booking.projectId === activeProj.projectId ||
-        String(booking.projectName || '').startsWith(`${activeProj.projectId}:`) ||
+        String(booking.projectName || '').startsWith(("" + (activeProj.projectId) + ":")) ||
         booking.projectName === activeProj.name;
     }
     return (APP_DATA.projects || []).some(p =>
-      booking.projectId === p.projectId || String(booking.projectName || '').startsWith(`${p.projectId}:`) || booking.projectName === p.name
+      booking.projectId === p.projectId || String(booking.projectName || '').startsWith(("" + (p.projectId) + ":")) || booking.projectName === p.name
     );
   }
 
@@ -44,7 +78,7 @@
   function changeWeek(daysDelta) {
     const grid = document.getElementById('weekGridContainer');
     if (grid) {
-      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"></div><div>Loading week schedule...</div></div>';
+      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"><\/div><div>Loading week schedule...<\/div><\/div>';
     }
     const runRender = function() {
       WEEK_START_DATE = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + daysDelta);
@@ -57,10 +91,10 @@
   function jumpToCurrentWeek() {
     const grid = document.getElementById('weekGridContainer');
     if (grid) {
-      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"></div><div>Loading current week...</div></div>';
+      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"><\/div><div>Loading current week...<\/div><\/div>';
     }
     const runJump = function() {
-      WEEK_START_DATE = getMondayOfDate(APP_DATA.todayStr);
+      WEEK_START_DATE = getActiveSchoolWeekMonday(APP_DATA.todayStr, APP_DATA.availableDates);
       renderWeekCalendar();
     };
     if (typeof setTimeout === 'function') setTimeout(runJump, 80);
@@ -72,7 +106,7 @@
     const friday = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + 4);
     const labelEl = document.getElementById('weekTitleLabel');
     if (labelEl) {
-      labelEl.innerText = `Week of ${formatFrontendDate(formatDateYMD(WEEK_START_DATE))} to ${formatFrontendDate(formatDateYMD(friday))}`;
+      labelEl.innerText = ("Week of " + (formatFrontendDate(formatDateYMD(WEEK_START_DATE))) + " to " + (formatFrontendDate(formatDateYMD(friday))));
     }
 
     const grid = document.getElementById('weekGridContainer');
@@ -98,13 +132,7 @@
 
       const head = document.createElement('div');
       head.className = 'week-day-head' + (isToday ? ' today-head' : '');
-      head.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong style="font-size:13.5px; color:#0f3d68;">${escapeHtml(formatFrontendDate(dateStr))}${isToday ? '<span class="today-badge">Today</span>' : ''}</strong>
-          ${meta ? `<span class="day-meta-tag">Day ${escapeHtml(meta.dayType)}</span>` : ''}
-        </div>
-        <div style="font-size:11px; color:#475569; margin-top:2px;">${meta ? escapeHtml(meta.bellSchedule) : 'No School / Holiday'}</div>
-      `;
+      head.innerHTML = ("\n        <div style=\"display:flex; justify-content:space-between; align-items:center;\">\n          <strong style=\"font-size:13.5px; color:#0f3d68;\">" + (escapeHtml(formatFrontendDate(dateStr))) + (isToday ? '<span class="today-badge">Today<\/span>' : '') + "<\/strong>\n          " + (meta ? ("<span class=\"day-meta-tag\">Day " + (escapeHtml(meta.dayType)) + "<\/span>") : '') + "\n        <\/div>\n        <div style=\"font-size:11px; color:#475569; margin-top:2px;\">" + (meta ? escapeHtml(meta.bellSchedule) : 'No School / Holiday') + "<\/div>\n      ");
       if (meta) head.onclick = () => openDailyViewForDate(dateStr);
       col.appendChild(head);
 
@@ -112,7 +140,7 @@
       body.className = meta ? 'week-day-body' : 'week-day-holiday';
 
       if (!meta) {
-        body.innerHTML = '<div>No classes scheduled</div>';
+        body.innerHTML = '<div>No classes scheduled<\/div>';
       } else {
         (meta.periods || []).forEach(periodLabel => {
           const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
@@ -121,22 +149,27 @@
 
           const pBox = document.createElement('div');
           pBox.className = 'week-period-box';
-          pBox.innerHTML = `<div class="week-period-title"><span>${escapeHtml(periodLabel)}</span><span style="font-weight:500; font-size:11px; color:#475569;">${totalOpen} open</span></div>`;
+          pBox.innerHTML = ("<div class=\"week-period-title\"><span>" + (escapeHtml(periodLabel)) + "<\/span><span style=\"font-weight:500; font-size:11px; color:#475569;\">" + (totalOpen) + " open<\/span><\/div>");
 
-          const periodBookings = (APP_DATA.activeBookings || []).filter(b =>
-            b.date === dateStr && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP
-          );
+          const periodBookings = (APP_DATA.activeBookings || []).filter(b => {
+            if (b.date !== dateStr || (b.period.startsWith('P8') ? 'P8' : b.period) !== baseP) return false;
+            if (!isAdmin && !isObserver && isPartialP8Block(b)) return false;
+            return true;
+          });
 
           periodBookings.forEach(b => {
             const card = document.createElement('div');
-            const cls = getSlotCardClass(b.status);
-            const supDisplay = getSupervisorDisplayName(b.supervisor);
+            const isPartial = isPartialP8Block(b);
+            const cls = isPartial ? 'slot-partial-setup' : getSlotCardClass(b.status);
+            const supDisplay = isPartial ? 'No Supervisor' : getSupervisorDisplayName(b.supervisor);
             const ownTeam = isBookingForCurrentTeam(b);
-            card.className = `slot-card ${cls}` + (ownTeam ? ' slot-your-team' : '');
+            card.className = ("slot-card " + (cls)) + (ownTeam ? ' slot-your-team' : '');
             if (card.style) card.style.padding = '5px 7px';
-            card.innerHTML = `<b>${escapeHtml(b.projectName)}</b>` +
-              (ownTeam ? '<span class="your-team-badge">Your Team</span>' : '') +
-              ((isAdmin || isObserver) && b.labRoom ? `<br><span style="font-size:11px;">${escapeHtml(b.labRoom)} (${escapeHtml(supDisplay || 'TBD')})</span>` : '');
+            const partialTag = isPartial ? (" <span class=\"badge-chip\" style=\"background:#e0e7ff; color:#3730a3; font-size:10px;\">" + (Number(b.openSlots)) + " open<\/span>") : '';
+            card.innerHTML = ("<b>" + (escapeHtml(b.projectName)) + "<\/b>") +
+              partialTag +
+              (ownTeam ? '<span class="your-team-badge">Your Team<\/span>' : '') +
+              ((isAdmin || isObserver) && b.labRoom ? ("<br><span style=\"font-size:11px;\">" + (escapeHtml(b.labRoom)) + " (" + (escapeHtml(supDisplay || 'TBD')) + ")<\/span>") : '');
             card.onclick = () => openSlotDetailModal(b);
             pBox.appendChild(card);
           });
@@ -146,16 +179,16 @@
             if (isObserver) {
               actionCard.className = 'slot-card slot-disabled';
               if (actionCard.style) actionCard.style.padding = '4px 7px';
-              actionCard.innerText = `${totalOpen} open (Read-Only)`;
+              actionCard.innerText = ("" + (totalOpen) + " open (Read-Only)");
             } else if (isAdmin && isBookableDate) {
               actionCard.className = 'slot-card slot-open';
               if (actionCard.style) actionCard.style.padding = '5px 7px';
-              actionCard.innerText = `+ Book / Manage (${totalOpen} open)`;
+              actionCard.innerText = ("+ Book / Manage (" + (totalOpen) + " open)");
               actionCard.onclick = () => quickSelectBook(dateStr, periodLabel);
             } else if (isBookableDate && isGradeEligible && currentProj) {
               actionCard.className = 'slot-card slot-open';
               if (actionCard.style) actionCard.style.padding = '5px 7px';
-              actionCard.innerText = `+ Click to Book (${totalOpen} open)`;
+              actionCard.innerText = ("+ Click to Book (" + (totalOpen) + " open)");
               actionCard.onclick = () => quickSelectBook(dateStr, periodLabel);
             } else {
               actionCard.className = 'slot-card slot-disabled';
@@ -233,7 +266,7 @@
       }
       if (!found && APP_DATA.dateMetaMap && APP_DATA.dateMetaMap[dateStr]) {
         const meta = APP_DATA.dateMetaMap[dateStr];
-        calDateSel.add(new Option(`${formatFrontendDate(dateStr)} — Day ${meta.dayType} (${meta.bellSchedule})`, dateStr));
+        calDateSel.add(new Option(("" + (formatFrontendDate(dateStr)) + " \u2014 Day " + (meta.dayType) + " (" + (meta.bellSchedule) + ")"), dateStr));
         calDateSel.value = dateStr;
       }
     }
@@ -256,7 +289,7 @@
 
     const dayMetaBanner = document.getElementById('dayMetaBanner');
     if (dayMetaBanner) {
-      dayMetaBanner.innerText = `${formatFrontendDate(selectedDate)} | Day Type: ${meta.dayType} | Bell Schedule: ${meta.bellSchedule}` +
+      dayMetaBanner.innerText = ("" + (formatFrontendDate(selectedDate)) + " | Day Type: " + (meta.dayType) + " | Bell Schedule: " + (meta.bellSchedule)) +
         (isObserver ? ' (Read-Only View)' : (isBookableDate ? '' : ' (Locked: Lead time)'));
     }
 
@@ -272,12 +305,7 @@
     // Student Single Column
     if (!isAdmin && !isObserver) {
       if (wrapper) wrapper.className = 'student-daily-wrapper table-responsive';
-      thead.innerHTML = `
-        <tr>
-          <th style="width:22%;">Period</th>
-          <th style="width:78%;">Lab Availability &amp; Scheduled Sessions</th>
-        </tr>
-      `;
+      thead.innerHTML = "\n        <tr>\n          <th style=\"width:22%;\">Period<\/th>\n          <th style=\"width:78%;\">Lab Availability &amp; Scheduled Sessions<\/th>\n        <\/tr>\n      ";
 
       meta.periods.forEach(periodLabel => {
         const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
@@ -285,28 +313,28 @@
         const totalOpen = getPeriodCapacitySummary(selectedDate, baseP);
 
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td><strong>${escapeHtml(periodLabel)}</strong></td>`;
+        tr.innerHTML = ("<td><strong>" + (escapeHtml(periodLabel)) + "<\/strong><\/td>");
         const td = document.createElement('td');
 
         const capBanner = document.createElement('div');
         if (totalOpen > 0 && isBookableDate && isGradeEligible && currentProj) {
           capBanner.className = 'slot-card slot-open';
-          capBanner.innerHTML = `+ ${totalOpen} Lab Slot${totalOpen > 1 ? 's' : ''} Open — Click Here to Book ${escapeHtml(periodLabel)}`;
+          capBanner.innerHTML = ("+ " + (totalOpen) + " Lab Slot" + (totalOpen > 1 ? 's' : '') + " Open \u2014 Click Here to Book " + (escapeHtml(periodLabel)));
           capBanner.onclick = () => quickSelectBook(selectedDate, periodLabel);
         } else {
           capBanner.className = 'slot-card slot-disabled';
           if (totalOpen === 0) {
             capBanner.innerText = 'Full / Blocked for Curriculum Lab Classes (0 slots open)';
           } else if (!isBookableDate) {
-            capBanner.innerText = `${totalOpen} slots open (Closed: Lead time advance buffer)`;
+            capBanner.innerText = ("" + (totalOpen) + " slots open (Closed: Lead time advance buffer)");
           } else {
-            capBanner.innerText = `${totalOpen} slots open (Reserved for ${baseP === 'P4' ? 'G11' : baseP === 'P5' ? 'G12' : 'G10'} lunch)`;
+            capBanner.innerText = ("" + (totalOpen) + " slots open (Reserved for " + (baseP === 'P4' ? 'G11' : baseP === 'P5' ? 'G12' : 'G10') + " lunch)");
           }
         }
         td.appendChild(capBanner);
 
         const periodBookings = (APP_DATA.activeBookings || []).filter(b =>
-          b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP
+          b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && !isPartialP8Block(b)
         );
         if (periodBookings.length > 0) {
           const flexDiv = document.createElement('div');
@@ -315,10 +343,10 @@
             const card = document.createElement('div');
             const cls = getSlotCardClass(b.status);
             const ownTeam = isBookingForCurrentTeam(b);
-            card.className = `slot-card ${cls}` + (ownTeam ? ' slot-your-team' : '');
-            card.innerHTML = `<b>${escapeHtml(b.projectName)}</b>` +
-              (ownTeam ? '<span class="your-team-badge">Your Team</span>' : '') +
-              `<br><span style="font-size:11px;">Status: ${escapeHtml(b.status)}</span>`;
+            card.className = ("slot-card " + (cls)) + (ownTeam ? ' slot-your-team' : '');
+            card.innerHTML = ("<b>" + (escapeHtml(b.projectName)) + "<\/b>") +
+              (ownTeam ? '<span class="your-team-badge">Your Team<\/span>' : '') +
+              ("<br><span style=\"font-size:11px;\">Status: " + (escapeHtml(b.status)) + "<\/span>");
             card.onclick = () => openSlotDetailModal(b);
             flexDiv.appendChild(card);
           });
@@ -333,14 +361,7 @@
 
     // Staff & Read-Only Observer 3-Room Matrix
     if (wrapper) wrapper.className = 'table-responsive';
-    thead.innerHTML = `
-      <tr>
-        <th style="width:16%;">Period</th>
-        <th style="width:28%;">Chem Lab 2</th>
-        <th style="width:28%;">Bio Lab 1</th>
-        <th style="width:28%;">Bio Lab 2</th>
-      </tr>
-    `;
+    thead.innerHTML = "\n      <tr>\n        <th style=\"width:16%;\">Period<\/th>\n        <th style=\"width:28%;\">Chem Lab 2<\/th>\n        <th style=\"width:28%;\">Bio Lab 1<\/th>\n        <th style=\"width:28%;\">Bio Lab 2<\/th>\n      <\/tr>\n    ";
 
     meta.periods.forEach(periodLabel => {
       const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
@@ -350,12 +371,12 @@
 
       const tr = document.createElement('tr');
       const tdPeriod = document.createElement('td');
-      tdPeriod.innerHTML = `<strong>${escapeHtml(periodLabel)}</strong>`;
+      tdPeriod.innerHTML = ("<strong>" + (escapeHtml(periodLabel)) + "<\/strong>");
       unassignedPending.forEach(u => {
         const card = document.createElement('div');
         card.className = 'slot-card slot-pending';
         if (card.style) card.style.marginTop = '6px';
-        card.innerHTML = `<b>Pending (Unassigned Room):</b><br>${escapeHtml(u.projectName)}`;
+        card.innerHTML = ("<b>Pending (Unassigned Room):<\/b><br>" + (escapeHtml(u.projectName)));
         card.onclick = () => openSlotDetailModal(u);
         tdPeriod.appendChild(card);
       });
@@ -367,21 +388,26 @@
           b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && b.labRoom === room
         );
 
-        const isClassBlocked = roomBookings.some(b => b.status === 'UNAVAILABLE (Lab Class)');
+        const effCap = getRoomEffectiveCap(selectedDate, baseP, room);
+        const nonBlkCount = roomBookings.filter(b => !(String(b.bookingId || '').startsWith('BLK-') || b.status === 'UNAVAILABLE (Lab Class)')).length;
         roomBookings.forEach(b => {
           const card = document.createElement('div');
-          const cls = getSlotCardClass(b.status);
-          const supDisplay = getSupervisorDisplayName(b.supervisor);
-          card.className = `slot-card ${cls}`;
-          card.innerHTML = `<b>${escapeHtml(b.projectName)}</b><br>Status: ${escapeHtml(b.status)} | Sup: ${escapeHtml(supDisplay || 'TBD')}`;
+          const isPartial = isPartialP8Block(b);
+          const cls = isPartial ? 'slot-partial-setup' : getSlotCardClass(b.status);
+          const supDisplay = isPartial ? 'No Supervisor' : getSupervisorDisplayName(b.supervisor);
+          card.className = ("slot-card " + (cls));
+          const statusLabel = isPartial
+            ? ("Partial P8 Setup (" + (Number(b.openSlots)) + " open)")
+            : b.status;
+          card.innerHTML = ("<b>" + (escapeHtml(b.projectName)) + "<\/b><br>Status: " + (escapeHtml(statusLabel)) + " | Sup: " + (escapeHtml(supDisplay || 'TBD')));
           card.onclick = () => openSlotDetailModal(b);
           td.appendChild(card);
         });
 
-        if (isAdmin && !isClassBlocked && roomBookings.length < 3) {
+        if (isAdmin && effCap > 0 && nonBlkCount < effCap) {
           const openCard = document.createElement('div');
           openCard.className = 'slot-card slot-open';
-          openCard.innerText = `+ Click to Block (${room})`;
+          openCard.innerText = ("+ Click to Block (" + (room) + ")");
           openCard.onclick = () => quickSelectBlock(selectedDate, periodLabel, room);
           td.appendChild(openCard);
         }
@@ -396,15 +422,15 @@
   // --- Slot Detail Modal & Actions ---
   function openSlotDetailModal(booking, focusSection) {
     const titleEl = document.getElementById('modalTitle');
-    if (titleEl) titleEl.innerText = `${booking.period} — ${booking.projectName}`;
+    if (titleEl) titleEl.innerText = ("" + (booking.period) + " \u2014 " + (booking.projectName));
     const safeUrl = safeDocUrl(booking.docUrl);
     const docLinkHtml = (booking.docUrl && safeUrl !== '#')
-      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" style="color:#0f3d68; font-weight:700;">Open Booking Tab in Google Docs &rarr;</a>`
+      ? ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" style=\"color:#0f3d68; font-weight:700;\">Open Booking Tab in Google Docs &rarr;<\/a>")
       : 'N/A (Curriculum Lab Class)';
     const supDisplay = getSupervisorDisplayName(booking.supervisor);
     const isObserver = isObserverView();
     const isOwner = !isObserver && (APP_DATA.projects || []).some(p =>
-      p.projectId === booking.projectId || String(booking.projectName || '').startsWith(`${p.projectId}:`)
+      p.projectId === booking.projectId || String(booking.projectName || '').startsWith(("" + (p.projectId) + ":"))
     );
     const isBlk = String(booking.bookingId || '').startsWith('BLK-');
     const canClarify = !isObserver &&
@@ -418,28 +444,12 @@
       const rounds = Array.isArray(booking.clarificationLog) ? booking.clarificationLog : [];
       const activeRound = rounds.slice().reverse().find(r => !r.answeredAt) || null;
       const itemPrompts = (activeRound && Array.isArray(activeRound.items)) ? activeRound.items : [];
-      const itemCardsHtml = itemPrompts.map((it, idx) => `
-        <div class="clarify-qa-card">
-          <div style="font-size:12px; font-weight:700; color:#9a3412; margin-bottom:4px;">${escapeHtml(it.label)}</div>
-          <div style="font-size:12px; color:#78350f; margin-bottom:6px;"><em>Staff Question:</em> ${escapeHtml(it.question)}</div>
-          <textarea id="stuClarAns_${idx}" class="stu-clar-ans" data-key="${escapeHtml(it.key || ('item_' + idx))}" data-label="${escapeHtml(it.label)}" rows="2" placeholder="Enter your answer for ${escapeHtml(it.label)}... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)" oninput="this.classList.remove('input-invalid')"></textarea>
-        </div>
-      `).join('');
+      const itemCardsHtml = itemPrompts.map((it, idx) => ("\n        <div class=\"clarify-qa-card\">\n          <div style=\"font-size:12px; font-weight:700; color:#9a3412; margin-bottom:4px;\">" + (escapeHtml(it.label)) + "<\/div>\n          <div style=\"font-size:12px; color:#78350f; margin-bottom:6px;\"><em>Staff Question:<\/em> " + (escapeHtml(it.question)) + "<\/div>\n          \x3ctextarea id=\"stuClarAns_" + (idx) + "\" class=\"stu-clar-ans\" data-key=\"" + (escapeHtml(it.key || ('item_' + idx))) + "\" data-label=\"" + (escapeHtml(it.label)) + "\" rows=\"2\" placeholder=\"Enter your answer for " + (escapeHtml(it.label)) + "... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\" oninput=\"this.classList.remove('input-invalid')\"><\/textarea>\n        <\/div>\n      ")).join('');
       const generalPromptText = activeRound && activeRound.generalQuestion
-        ? `General Question: ${activeRound.generalQuestion}`
+        ? ("General Question: " + (activeRound.generalQuestion))
         : (itemPrompts.length > 0 ? 'Additional General Clarification / Updated Notes (Optional):' : 'Enter your response or clarification below to resubmit this booking back into the Approval Queue:');
 
-      clarifyBoxHtml = `
-        <div class="clarify-action-box">
-          <h4>💬 Staff Requested Clarification</h4>
-          ${itemCardsHtml}
-          <p style="font-size:12.5px; color:#7c2d12; margin:6px 0 6px 0;">${escapeHtml(generalPromptText)}</p>
-          <textarea id="studentClarifyNote" rows="2" placeholder="Describe your clarification / updated plan... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)" oninput="this.classList.remove('input-invalid')"></textarea>
-          <div style="margin-top:8px; text-align:right;">
-            <button type="button" id="clarifySubmitBtn" class="btn btn-warn" onclick="submitStudentClarification(${Number(booking.rowNum)})">Submit Clarification &amp; Resubmit</button>
-          </div>
-        </div>
-      `;
+      clarifyBoxHtml = ("\n        <div class=\"clarify-action-box\">\n          <h4>\ud83d\udcac Staff Requested Clarification<\/h4>\n          " + (itemCardsHtml) + "\n          <p style=\"font-size:12.5px; color:#7c2d12; margin:6px 0 6px 0;\">" + (escapeHtml(generalPromptText)) + "<\/p>\n          \x3ctextarea id=\"studentClarifyNote\" rows=\"2\" placeholder=\"Describe your clarification / updated plan... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\" oninput=\"this.classList.remove('input-invalid')\"><\/textarea>\n          <div style=\"margin-top:8px; text-align:right;\">\n            <button type=\"button\" id=\"clarifySubmitBtn\" class=\"btn btn-warn\" onclick=\"submitStudentClarification(" + (Number(booking.rowNum)) + ")\">Submit Clarification &amp; Resubmit<\/button>\n          <\/div>\n        <\/div>\n      ");
     }
 
     const canStudentEdit = !isObserver && isOwner && !isBlk && Number.isInteger(Number(booking.rowNum)) &&
@@ -451,115 +461,51 @@
 
     window.SLOT_DETAIL_CURRENT = booking;
 
-    const eqRowsHtml = (booking.equipment || []).map(e => {
+    const eqRowsHtml = sortClientItemsByInventoryOrder(booking.equipment || [], 'Equipment').map(e => {
       const avail = formatClientItemAvailability(e);
       const fromTxt = (isClientDistilledWater(e.name) || !(e.fromLab === 'Yes' || String(e.fromLab || '').toLowerCase() === 'ask the lab')) ? 'No, Bring own' : 'Ask the lab';
-      return `<tr class="${avail.rowCls}"><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td class="${avail.cls}">${escapeHtml(avail.label)}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`;
-    }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No equipment requested</td></tr>';
-    const chRowsHtml = (booking.chemicals || []).map(c => {
+      return ("<tr class=\"" + (avail.rowCls) + "\"><td>" + (escapeHtml(fromTxt)) + "<\/td><td>" + (escapeHtml(e.name)) + "<\/td><td>" + (escapeHtml(formatClientItemQtyWithUnit(e, false))) + "<\/td><td class=\"" + (avail.cls) + "\">" + (escapeHtml(avail.label)) + "<\/td><td>" + (escapeHtml(e.remark || '-')) + "<\/td><\/tr>");
+    }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No equipment requested<\/td><\/tr>';
+    const chRowsHtml = sortClientItemsByInventoryOrder(booking.chemicals || [], 'Chemical').map(c => {
       const avail = formatClientItemAvailability(c);
       const fromTxt = (isClientDistilledWater(c.name) || !(c.fromLab === 'Yes' || String(c.fromLab || '').toLowerCase() === 'ask the lab')) ? 'No, Bring own' : 'Ask the lab';
       const concStr = (c.desiredConcValue !== undefined && c.desiredConcValue !== null && c.desiredConcValue !== '')
-        ? `${c.desiredConcValue} ${c.desiredConcUnit || ''}`.trim()
+        ? ("" + (c.desiredConcValue) + " " + (c.desiredConcUnit || '')).trim()
         : (c.concentration || '');
-      return `<tr class="${avail.rowCls}"><td>${escapeHtml(fromTxt)}</td><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.state || '')}${concStr ? ' (' + escapeHtml(concStr) + ')' : ''}</td><td>${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td class="${avail.cls}">${escapeHtml(avail.label)}</td></tr>`;
-    }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested</td></tr>';
+      return ("<tr class=\"" + (avail.rowCls) + "\"><td>" + (escapeHtml(fromTxt)) + "<\/td><td>" + (escapeHtml(c.name)) + "<\/td><td>" + (escapeHtml(c.state || '')) + (concStr ? ' (' + escapeHtml(concStr) + ')' : '') + "<\/td><td>" + (escapeHtml(formatClientItemQtyWithUnit(c, true))) + "<\/td><td class=\"" + (avail.cls) + "\">" + (escapeHtml(avail.label)) + "<\/td><\/tr>");
+    }).join('') || '<tr><td colspan="5" style="color:#64748b; text-align:center;">No chemicals requested<\/td><\/tr>';
     const fernNoteHtml = hasClientAutoclaveOrIncubator(booking.equipment, booking.chemicals)
-      ? `<div style="margin-top:8px; padding:8px 10px; background:#fef3c7; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:6px; font-size:12px; color:#92400e;"><strong>⚠️ Availability Check:</strong> Includes Autoclave / Incubator — please check availability with <b>Ms. Fern</b>.</div>`
+      ? "<div style=\"margin-top:8px; padding:8px 10px; background:#fef3c7; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:6px; font-size:12px; color:#92400e;\"><strong>\u26a0\ufe0f Availability Check:<\/strong> Includes Autoclave / Incubator \u2014 please check availability with <b>Ms. Fern<\/b>.<\/div>"
       : '';
     const riskRowsHtml = (Array.isArray(booking.riskAssessment) && booking.riskAssessment.length > 0)
-      ? `<div style="margin-top:8px;"><strong>Risk Assessment:</strong><div class="table-responsive"><table><thead><tr><th>Risk Topic</th><th>Risk</th><th>Measure</th></tr></thead><tbody>` +
-        booking.riskAssessment.map(r => `<tr><td><b>${escapeHtml(r.topic || '')}</b></td><td>${escapeHtml(r.risk || "Students haven't identified the relevant risk")}</td><td>${escapeHtml(r.measure || "Students haven't identified a safety measure")}</td></tr>`).join('') +
-        `</tbody></table></div></div>`
+      ? "<div style=\"margin-top:8px;\"><strong>Risk Assessment:<\/strong><div class=\"table-responsive\"><table><thead><tr><th>Risk Topic<\/th><th>Risk<\/th><th>Measure<\/th><\/tr><\/thead><tbody>" +
+        booking.riskAssessment.map(r => ("<tr><td><b>" + (escapeHtml(r.topic || '')) + "<\/b><\/td><td>" + (escapeHtml(r.risk || "Students haven't identified the relevant risk")) + "<\/td><td>" + (escapeHtml(r.measure || "Students haven't identified a safety measure")) + "<\/td><\/tr>")).join('') +
+        "<\/tbody><\/table><\/div><\/div>"
       : '';
 
     const blkEqRowsHtml = isBlk
       ? ((booking.equipment || []).map(e =>
-          `<tr><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.qty)}</td><td>${escapeHtml(e.remark || '-')}</td></tr>`
-        ).join('') || '<tr><td colspan="3" style="color:#64748b; text-align:center;">No occupied equipment recorded</td></tr>')
+          ("<tr><td>" + (escapeHtml(e.name)) + "<\/td><td>" + (escapeHtml(e.qty)) + "<\/td><td>" + (escapeHtml(e.remark || '-')) + "<\/td><\/tr>")
+        ).join('') || '<tr><td colspan="3" style="color:#64748b; text-align:center;">No occupied equipment recorded<\/td><\/tr>')
       : '';
 
     const recordedFormHtml = isBlk
-      ? `
-        <div id="slotDetailBlkEquipSection" style="margin-top:12px; padding:10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; font-size:12.5px;">
-          <div style="font-weight:700; color:#5b21b6; margin-bottom:6px;">🏫 Occupied Equipment (Lab Class)</div>
-          <div class="table-responsive"><table><thead><tr><th>Item</th><th>Qty Occupied</th><th>Remark</th></tr></thead><tbody>${blkEqRowsHtml}</tbody></table></div>
-        </div>
-      `
-      : `
-        <div id="slotRecordedFormBox" class="hidden" style="margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
-          <div style="font-weight:700; color:#0f3d68; margin-bottom:6px;">📋 Recorded Booking Form</div>
-          <div id="slotDetailEquipSection">
-            <div style="font-weight:700; margin:6px 0 4px 0;">Equipment</div>
-            <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Item</th><th>Qty</th><th>Approval</th><th>Remark</th></tr></thead><tbody>${eqRowsHtml}</tbody></table></div>
-          </div>
-          <div id="slotDetailChemSection">
-            <div style="font-weight:700; margin:6px 0 4px 0;">Chemicals</div>
-            <div class="table-responsive"><table><thead><tr><th>From Lab?</th><th>Chemical</th><th>State/Conc</th><th>Qty</th><th>Approval</th></tr></thead><tbody>${chRowsHtml}</tbody></table></div>
-          </div>
-          <div style="margin-top:6px;"><strong>Procedure:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.procedure || '-')}</div></div>
-          <div style="margin-top:6px;"><strong>Waste Disposal:</strong>${renderClientWasteDisposalHtml(booking.wasteDisposal)}</div>
-          <div style="margin-top:6px;"><strong>Student Notes:</strong><div style="white-space:pre-wrap; color:#334155;">${escapeHtml(booking.notes || '-')}</div></div>
-          ${riskRowsHtml}
-          ${fernNoteHtml}
-        </div>
-      `;
+      ? ("\n        <div id=\"slotDetailBlkEquipSection\" style=\"margin-top:12px; padding:10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; font-size:12.5px;\">\n          <div style=\"font-weight:700; color:#5b21b6; margin-bottom:6px;\">\ud83c\udfeb Occupied Equipment (Lab Class)<\/div>\n          <div class=\"table-responsive\"><table><thead><tr><th>Item<\/th><th>Qty Occupied<\/th><th>Remark<\/th><\/tr><\/thead><tbody>" + (blkEqRowsHtml) + "<\/tbody><\/table><\/div>\n        <\/div>\n      ")
+      : ("\n        <div id=\"slotRecordedFormBox\" class=\"hidden\" style=\"margin-top:12px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;\">\n          <div style=\"font-weight:700; color:#0f3d68; margin-bottom:6px;\">\ud83d\udccb Recorded Booking Form<\/div>\n          <div id=\"slotDetailEquipSection\">\n            <div style=\"font-weight:700; margin:6px 0 4px 0;\">Equipment<\/div>\n            <div class=\"table-responsive\"><table><thead><tr><th>From Lab?<\/th><th>Item<\/th><th>Qty<\/th><th>Approval<\/th><th>Remark<\/th><\/tr><\/thead><tbody>" + (eqRowsHtml) + "<\/tbody><\/table><\/div>\n          <\/div>\n          <div id=\"slotDetailChemSection\">\n            <div style=\"font-weight:700; margin:6px 0 4px 0;\">Chemicals<\/div>\n            <div class=\"table-responsive\"><table><thead><tr><th>From Lab?<\/th><th>Chemical<\/th><th>State/Conc<\/th><th>Qty<\/th><th>Approval<\/th><\/tr><\/thead><tbody>" + (chRowsHtml) + "<\/tbody><\/table><\/div>\n          <\/div>\n          <div style=\"margin-top:6px;\"><strong>Procedure:<\/strong><div style=\"white-space:pre-wrap; color:#334155;\">" + (escapeHtml(booking.procedure || '-')) + "<\/div><\/div>\n          <div style=\"margin-top:6px;\"><strong>Waste Disposal:<\/strong>" + (renderClientWasteDisposalHtml(booking.wasteDisposal)) + "<\/div>\n          <div style=\"margin-top:6px;\"><strong>Student Notes:<\/strong><div style=\"white-space:pre-wrap; color:#334155;\">" + (escapeHtml(booking.notes || '-')) + "<\/div><\/div>\n          " + (riskRowsHtml) + "\n          " + (fernNoteHtml) + "\n        <\/div>\n      ");
 
     const canManageBlk = isBlk && !isObserver && (effectiveIsTalt() || APP_DATA.isStaff) && Number.isInteger(Number(booking.rowNum));
     const actionButtonsHtml = isBlk
-      ? (canManageBlk ? `
-          <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="slotReleaseBlkBtn" class="btn btn-danger" onclick="if(typeof releaseLabClassBlock==='function'){releaseLabClassBlock(${Number(booking.rowNum)}, true);}">🔓 Release Slot</button>
-            <button type="button" id="slotEditBlkBtn" class="btn btn-primary" onclick="closeSlotModal(); if(typeof openLabClassManageModal==='function'){openLabClassManageModal(${Number(booking.rowNum)});}">✏️ View / Edit Lab Class</button>
-          </div>
-        ` : '')
-      : `
-        <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="slotViewFormBtn" class="btn btn-secondary" onclick="toggleSlotRecordedForm()">📋 View Recorded Form</button>
-            ${(booking.status === 'APPROVED' && (effectiveIsTalt() || APP_DATA.isStaff || isObserverView())) ? `<button type="button" id="slotPrintPrepBtn" class="btn btn-secondary" onclick="printIndividualBookingPrepSheet()">🖨️ Print Prep Sheet</button>` : ''}
-            ${canDuplicate ? `<button type="button" id="slotDuplicateBookingBtn" class="btn btn-secondary" onclick="duplicateCurrentSlotBooking()">📑 Book Again</button>` : ''}
-            ${canStudentEdit ? `<button type="button" id="slotEditBookingBtn" class="btn btn-primary" onclick="openStudentEditFromSlot(${Number(booking.rowNum)})">✏️ Edit Booking</button>` : ''}
-            ${canStudentCancel ? `<button type="button" id="slotCancelBookingBtn" class="btn btn-danger" onclick="cancelStudentBookingFromSlot(${Number(booking.rowNum)})">🚫 Cancel Booking</button>` : ''}
-          </div>
-          <div>${docLinkHtml}</div>
-        </div>
-      `;
+      ? (canManageBlk ? ("\n          <div style=\"margin-top:14px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;\">\n            <button type=\"button\" id=\"slotReleaseBlkBtn\" class=\"btn btn-danger\" onclick=\"if(typeof releaseLabClassBlock==='function'){releaseLabClassBlock(" + (Number(booking.rowNum)) + ", true);}\">\ud83d\udd13 Release Slot<\/button>\n            <button type=\"button\" id=\"slotEditBlkBtn\" class=\"btn btn-primary\" onclick=\"closeSlotModal(); if(typeof openLabClassManageModal==='function'){openLabClassManageModal(" + (Number(booking.rowNum)) + ");}\">\u270f\ufe0f View / Edit Lab Class<\/button>\n          <\/div>\n        ") : '')
+      : ("\n        <div style=\"margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;\">\n          <div style=\"display:flex; gap:8px; flex-wrap:wrap;\">\n            <button type=\"button\" id=\"slotViewFormBtn\" class=\"btn btn-secondary\" onclick=\"toggleSlotRecordedForm()\">\ud83d\udccb View Recorded Form<\/button>\n            " + ((booking.status === 'APPROVED' && (effectiveIsTalt() || APP_DATA.isStaff || isObserverView())) ? "<button type=\"button\" id=\"slotPrintPrepBtn\" class=\"btn btn-secondary\" onclick=\"printIndividualBookingPrepSheet()\">\ud83d\udda8\ufe0f Print Prep Sheet<\/button>" : '') + "\n            " + (canDuplicate ? "<button type=\"button\" id=\"slotDuplicateBookingBtn\" class=\"btn btn-secondary\" onclick=\"duplicateCurrentSlotBooking()\">\ud83d\udcd1 Book Again<\/button>" : '') + "\n            " + (canStudentEdit ? ("<button type=\"button\" id=\"slotEditBookingBtn\" class=\"btn btn-primary\" onclick=\"openStudentEditFromSlot(" + (Number(booking.rowNum)) + ")\">\u270f\ufe0f Edit Booking<\/button>") : '') + "\n            " + (canStudentCancel ? ("<button type=\"button\" id=\"slotCancelBookingBtn\" class=\"btn btn-danger\" onclick=\"cancelStudentBookingFromSlot(" + (Number(booking.rowNum)) + ")\">\ud83d\udeab Cancel Booking<\/button>") : '') + "\n          <\/div>\n          <div>" + (docLinkHtml) + "<\/div>\n        <\/div>\n      ");
 
     const clarHistoryRows = typeof buildClarifyHistoryRowsHtml === 'function'
       ? buildClarifyHistoryRowsHtml(booking.clarificationLog || [])
       : '';
-    const clarHistorySectionHtml = clarHistoryRows ? `
-      <div style="margin-top:10px;">
-        <div style="font-size:12.5px; font-weight:700; color:#9a3412; margin-bottom:4px;">💬 Clarification Request &amp; Response Log</div>
-        <div class="table-responsive">
-          <table class="clarify-history-table">
-            <thead><tr><th style="width:50%;">Clarification Request (TALT)</th><th style="width:50%;">Student Response</th></tr></thead>
-            <tbody>${clarHistoryRows}</tbody>
-          </table>
-        </div>
-      </div>
-    ` : '';
+    const clarHistorySectionHtml = clarHistoryRows ? ("\n      <div style=\"margin-top:10px;\">\n        <div style=\"font-size:12.5px; font-weight:700; color:#9a3412; margin-bottom:4px;\">\ud83d\udcac Clarification Request &amp; Response Log<\/div>\n        <div class=\"table-responsive\">\n          <table class=\"clarify-history-table\">\n            <thead><tr><th style=\"width:50%;\">Clarification Request (TALT)<\/th><th style=\"width:50%;\">Student Response<\/th><\/tr><\/thead>\n            <tbody>" + (clarHistoryRows) + "<\/tbody>\n          <\/table>\n        <\/div>\n      <\/div>\n    ") : '';
 
     const bodyEl = document.getElementById('modalBodyContent');
     if (bodyEl) {
-      bodyEl.innerHTML = `
-        <div class="detail-row"><strong>Booking ID:</strong><span>${renderBookingIdBadge(booking.bookingId, booking.docUrl)}</span></div>
-        <div class="detail-row"><strong>Date &amp; Period:</strong><span>${escapeHtml(formatFrontendDate(booking.date))} — ${escapeHtml(booking.period)}</span></div>
-        <div class="detail-row"><strong>Status:</strong><span>${escapeHtml(booking.status)}</span></div>
-        <div class="detail-row"><strong>Assigned Lab Room:</strong><span>${escapeHtml(booking.labRoom || 'Pending Staff Assignment')}</span></div>
-        <div class="detail-row"><strong>Supervisor:</strong><span>${escapeHtml(supDisplay || 'Pending Staff Assignment')}</span></div>
-        <div class="detail-row"><strong>Members:</strong><span>${escapeHtml(booking.members)}</span></div>
-        <div class="detail-row"><strong>Science Teacher:</strong><span>${escapeHtml(booking.teacher)}</span></div>
-        <div id="slotDetailFeedbackSection">
-          <div class="detail-row"><strong>Staff Feedback / Remark:</strong><span>${escapeHtml(maskSupervisorEmailsInText(booking.feedback || '-'))}</span></div>
-          ${!isBlk ? fernNoteHtml : ''}
-          ${clarHistorySectionHtml}
-        </div>
-        ${clarifyBoxHtml}
-        ${recordedFormHtml}
-        ${actionButtonsHtml}
-      `;
+      bodyEl.innerHTML = ("\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(booking.bookingId, booking.docUrl)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Date &amp; Period:<\/strong><span>" + (escapeHtml(formatFrontendDate(booking.date))) + " \u2014 " + (escapeHtml(booking.period)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Status:<\/strong><span>" + (escapeHtml(booking.status)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Assigned Lab Room:<\/strong><span>" + (escapeHtml(booking.labRoom || 'Pending Staff Assignment')) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Supervisor:<\/strong><span>" + (escapeHtml(supDisplay || 'Pending Staff Assignment')) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Members:<\/strong><span>" + (escapeHtml(booking.members)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Science Teacher:<\/strong><span>" + (escapeHtml(booking.teacher)) + "<\/span><\/div>\n        <div id=\"slotDetailFeedbackSection\">\n          <div class=\"detail-row\"><strong>Staff Feedback / Remark:<\/strong><span>" + (escapeHtml(maskSupervisorEmailsInText(booking.feedback || '-'))) + "<\/span><\/div>\n          " + (!isBlk ? fernNoteHtml : '') + "\n          " + (clarHistorySectionHtml) + "\n        <\/div>\n        " + (clarifyBoxHtml) + "\n        " + (recordedFormHtml) + "\n        " + (actionButtonsHtml) + "\n      ");
     }
     const modal = document.getElementById('slotDetailModal');
     if (modal && modal.classList) modal.classList.remove('hidden');
@@ -569,7 +515,7 @@
         const box = document.getElementById('slotRecordedFormBox');
         const btn = document.getElementById('slotViewFormBtn');
         if (box && box.classList) box.classList.remove('hidden');
-        if (btn) btn.innerText = '🙈 Hide Recorded Form';
+        if (btn) btn.innerText = '\ud83d\ude48 Hide Recorded Form';
       }
       const targetId = focusSection === 'chemicals'
         ? 'slotDetailChemSection'
@@ -653,14 +599,14 @@
     const banner = document.getElementById('studentEditBanner');
     const bannerTxt = document.getElementById('studentEditBannerText');
     if (banner && banner.classList) banner.classList.remove('hidden');
-    if (bannerTxt) bannerTxt.innerText = `✏️ Editing Booking ${b.bookingId} (${formatFrontendDate(b.date)} — ${b.period})`;
+    if (bannerTxt) bannerTxt.innerText = ("\u270f\ufe0f Editing Booking " + (b.bookingId) + " (" + (formatFrontendDate(b.date)) + " \u2014 " + (b.period) + ")");
     const draftBanner = document.getElementById('draftStatusBanner');
     if (draftBanner && draftBanner.classList) draftBanner.classList.add('hidden');
 
     const projSel = document.getElementById('projectSelect');
     if (projSel) {
       const pIdx = (APP_DATA.projects || []).findIndex(p =>
-        String(b.projectName || '').startsWith(`${p.projectId}:`) || b.projectName === p.name
+        String(b.projectName || '').startsWith(("" + (p.projectId) + ":")) || b.projectName === p.name
       );
       if (pIdx >= 0) projSel.value = String(pIdx);
       if (typeof onProjectChange === 'function') onProjectChange();
@@ -718,24 +664,26 @@
       return null;
     }
     const pageRule = landscape ? '@page { size: A4 landscape; margin: 12mm; }' : '@page { size: A4 portrait; margin: 12mm; }';
-    const docHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(titleText)}</title><style>
-      ${pageRule}
-      body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; font-size: 12px; margin: 0; padding: 12px; }
-      h1 { font-size: 17px; margin: 0 0 4px 0; color: #0f3d68; }
-      .meta { font-size: 12px; color: #334155; margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 14px; }
-      .section-hdr { font-size: 13px; font-weight: 700; color: #0f3d68; margin: 12px 0 5px 0; border-bottom: 1.5px solid #0f3d68; padding-bottom: 2px; }
-      table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-      th, td { border: 1px solid #94a3b8; padding: 5px 7px; text-align: left; vertical-align: top; }
-      th { background: #f1f5f9; color: #0f3d68; font-weight: 700; }
-      .num { text-align: center; font-weight: 600; white-space: nowrap; }
-      .chk { text-align: center; width: 34px; font-size: 14px; }
-      .muted { color: #64748b; font-size: 11px; }
-      .no-print { margin-bottom: 12px; text-align: right; }
-      @media print { .no-print { display: none; } body { padding: 0; } }
-    </style></head><body>
-      <div class="no-print"><button onclick="window.print()" style="padding:6px 14px; font-weight:700; cursor:pointer;">🖨️ Print</button></div>
-      ${bodyHtml}
-    </body></html>`;
+    const docHtml = [
+      '\x3c!DOCTYPE html>\x3chtml>\x3chead>\x3cmeta charset="utf-8">\x3ctitle>' + escapeHtml(titleText) + '\x3c/title>\x3cstyle>',
+      pageRule,
+      'body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; font-size: 12px; margin: 0; padding: 12px; }',
+      'h1 { font-size: 17px; margin: 0 0 4px 0; color: #0f3d68; }',
+      '.meta { font-size: 12px; color: #334155; margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 14px; }',
+      '.section-hdr { font-size: 13px; font-weight: 700; color: #0f3d68; margin: 12px 0 5px 0; border-bottom: 1.5px solid #0f3d68; padding-bottom: 2px; }',
+      'table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }',
+      'th, td { border: 1px solid #94a3b8; padding: 5px 7px; text-align: left; vertical-align: top; }',
+      'th { background: #f1f5f9; color: #0f3d68; font-weight: 700; }',
+      '.num { text-align: center; font-weight: 600; white-space: nowrap; }',
+      '.chk { text-align: center; width: 34px; font-size: 14px; }',
+      '.muted { color: #64748b; font-size: 11px; }',
+      '.no-print { margin-bottom: 12px; text-align: right; }',
+      '@media print { .no-print { display: none; } body { padding: 0; } }',
+      '\x3c/style>\x3c/head>\x3cbody>',
+      '<div class="no-print"><button onclick="window.print()" style="padding:6px 14px; font-weight:700; cursor:pointer;">\ud83d\udda8\ufe0f Print<\/button><\/div>',
+      bodyHtml,
+      '\x3c/body>\x3c/html>'
+    ].join('\n');
     win.document.open();
     win.document.write(docHtml);
     win.document.close();
@@ -750,43 +698,26 @@
     const eqAll = Array.isArray(booking.equipment) ? booking.equipment : [];
     const chAll = Array.isArray(booking.chemicals) ? booking.chemicals : [];
     const isLabApproved = (it) => !isClientDistilledWater(it.name) && isClientLabRequest(it.fromLab) && String(it.approval || '') === 'Approved';
-    const labEq = eqAll.filter(isLabApproved);
-    const labCh = chAll.filter(isLabApproved);
-    const ownItems = eqAll.filter(e => !isLabApproved(e)).map(e => `${e.name} (x${e.qty})`)
-      .concat(chAll.filter(c => !isLabApproved(c)).map(c => `${c.name} (${c.qty} ${c.unit || ''})`));
+    const labEq = sortClientItemsByInventoryOrder(eqAll.filter(isLabApproved), 'Equipment');
+    const labCh = sortClientItemsByInventoryOrder(chAll.filter(isLabApproved), 'Chemical');
+    const ownItems = sortClientItemsByInventoryOrder(eqAll.filter(e => !isLabApproved(e)), 'Equipment').map(e => ("" + (e.name) + " (" + (formatClientItemQtyWithUnit(e, false)) + ")"))
+      .concat(sortClientItemsByInventoryOrder(chAll.filter(c => !isLabApproved(c)), 'Chemical').map(c => ("" + (c.name) + " (" + (formatClientItemQtyWithUnit(c, true)) + ")")));
 
-    const eqRows = labEq.map(e => `<tr><td><b>${escapeHtml(e.name)}</b></td><td class="num">${escapeHtml(e.qty)}</td><td>${escapeHtml(e.remark || '-')}</td><td class="chk">&#9744;</td></tr>`).join('')
-      || '<tr><td colspan="4" class="muted" style="text-align:center;">No lab-provided equipment</td></tr>';
+    const eqRows = labEq.map(e => ("<tr><td><b>" + (escapeHtml(e.name)) + "<\/b><\/td><td class=\"num\">" + (escapeHtml(formatClientItemQtyWithUnit(e, false))) + "<\/td><td>" + (escapeHtml(e.remark || '-')) + "<\/td><td class=\"chk\">&#9744;<\/td><\/tr>")).join('')
+      || '<tr><td colspan="4" class="muted" style="text-align:center;">No lab-provided equipment<\/td><\/tr>';
     const chRows = labCh.map(c => {
-      const conc = c.desiredConcValue ? `${c.desiredConcValue} ${c.desiredConcUnit || ''}`.trim() : (c.concentration || '');
-      return `<tr><td><b>${escapeHtml(c.name)}</b></td><td>${escapeHtml(c.state || '-')}${conc ? ' (' + escapeHtml(conc) + ')' : ''}</td><td class="num">${escapeHtml(c.qty)} ${escapeHtml(c.unit || '')}</td><td>${escapeHtml(c.remark || '-')}</td><td class="chk">&#9744;</td></tr>`;
-    }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;">No lab-provided chemicals</td></tr>';
+      const conc = c.desiredConcValue ? ("" + (c.desiredConcValue) + " " + (c.desiredConcUnit || '')).trim() : (c.concentration || '');
+      return ("<tr><td><b>" + (escapeHtml(c.name)) + "<\/b><\/td><td>" + (escapeHtml(c.state || '-')) + (conc ? ' (' + escapeHtml(conc) + ')' : '') + "<\/td><td class=\"num\">" + (escapeHtml(formatClientItemQtyWithUnit(c, true))) + "<\/td><td>" + (escapeHtml(c.remark || '-')) + "<\/td><td class=\"chk\">&#9744;<\/td><\/tr>");
+    }).join('') || '<tr><td colspan="5" class="muted" style="text-align:center;">No lab-provided chemicals<\/td><\/tr>';
 
-    return `
-      <h1>Lab Equipment Prep Sheet — ${escapeHtml(booking.labRoom || 'Unassigned')}</h1>
-      <div class="meta">
-        <span><b>Date:</b> ${escapeHtml(formatFrontendDate(booking.date))}</span>
-        <span><b>Period:</b> ${escapeHtml(booking.period)}</span>
-        <span><b>Project:</b> ${escapeHtml(booking.projectName || booking.projectId || '-')}</span>
-        <span><b>Supervisor:</b> ${escapeHtml(supDisplay)}</span>
-        <span><b>Members:</b> ${escapeHtml(booking.members || '-')}</span>
-      </div>
-      <div class="section-hdr">Lab-Provided Equipment (${labEq.length})</div>
-      <table><thead><tr><th>Equipment</th><th class="num" style="width:70px;">Qty</th><th>TALT Remark</th><th class="chk">Picked</th></tr></thead><tbody>${eqRows}</tbody></table>
-      <div class="section-hdr">Lab-Provided Chemicals (${labCh.length})</div>
-      <table><thead><tr><th>Chemical</th><th>State / Conc</th><th class="num" style="width:90px;">Amount</th><th>TALT Remark</th><th class="chk">Picked</th></tr></thead><tbody>${chRows}</tbody></table>
-      ${ownItems.length > 0 ? `<div class="section-hdr">Student Bring-Own / Declined (Do Not Pull)</div><div class="muted">${escapeHtml(ownItems.join(' • '))}</div>` : ''}
-      <div class="section-hdr">Waste Disposal Plan</div>
-      ${renderClientWasteDisposalHtml(booking.wasteDisposal)}
-      ${booking.notes ? `<div class="section-hdr">Student Notes</div><div style="white-space:pre-wrap;">${escapeHtml(booking.notes)}</div>` : ''}
-    `;
+    return ("\n      <h1>Lab Equipment Prep Sheet \u2014 " + (escapeHtml(booking.labRoom || 'Unassigned')) + "<\/h1>\n      <div class=\"meta\">\n        <span><b>Date:<\/b> " + (escapeHtml(formatFrontendDate(booking.date))) + "<\/span>\n        <span><b>Period:<\/b> " + (escapeHtml(booking.period)) + "<\/span>\n        <span><b>Project:<\/b> " + (escapeHtml(booking.projectName || booking.projectId || '-')) + "<\/span>\n        <span><b>Supervisor:<\/b> " + (escapeHtml(supDisplay)) + "<\/span>\n        <span><b>Members:<\/b> " + (escapeHtml(booking.members || '-')) + "<\/span>\n      <\/div>\n      <div class=\"section-hdr\">Lab-Provided Equipment (" + (labEq.length) + ")<\/div>\n      <table><thead><tr><th>Equipment<\/th><th class=\"num\" style=\"width:70px;\">Qty<\/th><th>TALT Remark<\/th><th class=\"chk\">Picked<\/th><\/tr><\/thead><tbody>" + (eqRows) + "<\/tbody><\/table>\n      <div class=\"section-hdr\">Lab-Provided Chemicals (" + (labCh.length) + ")<\/div>\n      <table><thead><tr><th>Chemical<\/th><th>State / Conc<\/th><th class=\"num\" style=\"width:90px;\">Amount<\/th><th>TALT Remark<\/th><th class=\"chk\">Picked<\/th><\/tr><\/thead><tbody>" + (chRows) + "<\/tbody><\/table>\n      " + (ownItems.length > 0 ? ("<div class=\"section-hdr\">Student Bring-Own / Declined (Do Not Pull)<\/div><div class=\"muted\">" + (escapeHtml(ownItems.join(' \u2022 '))) + "<\/div>") : '') + "\n      <div class=\"section-hdr\">Waste Disposal Plan<\/div>\n      " + (renderClientWasteDisposalHtml(booking.wasteDisposal)) + "\n      " + (booking.notes ? ("<div class=\"section-hdr\">Student Notes<\/div><div style=\"white-space:pre-wrap;\">" + (escapeHtml(booking.notes)) + "<\/div>") : '') + "\n    ");
   }
 
   function printIndividualBookingPrepSheet() {
     const b = window.SLOT_DETAIL_CURRENT;
     if (!b) return;
     const html = buildIndividualBookingPrepHtml(b);
-    openPrintHtmlWindow(`Prep Sheet — ${b.projectId || b.bookingId} (${b.date} ${b.period})`, html, false);
+    openPrintHtmlWindow(("Prep Sheet \u2014 " + (b.projectId || b.bookingId) + " (" + (b.date) + " " + (b.period) + ")"), html, false);
   }
 
   function buildRoomDailyPrepHtml(roomName, dateStr) {
@@ -818,10 +749,12 @@
 
     const isLabApproved = (it) => !isClientDistilledWater(it.name) && isClientLabRequest(it.fromLab) && String(it.approval || '') === 'Approved';
     const itemMap = new Map();
-    const addEntry = (cat, keyLabel, unitStr, bIdx, qtyNum) => {
-      const mapKey = `${cat}||${keyLabel.toLowerCase()}||${unitStr.toLowerCase()}`;
+    const addEntry = (cat, keyLabel, rawNameForOrder, unitStr, bIdx, qtyNum) => {
+      const mapKey = ("" + (cat) + "||" + (keyLabel.toLowerCase()) + "||" + (unitStr.toLowerCase()));
       if (!itemMap.has(mapKey)) {
-        itemMap.set(mapKey, { cat, label: keyLabel, unit: unitStr, byCol: {}, total: 0 });
+        const invMeta = findClientInventoryMeta(rawNameForOrder, cat);
+        const sOrder = invMeta && Number.isFinite(Number(invMeta.sheetOrder)) ? Number(invMeta.sheetOrder) : 999999;
+        itemMap.set(mapKey, { cat, label: keyLabel, unit: unitStr, sheetOrder: sOrder, byCol: {}, total: 0 });
       }
       const entry = itemMap.get(mapKey);
       const q = Number(qtyNum) || 0;
@@ -831,52 +764,36 @@
 
     approved.forEach((b, bIdx) => {
       (b.equipment || []).filter(isLabApproved).forEach(eq => {
-        addEntry('Equipment', String(eq.name || '').trim(), '', bIdx, eq.qty);
+        const eqName = String(eq.name || '').trim();
+        addEntry('Equipment', eqName, eqName, String(eq.unit || '').trim(), bIdx, eq.qty);
       });
       (b.chemicals || []).filter(isLabApproved).forEach(ch => {
-        const conc = ch.desiredConcValue ? `${ch.desiredConcValue} ${ch.desiredConcUnit || ''}`.trim() : (ch.concentration || '');
-        const lbl = conc ? `${ch.name} (${conc})` : String(ch.name || '').trim();
-        addEntry('Chemical', lbl, String(ch.unit || '').trim(), bIdx, ch.qty);
+        const conc = ch.desiredConcValue ? ("" + (ch.desiredConcValue) + " " + (ch.desiredConcUnit || '')).trim() : (ch.concentration || '');
+        const chName = String(ch.name || '').trim();
+        const lbl = conc ? ("" + (chName) + " (" + (conc) + ")") : chName;
+        addEntry('Chemical', lbl, chName, String(ch.unit || '').trim(), bIdx, ch.qty);
       });
     });
 
     const rows = Array.from(itemMap.values()).sort((a, b) => {
       if (a.cat !== b.cat) return a.cat === 'Equipment' ? -1 : 1;
+      if (a.sheetOrder !== b.sheetOrder) return a.sheetOrder - b.sheetOrder;
       return a.label.localeCompare(b.label);
     });
 
-    const topPeriodHdr = periodGroups.map(g => `<th colspan="${g.bookings.length}" style="text-align:center;">${escapeHtml(g.period)}</th>`).join('');
+    const topPeriodHdr = periodGroups.map(g => ("<th colspan=\"" + (g.bookings.length) + "\" style=\"text-align:center;\">" + (escapeHtml(g.period)) + "<\/th>")).join('');
     const subGroupHdr = approved.map(b => {
       const gid = b.projectId || String(b.projectName || '').split(':')[0] || b.bookingId;
-      return `<th class="num" title="${escapeHtml(b.projectName || '')}">${escapeHtml(gid)}</th>`;
+      return ("<th class=\"num\" title=\"" + (escapeHtml(b.projectName || '')) + "\">" + (escapeHtml(gid)) + "<\/th>");
     }).join('');
 
     const bodyRows = rows.map(r => {
-      const cells = approved.map((_, bIdx) => `<td class="num">${r.byCol[bIdx] ? `${escapeHtml(r.byCol[bIdx])}${r.unit ? ' ' + escapeHtml(r.unit) : ''}` : ''}</td>`).join('');
-      const totStr = `${escapeHtml(r.total)}${r.unit ? ' ' + escapeHtml(r.unit) : ''}`;
-      return `<tr><td><b>${escapeHtml(r.label)}</b> <span class="muted">(${escapeHtml(r.cat)})</span></td>${cells}<td class="num" style="background:#f8fafc;">${totStr}</td><td class="chk">&#9744;</td></tr>`;
-    }).join('') || `<tr><td colspan="${approved.length + 3}" class="muted" style="text-align:center;">No approved lab-provided items for this room/date.</td></tr>`;
+      const cells = approved.map((_, bIdx) => ("<td class=\"num\">" + (r.byCol[bIdx] ? ("" + (escapeHtml(r.byCol[bIdx])) + (r.unit ? ' ' + escapeHtml(r.unit) : '')) : '') + "<\/td>")).join('');
+      const totStr = ("" + (escapeHtml(r.total)) + (r.unit ? ' ' + escapeHtml(r.unit) : ''));
+      return ("<tr><td><b>" + (escapeHtml(r.label)) + "<\/b> <span class=\"muted\">(" + (escapeHtml(r.cat)) + ")<\/span><\/td>" + (cells) + "<td class=\"num\" style=\"background:#f8fafc;\">" + (totStr) + "<\/td><td class=\"chk\">&#9744;<\/td><\/tr>");
+    }).join('') || ("<tr><td colspan=\"" + (approved.length + 3) + "\" class=\"muted\" style=\"text-align:center;\">No approved lab-provided items for this room/date.<\/td><\/tr>");
 
-    const html = `
-      <h1>Daily Room Equipment Prep Sheet — ${escapeHtml(roomName)}</h1>
-      <div class="meta">
-        <span><b>Date:</b> ${escapeHtml(formatFrontendDate(dateStr))}</span>
-        <span><b>Approved Student Bookings:</b> ${approved.length}</span>
-        <span><b>Unique Lab Items:</b> ${rows.length}</span>
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th rowspan="2" style="min-width:180px;">Item / Chemical</th>
-            ${topPeriodHdr}
-            <th rowspan="2" class="num" style="width:75px;">Total</th>
-            <th rowspan="2" class="chk">Picked</th>
-          </tr>
-          <tr>${subGroupHdr}</tr>
-        </thead>
-        <tbody>${bodyRows}</tbody>
-      </table>
-    `;
+    const html = ("\n      <h1>Daily Room Equipment Prep Sheet \u2014 " + (escapeHtml(roomName)) + "<\/h1>\n      <div class=\"meta\">\n        <span><b>Date:<\/b> " + (escapeHtml(formatFrontendDate(dateStr))) + "<\/span>\n        <span><b>Approved Student Bookings:<\/b> " + (approved.length) + "<\/span>\n        <span><b>Unique Lab Items:<\/b> " + (rows.length) + "<\/span>\n      <\/div>\n      <table>\n        <thead>\n          <tr>\n            <th rowspan=\"2\" style=\"min-width:180px;\">Item / Chemical<\/th>\n            " + (topPeriodHdr) + "\n            <th rowspan=\"2\" class=\"num\" style=\"width:75px;\">Total<\/th>\n            <th rowspan=\"2\" class=\"chk\">Picked<\/th>\n          <\/tr>\n          <tr>" + (subGroupHdr) + "<\/tr>\n        <\/thead>\n        <tbody>" + (bodyRows) + "<\/tbody>\n      <\/table>\n    ");
     return { html, count: rows.length, bookingsCount: approved.length };
   }
 
@@ -889,10 +806,10 @@
     }
     const built = buildRoomDailyPrepHtml(roomName, dateStr);
     if (!built.bookingsCount) {
-      showAlertModal('No Approved Student Bookings', `There are no approved student bookings in ${roomName} on ${formatFrontendDate(dateStr)}.`, 'info');
+      showAlertModal('No Approved Student Bookings', ("There are no approved student bookings in " + (roomName) + " on " + (formatFrontendDate(dateStr)) + "."), 'info');
       return;
     }
-    openPrintHtmlWindow(`Room Prep — ${roomName} (${dateStr})`, built.html, built.bookingsCount >= 5);
+    openPrintHtmlWindow(("Room Prep \u2014 " + (roomName) + " (" + (dateStr) + ")"), built.html, built.bookingsCount >= 5);
   }
 
   function closeSlotModal() {
@@ -975,7 +892,7 @@
 
   function quickSelectBlock(dateStr, periodLabel, room) {
     if (!effectiveIsTalt()) return;
-    const roomRadio = document.querySelector(`#blockRoomRadios input[name="blockRoomRadio"][value="${room}"]`);
+    const roomRadio = document.querySelector(("#blockRoomRadios input[name=\"blockRoomRadio\"][value=\"" + (room) + "\"]"));
     if (roomRadio) roomRadio.checked = true;
     if (!BLOCK_SLOTS.some(s => s.date === dateStr && s.period === periodLabel)) {
       BLOCK_SLOTS.push({ date: dateStr, period: periodLabel });
@@ -1003,7 +920,7 @@
     const allMine = (APP_DATA.myBookings || []).slice().sort((a, b) => Number(b.rowNum) - Number(a.rowNum));
     const clarCnt = allMine.filter(b => b.status === 'NEEDS CLARIFICATION').length;
     if (pill) {
-      pill.textContent = `${clarCnt} Clarify`;
+      pill.textContent = ("" + (clarCnt) + " Clarify");
       if (pill.classList) pill.classList.toggle('hidden', clarCnt <= 0);
     }
 
@@ -1021,12 +938,7 @@
         { val: 'REJECTED', label: 'Rejected' },
         { val: 'EXPIRED', label: 'Expired' }
       ];
-      countPillsEl.innerHTML = specs.map(sp => `
-        <button type="button" class="filter-pill ${statusF === sp.val ? 'active' : ''}" onclick="setMyBookingsStatusFilter('${escapeHtml(sp.val)}')">
-          <span>${escapeHtml(sp.label)}</span>
-          <span class="filter-pill-count">${counts[sp.val] || 0}</span>
-        </button>
-      `).join('');
+      countPillsEl.innerHTML = specs.map(sp => ("\n        <button type=\"button\" class=\"filter-pill " + (statusF === sp.val ? 'active' : '') + "\" onclick=\"setMyBookingsStatusFilter('" + (escapeHtml(sp.val)) + "')\">\n          <span>" + (escapeHtml(sp.label)) + "<\/span>\n          <span class=\"filter-pill-count\">" + (counts[sp.val] || 0) + "<\/span>\n        <\/button>\n      ")).join('');
     }
 
     if (!tbody) return;
@@ -1036,14 +948,14 @@
     const rows = allMine.filter(r => {
       if (statusF && String(r.status || '').trim() !== statusF) return false;
       if (q) {
-        const hay = `${r.date || ''} ${r.period || ''} ${r.bookingId || ''} ${r.projectName || ''} ${r.labRoom || ''} ${r.supervisor || ''} ${r.status || ''}`.toLowerCase();
+        const hay = ("" + (r.date || '') + " " + (r.period || '') + " " + (r.bookingId || '') + " " + (r.projectName || '') + " " + (r.labRoom || '') + " " + (r.supervisor || '') + " " + (r.status || '')).toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
     if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">No bookings found for your project(s).</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">No bookings found for your project(s).<\/td><\/tr>';
       return;
     }
 
@@ -1055,19 +967,7 @@
         : r.status === 'REJECTED' ? 'badge-rejected' : 'badge-pending';
       const btnText = r.status === 'NEEDS CLARIFICATION' ? 'Answer Clarify' : 'View Details';
       const btnCls = r.status === 'NEEDS CLARIFICATION' ? 'btn btn-warn' : 'btn btn-secondary';
-      return `<tr>
-        <td><strong>${escapeHtml(formatFrontendDate(r.date))}</strong><br><span style="font-size:12px; color:#475569;">${escapeHtml(r.period)}</span></td>
-        <td>${renderBookingIdBadge(r.bookingId, r.docUrl)}</td>
-        <td>${escapeHtml(r.projectName)}</td>
-        <td>${escapeHtml(r.labRoom || 'Unassigned')}<br><span style="font-size:12px; color:#475569;">${escapeHtml(supDisp || 'Unassigned')}</span></td>
-        <td><span class="status-badge ${badgeCls}">${escapeHtml(r.status)}</span></td>
-        <td>
-          <div style="display:flex; gap:5px; flex-wrap:wrap;">
-            <button type="button" class="${btnCls}" style="padding:5px 10px; min-height:32px; font-size:12px;" onclick="openMyBookingDetail(${Number(r.rowNum)})">${btnText}</button>
-            <button type="button" class="btn btn-secondary" style="padding:5px 9px; min-height:32px; font-size:12px;" onclick="duplicateBookingToForm(${Number(r.rowNum)})" title="Copy items & procedure to a new booking">📑 Book Again</button>
-          </div>
-        </td>
-      </tr>`;
+      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl)) + "<\/td>\n        <td>" + (escapeHtml(r.projectName)) + "<\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-badge " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + "\" style=\"padding:5px 10px; min-height:32px; font-size:12px;\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary\" style=\"padding:5px 9px; min-height:32px; font-size:12px;\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>");
     }).join('');
   }
 </script>

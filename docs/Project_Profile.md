@@ -2,7 +2,7 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Branch Release:** `v3.3.6b` (`chore/v3.3.5-optimize` pre-release offline QA passing)  
+**Active Branch Release:** `v3.3.7a` (`chore/v3.3.5-optimize` pre-release offline QA passing)  
 **Production Baseline (`/exec`, `@5`):** `v3.2.5` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`)
 
 ---
@@ -34,10 +34,10 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 
 ---
 
-## 3. Core Functional Rules (`v3.3.6b`)
+## 3. Core Functional Rules (`v3.3.7a`)
 
 - **UI Feedback Policy (`0` Native OS Dialogs):** Native `alert()` / `confirm()` boxes are forbidden across `.html` modules. Critical validations, errors, booking cancellation, soft-cap overrides, apparatus warnings, and PIN errors use styled **`#appDialogModal`**; routine confirmations use **`showToast()`** (`>= 7500ms`, default `9000ms`, hover-pause, tap-hold, word-wrap).
 - **CLEAPSS Chemical Limits & Privacy Boundary:** Student `Lab Inventory` keeps numeric `Max Conc. Value` / `Stock Conc. Value` separate from `M` / `% w/v` / `% v/v` units. `%` is defined universally as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$). Cabinet `stockConcValue`/`stockConcUnit` are stripped for non-staff; Google Docs (`04_DocService.js`) and student views never display TALT stock-prep math. Deterministic equipment completeness warns (non-blocking) if prep or dilution glassware (`Digital Balance`, `Spatula`, `Weighing Paper` or `Pipette/Cylinder`, `Volumetric Flask`, `Beaker`, `Dropper`) is omitted.
 - **Autoclave & Wed P8 Safety:** `Autoclave` requires `[Prep]` or `[Clean up]` radio pill, shares one `Lab Inventory` count, and is blocked on `P8` / `P8 (30min)`. Wednesday `P8 (30min)` always requires acknowledgment inside `#wedP8ConfirmModal`.
-- **Notification Routing:** All `[SciFairBooking]` emails send via `GmailApp` from `talt.muids@mahidol.ac.th` (`https://mail.google.com/` + `gmail.send` with `MailApp` fallback); real-time submission/clarification/block events post shortened 3-line Google Chat text messages while `talt.muids@mahidol.ac.th` email receives only the 7:00 AM Daily Digest (which also auto-expires past-date `NEEDS CLARIFICATION` rows to `EXPIRED`).
+- **Notification Routing:** All `[SciFairBooking]` emails send via `GmailApp` from `talt.muids@mahidol.ac.th` (`https://mail.google.com/` + `gmail.send` with `MailApp` fallback); real-time submission/clarification/block events post `cardsV2` Google Chat cards while `talt.muids@mahidol.ac.th` email receives only the 6:45 AM Daily Digest (`APPROVED`, `PENDING`, `NEEDS CLARIFICATION` only — Lab Classes excluded; also auto-expires past-date `NEEDS CLARIFICATION` rows to `EXPIRED`).
 - **Self-Contained Health Audit:** Staff run **`apiRunInternalSheetAudit()`** from Stealth Gateway checking schema, Projects↔Queue, Schedule↔Queue, Room capacity, and Inventory stock values strictly within Student + Backend Workbooks.

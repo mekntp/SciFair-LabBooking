@@ -1,7 +1,7 @@
 /**
  * @file 03_InventoryService.js
  * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, CLEAPSS chemical concentration limits, unit conversion, and TALT prep batch math engine.
- * @exports parseInventoryStock_, isLabRequest_, isDistilledWaterItem_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, extractRichTextUrl_, getLabInventoryList_, stripEquipmentPurposePrefix_, isAutoclaveItemName_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
+ * @exports parseInventoryStock_, isLabRequest_, isDistilledWaterItem_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, extractRichTextUrl_, getLabInventoryList_, normalizeItemMultiUnit_, sortItemsByInventoryOrder_, stripEquipmentPurposePrefix_, isAutoclaveItem_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getStudentSS_, getBackendSS_), 02_DatabaseService.js (mapHeaders_, mapOptionalHeaders_, parseJsonSafe_, formatCellDateIso_)
  * @sheets Student!Lab Inventory, Backend!Queue
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -506,13 +506,18 @@ function getLabInventoryList_(optStudentSS) {
     const colHazUrl = (opt.hazcardUrl >= 0) ? String(r[opt.hazcardUrl] || '').trim() : '';
     const hazcardUrl = rtUrl || (/^https?:\/\//i.test(colHazUrl) ? colHazUrl : '');
 
+    const rawUnit = String(r[col.unit] || '').trim();
+    const units = rawUnit ? rawUnit.split(',').map(u => u.trim()).filter(Boolean) : [];
+
     return {
       category: String(r[col.category] || '').trim(),
       name: String(r[col.name] || '').trim(),
       type: String(r[col.type] || '').trim(),
       isUnlimited: stockInfo.isUnlimited,
       totalStock: stockInfo.isUnlimited ? 'Unlimited' : stockInfo.qty,
-      unit: String(r[col.unit] || '').trim(),
+      unit: units[0] || '',
+      units: units,
+      sheetOrder: rowIdx,
       notes: String(r[col.notes] || '').trim(),
       formula: cleanFormula,
       molarMass: molarMass,
@@ -526,6 +531,99 @@ function getLabInventoryList_(optStudentSS) {
       hazcardUrl: hazcardUrl
     };
   }).filter(i => i.name);
+}
+
+/**
+ * Normalizes and validates comma-separated multi-unit choices (e.g. "sheets, box") against Student!Lab Inventory.
+ * Keeps CLEAPSS concentration-limited chemicals in mL for volumetric flask prep accuracy.
+ * @param {Array<Object>} items
+ * @param {string} category ('Equipment' | 'Chemical')
+ * @param {Array<Object>} [inventoryList]
+ * @returns {Array<Object>}
+ */
+function normalizeItemMultiUnit_(items, category, inventoryList) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  const inv = Array.isArray(inventoryList) ? inventoryList : getLabInventoryList_();
+  const catLow = String(category || '').toLowerCase();
+
+  return list.map(it => {
+    const baseName = stripEquipmentPurposePrefix_(it && it.name).toLowerCase();
+    const meta = inv.find(m => {
+      if (catLow && String(m.category || '').toLowerCase() !== catLow) return false;
+      const mn = String(m.name || '').trim().toLowerCase();
+      const mf = String(m.formula || '').trim().toLowerCase();
+      return mn === baseName || (mf && `${mn} (${mf})` === baseName);
+    });
+    const out = Object.assign({}, it);
+    const chosenUnit = String(out.unit || '').trim();
+    if (meta && Array.isArray(meta.units) && meta.units.length > 1) {
+      const isCleapssDiluted = catLow === 'chemical' && meta.maxConcValue != null && meta.maxConcUnit;
+      if (!isCleapssDiluted) {
+        const matched = meta.units.find(u => u.toLowerCase() === chosenUnit.toLowerCase());
+        out.unit = matched || meta.units[0];
+      }
+    } else if (chosenUnit) {
+      out.unit = chosenUnit;
+    } else if (catLow === 'equipment') {
+      delete out.unit;
+    }
+    return out;
+  });
+}
+
+/**
+ * Sorts booking items using canonical 4-tier priority + live Student!Lab Inventory Col B row position:
+ *   0 = Approved ("Ask the lab")
+ *   1 = Pending ("Ask the lab")
+ *   2 = Bring own ("No, Bring your own" / Distilled water / Bring own)
+ *   3 = Declined
+ * Within each tier, listed items follow Student!Lab Inventory Col B row order (sheetOrder),
+ * followed by unlisted custom items preserving relative entry order.
+ * @param {Array<Object>} items
+ * @param {string} [category]
+ * @param {Array<Object>} [inventoryList]
+ * @returns {Array<Object>}
+ */
+function sortItemsByInventoryOrder_(items, category, inventoryList) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length <= 1) return list.slice();
+
+  let inv = Array.isArray(inventoryList) ? inventoryList : null;
+  if (!inv) {
+    try { inv = getLabInventoryList_(); } catch (e) { inv = []; }
+  }
+  const catLow = String(category || '').toLowerCase();
+  const orderMap = {};
+  (inv || []).forEach((m, idx) => {
+    if (catLow && String(m.category || '').toLowerCase() !== catLow) return;
+    const ord = Number.isFinite(Number(m.sheetOrder)) ? Number(m.sheetOrder) : idx;
+    const mn = String(m.name || '').trim().toLowerCase();
+    const mf = String(m.formula || '').trim().toLowerCase();
+    if (mn && orderMap[mn] === undefined) orderMap[mn] = ord;
+    if (mn && mf && orderMap[`${mn} (${mf})`] === undefined) orderMap[`${mn} (${mf})`] = ord;
+  });
+
+  const getRank = (item) => {
+    if (item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name)) return 2;
+    const app = String((item && item.approval) || '').trim();
+    if (app === 'Approved') return 0;
+    if (app === 'Declined') return 3;
+    if (app === 'Bring own') return 2;
+    return isLabRequest_(item) ? 1 : 2;
+  };
+  const getOrder = (item) => {
+    const base = stripEquipmentPurposePrefix_(item && item.name).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(orderMap, base) ? orderMap[base] : Number.MAX_SAFE_INTEGER;
+  };
+
+  return list.map((item, idx) => ({ item, idx, rank: getRank(item), ord: getOrder(item) }))
+    .sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.ord !== b.ord) return a.ord - b.ord;
+      return a.idx - b.idx;
+    })
+    .map(w => w.item);
 }
 
 /**

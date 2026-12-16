@@ -88,7 +88,7 @@ function loadV335GasEnv(opts = {}) {
       ['Fern', 'TA', 'fern@mahidol.ac.th', 'Ms.'],
       ['Fay', 'Teacher', 'fay@mahidol.ac.th', 'Ms.']
     ]),
-    'Lab Inventory': makeSheet('Lab Inventory', [
+    'Lab Inventory': makeSheet('Lab Inventory', opts.inventoryRows || [
       ['Category', 'Item / Chemical Name', 'Type', 'Total Stock', 'Unit', 'Notes'],
       ['Equipment', 'Beaker 100mL', 'Tool', 10, 'pcs', ''],
       ['Equipment', 'Autoclave', 'Tool', 1, 'unit', ''],
@@ -104,7 +104,7 @@ function loadV335GasEnv(opts = {}) {
   const backendSheets = {
     Config: makeSheet('Config', [
       ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'],
-      ['APP_VERSION', 'v3.3.6b', 'STRING', '', ''],
+      ['APP_VERSION', 'v3.3.7a', 'STRING', '', ''],
       ['MIN_ADVANCE_BOOKING_DAYS', 0, 'NUMBER', '', ''],
       ['ENABLE_ADVANCE_LEAD_TIME_LOCK', false, 'BOOLEAN', '', ''],
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.ac.th', 'COMMA_LIST', '', ''],
@@ -255,10 +255,10 @@ function runV335Tests() {
     catch (err) { results.push({ id, passed: false, err }); console.error(`FAIL: ${id} ${desc} -> ${err.stack || err.message}`); }
   };
 
-  test('TC-V335A-01', 'Version v3.3.6b, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
+  test('TC-V335A-01', 'Version v3.3.7a, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
     const env = loadV335GasEnv();
     const cfg = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfg.APP_VERSION, 'v3.3.6b');
+    assert.strictEqual(cfg.APP_VERSION, 'v3.3.7a');
     assert(cfg.QUEUE_STATUSES.includes('EXPIRED'));
     assert.strictEqual(cfg.LAB_CLASS_SUBJECTS.length, 17);
     assert.deepStrictEqual(Array.from(cfg.RISK_TOPICS), [
@@ -483,7 +483,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.6b',
+        appVersion: 'v3.3.6d',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -601,7 +601,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.6b',
+        appVersion: 'v3.3.6d',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -646,7 +646,7 @@ function runV335Tests() {
     assert(elements['slotDetailChemSection'].classList.contains('detail-focus-highlight'));
   });
 
-  test('TC-V336A-01', 'v3.3.6b Print Prep Sheets, Ask-Lab-First + Unlisted Amber Cue, Multiline Ctrl+Enter Clarify, Waste Table & Native Stealth Pills', () => {
+  test('TC-V336A-01', 'v3.3.6d Print Prep Sheets, Ask-Lab-First + Unlisted Amber Cue, Multiline Ctrl+Enter Clarify, Waste Table & Native Stealth Pills', () => {
     const formHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'BookingForm.html'), 'utf8');
     const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
     const dailyHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'DailyView.html'), 'utf8');
@@ -723,7 +723,7 @@ function runV335Tests() {
     vm.runInContext(jsCode, cSandbox);
     vm.runInContext(`
       initForm({
-        appVersion: 'v3.3.6b',
+        appVersion: 'v3.3.6d',
         userEmail: 'nattapat.poo@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
@@ -785,8 +785,421 @@ function runV335Tests() {
     assert(prep.html.includes('Beaker 100mL') && prep.html.includes('>6<'), 'Overlapping Beaker 100mL must sum to Total 6');
   });
 
+  test('TC-V336C-01', 'v3.3.6d 6:45 AM Digest (No Lab Classes), #Row.Col Doc Placeholders (Waste/Risk/Clarify) & Waste UI Samples', () => {
+    const env = loadV335GasEnv();
+    const makeCell = (t) => ({
+      text: String(t),
+      getText() { return this.text; },
+      setText(v) { this.text = String(v); },
+      replaceText(pat, val) { this.text = this.text.replace(new RegExp(pat, 'g'), String(val)); }
+    });
+    const makeRow = (cells) => {
+      const cObjs = cells.map(makeCell);
+      return {
+        _cells: cObjs,
+        getNumCells() { return cObjs.length; },
+        getCell(i) { return cObjs[i]; },
+        copy() { return makeRow(cObjs.map(c => c.text)); },
+        replaceText(pat, val) { cObjs.forEach(c => c.replaceText(pat, val)); }
+      };
+    };
+    const makeTable = (rows2d) => {
+      const rows = rows2d.map(makeRow);
+      return {
+        _rows: rows,
+        getNumRows() { return rows.length; },
+        getRow(i) { return rows[i]; },
+        appendTableRow(r) { rows.push(r); return r; },
+        removeRow(i) { rows.splice(i, 1); },
+        removeFromParent() {},
+        getText() { return rows.map(r => r._cells.map(c => c.text).join(' ')).join('\n'); }
+      };
+    };
+
+    // 1. Waste table with #Waste1.1, #Treat1.2, #Dispose1.3 + "Disposal" header
+    const wasteTable = makeTable([
+      ['Waste', 'Treatment/Neutralization', 'Disposal'],
+      ['{{#Waste1.1}}', '{{#Treat1.2}}', '{{#Dispose1.3}}']
+    ]);
+    // 2. Risk table with "Hazards" header
+    const riskTable = makeTable([
+      ['Hazards', 'Risk', 'Measure'],
+      ['Chemical', '{{#Risk1.1}}', '{{#Measure1.2}}'],
+      ['Temperature (Heat/Cold)', '{{#Risk2.1}}', '{{#Measure2.2}}'],
+      ['Sharpness', '{{#Risk3.1}}', '{{#Measure3.2}}'],
+      ['Biological + Microbial', '{{#Risk4.1}}', '{{#Measure4.2}}'],
+      ['Electrical', '{{#Risk5.1}}', '{{#Measure5.2}}'],
+      ['Mechanical', '{{#Risk6.1}}', '{{#Measure6.2}}']
+    ]);
+    // 3. Clarification table with #ClarifyQuestion1.1 and #ClarifyAnswer1.2
+    const clarEmptyTable = makeTable([
+      ['Clarification Request', 'Student Response'],
+      ['{{#ClarifyQuestion1.1}}', '{{#ClarifyAnswer1.2}}']
+    ]);
+    const clarPopTable = makeTable([
+      ['Clarification Request', 'Student Response'],
+      ['{{#ClarifyQuestion1.1}}', '{{#ClarifyAnswer1.2}}']
+    ]);
+
+    const body1 = { getTables: () => [wasteTable, riskTable, clarEmptyTable], replaceText: () => {} };
+    env.sandbox.populateWasteDisposalTable_(body1, [
+      { item: '1M HCl solution', treatment: 'Neutralize with NaHCO3', disposal: 'Sink with excess water' },
+      { item: 'Used nitrile gloves', treatment: 'None', disposal: 'Yellow chemical waste bin' }
+    ]);
+    assert.strictEqual(wasteTable.getNumRows(), 3, 'Waste table must clone template row for 2 entries');
+    assert.strictEqual(wasteTable.getRow(1).getCell(0).getText(), '1M HCl solution');
+    assert.strictEqual(wasteTable.getRow(1).getCell(1).getText(), 'Neutralize with NaHCO3');
+    assert.strictEqual(wasteTable.getRow(1).getCell(2).getText(), 'Sink with excess water');
+    assert.strictEqual(wasteTable.getRow(2).getCell(0).getText(), 'Used nitrile gloves');
+    assert.strictEqual(wasteTable.getRow(2).getCell(2).getText(), 'Yellow chemical waste bin');
+
+    env.sandbox.populateRiskAssessmentTable_(body1, [
+      { topic: 'Chemical Hazards', risk: 'Acid burn', measure: 'Wear goggles & gloves' }
+    ]);
+    assert.strictEqual(riskTable.getRow(1).getCell(1).getText(), 'Acid burn');
+    assert.strictEqual(riskTable.getRow(1).getCell(2).getText(), 'Wear goggles & gloves');
+    assert.strictEqual(riskTable.getRow(2).getCell(1).getText(), "Students haven't identified the relevant risk");
+    assert.strictEqual(riskTable.getRow(2).getCell(2).getText(), "Students haven't identified a safety measure");
+
+    // Empty clarification table fallback with #ClarifyQuestion1.1 / #ClarifyAnswer1.2
+    env.sandbox.populateClarificationTable_(body1, []);
+    assert.strictEqual(clarEmptyTable.getRow(1).getCell(0).getText(), 'No clarifications requested yet');
+    assert.strictEqual(clarEmptyTable.getRow(1).getCell(1).getText(), '-');
+
+    // Populated clarification table with #ClarifyQuestion1.1 / #ClarifyAnswer1.2
+    const body2 = { getTables: () => [clarPopTable], replaceText: () => {} };
+    env.sandbox.populateClarificationTable_(body2, [{
+      round: 1,
+      askedAt: '2026-12-09 08:00',
+      askedBy: 'Mr.Mek',
+      answeredAt: '2026-12-09 09:00',
+      answeredBy: 's@student.mahidol.ac.th',
+      items: [{ key: 'sec_waste', label: 'Waste Disposal Plan', question: 'Specify neutralization pH' }],
+      answers: [{ key: 'sec_waste', label: 'Waste Disposal Plan', answer: 'Neutralize to pH 7 with NaHCO3' }]
+    }]);
+    assert(clarPopTable.getRow(1).getCell(0).getText().includes('Specify neutralization pH'), 'Question cell must populate #ClarifyQuestion1.1');
+    assert(clarPopTable.getRow(1).getCell(1).getText().includes('Neutralize to pH 7'), 'Answer cell must populate #ClarifyAnswer1.2');
+
+    // 4. Digest email: 6:45 AM trigger + excludes Lab Classes, includes APPROVED/PENDING/NEEDS CLARIFICATION
+    const dbSrc = fs.readFileSync(path.join(path.resolve(__dirname, '../App_Script'), '02_DatabaseService.js'), 'utf8');
+    assert(dbSrc.includes("newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(6).nearMinute(45)"), 'Digest trigger must run at 6:45 AM');
+
+    const todayStr = '2026-11-26';
+    const qHeader = ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON', 'Subject', 'Risk Assessment JSON', 'Source Booking ID'];
+    const digestEnv = loadV335GasEnv({
+      queueRows: [
+        qHeader,
+        ['t.app1', '2026-11-26 07:00', todayStr, 'P4', 'G11-01: Approved Acid Lab', 'G11', 'Mint', 's@student.mahidol.ac.th', 'Ms.Fay', 'Chem Lab 2', 'Mr.Mek', 'APPROVED', '[]', '[]', '', '', '', '', '', '', '[]', '', '[]', ''],
+        ['BLK-20261126-01', '2026-11-26 07:00', todayStr, 'P5', 'AP Chem Class Block', 'CLASS', 'Lab Class', '', 'Staff', 'Chem Lab 2', 'Mr.Mek', 'UNAVAILABLE (Lab Class)', '[]', '[]', '', '', '', '', '', '', '[]', 'AP Chem', '[]', ''],
+        ['t.pend1', '2026-11-26 07:00', '2026-12-15', 'P6', 'G10-02: Pending Enzyme Lab', 'G10', 'Beam', 's@student.mahidol.ac.th', 'Ms.Fay', '', '', 'PENDING', '[]', '[]', '', '', '', '', '', '', '[]', '', '[]', ''],
+        ['t.clar1', '2026-11-26 07:00', '2026-12-16', 'P6', 'G10-03: Clarify Titration Lab', 'G10', 'Pim', 's@student.mahidol.ac.th', 'Ms.Fay', '', '', 'NEEDS CLARIFICATION', '[]', '[]', '', '', '', '', '', '', '[]', '', '[]', '']
+      ]
+    });
+    digestEnv.sandbox.Utilities.formatDate = (d) => (d instanceof Date ? todayStr : String(d));
+    digestEnv.sandbox.sendDailyTaltDigest();
+    assert.strictEqual(digestEnv.sentEmails.length, 1, 'Daily digest email must be dispatched');
+    const digestBody = digestEnv.sentEmails[0].body;
+    assert(digestBody.includes('G11-01: Approved Acid Lab'), 'Digest must include today APPROVED student booking');
+    assert(digestBody.includes('G10-02: Pending Enzyme Lab'), 'Digest must include PENDING student booking');
+    assert(digestBody.includes('G10-03: Clarify Titration Lab'), 'Digest must include NEEDS CLARIFICATION student booking');
+    assert(!digestBody.includes('AP Chem Class Block'), 'Digest must exclude UNAVAILABLE (Lab Class) / BLK- rows');
+
+    // 5. BookingForm.html Waste sample helper text
+    const formHtml = fs.readFileSync(path.join(path.resolve(__dirname, '../App_Script'), 'BookingForm.html'), 'utf8');
+    assert(formHtml.includes('Examples:') && formHtml.includes('1M HCl solution') && formHtml.includes('Used nitrile gloves'), 'BookingForm must show concrete Waste Disposal samples');
+  });
+
+  test('TC-V336D-01', 'v3.3.6d HtmlService document.write Hardening (0 backticks, 0 raw RCDATA/closing tags in <script>, direct static include) & @exports Parity', () => {
+    const appScriptDir = path.resolve(__dirname, '../App_Script');
+    const htmlFiles = fs.readdirSync(appScriptDir).filter(f => f.endsWith('.html'));
+    let scriptBlocksChecked = 0;
+
+    for (const f of htmlFiles) {
+      const content = fs.readFileSync(path.join(appScriptDir, f), 'utf8');
+      const rx = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+      let m;
+      while ((m = rx.exec(content)) !== null) {
+        scriptBlocksChecked++;
+        const jsBody = m[1];
+        // Must compile cleanly in V8
+        new vm.Script(jsBody, { filename: f });
+        assert.strictEqual(jsBody.includes('`'), false, `${f} must contain 0 backticks inside <script>`);
+        const codeOnly = jsBody.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\'"])\/\/.*$/gm, '$1');
+        assert.strictEqual(/<\/[A-Za-z]{2,}/.test(codeOnly), false, `${f} must escape all </tag> sequences inside <script>`);
+        assert.strictEqual(/<(?:!doctype|!--|html|head|body|style|script|textarea|title|meta|base)\b/i.test(codeOnly), false, `${f} must escape structural/RCDATA opening tags inside <script>`);
+      }
+    }
+    assert.strictEqual(scriptBlocksChecked, 6, 'All 6 <script> blocks (Footer + 5 Script_*) must be validated');
+
+    // Verify 06_Router.js include() bypasses createTemplateFromFile for Script_* while keeping it for Header/Footer
+    const env = loadV335GasEnv();
+    const calls = { raw: [], tpl: [] };
+    env.sandbox.HtmlService = {
+      createHtmlOutputFromFile: (name) => {
+        calls.raw.push(name);
+        return { getContent: () => `RAW:${name}` };
+      },
+      createTemplateFromFile: (name) => {
+        calls.tpl.push(name);
+        return { evaluate: () => ({ getContent: () => `TPL:${name}` }) };
+      }
+    };
+    assert.strictEqual(env.sandbox.include('Script_State'), 'RAW:Script_State');
+    assert.strictEqual(env.sandbox.include('Styles'), 'RAW:Styles');
+    assert.strictEqual(env.sandbox.include('Header'), 'TPL:Header');
+    assert.strictEqual(env.sandbox.include('Footer'), 'TPL:Footer');
+    assert.deepStrictEqual(calls.raw, ['Script_State', 'Styles']);
+    assert.deepStrictEqual(calls.tpl, ['Header', 'Footer']);
+  });
+
+  test('TC-V336E-01', 'v3.3.6e Multi-Unit Comma Separator, Book Again Carry-Forward, 4-Tier Live Inventory Row Sorting & Weekend/Holiday Weekly Auto-Advance', () => {
+    const qHeader = ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON', 'Subject', 'Risk Assessment JSON', 'Source Booking ID'];
+    const invRows = [
+      ['Category', 'Item/Chemical Name', 'Type', 'Total Stock', 'Unit', 'Notes', 'Min Grade', 'Max Conc. Value', 'Max Conc. Unit', 'Stock Conc. Value', 'Stock Conc. Unit', 'Molar Mass (g/mol)', 'Hazcard'],
+      ['Equipment', 'Weighing Paper', 'Consumable', 'Unlimited', 'sheets, box', '', '', '', '', '', '', '', ''],
+      ['Equipment', 'Beaker 250mL', 'Glassware', 20, 'pcs', '', '', '', '', '', '', '', ''],
+      ['Equipment', 'Hotplate', 'Equipment', 8, 'units', '', '', '', '', '', '', '', ''],
+      ['Chemical', 'Sodium Chloride', 'Solid', 'Unlimited', 'g, sachet', '', 10, '', '', '', '', 58.44, ''],
+      ['Chemical', 'Hydrochloric Acid', 'Liquid', 'Unlimited', 'mL', '', 10, 2, 'M', 12, 'M', 36.46, '47A']
+    ];
+    const srcEq = [
+      { fromLab: 'Yes', name: 'Beaker 250mL', qty: '4', approval: 'Approved', remark: 'Shelf A2' },
+      { fromLab: 'Yes', name: 'Hotplate', qty: '1', approval: 'Pending', remark: '' },
+      { fromLab: 'No, Bring your own', name: 'Paper Towel', qty: '1', approval: 'Bring own', remark: '' }
+    ];
+    const srcCh = [
+      { fromLab: 'Yes', name: 'Sodium Chloride', state: 'Solid', qty: '5', unit: 'g', approval: 'Approved', remark: '100g jar', prepBatchId: 'PREP-99', preparedBy: 'Mr.Mek', preparedAt: '2026-12-01' }
+    ];
+    const env = loadV335GasEnv({
+      inventoryRows: invRows,
+      queueRows: [
+        qHeader,
+        ['t.src1', '2026-12-01 08:00', '2026-12-08', 'P6', 'G10-01: Acid Neutralization', 'G10', 'Beam', 'student1@student.mahidol.ac.th', 'Ms.Fay', 'Chem Lab 2', 'Mr.Mek', 'APPROVED', JSON.stringify(srcEq), JSON.stringify(srcCh), '', '', '', '', '', '', '[]', '', '[]', ''],
+        ['BLK-20261215-01', '2026-12-01 08:00', '2026-12-15', 'P6', 'AP Chem Lab Class', 'CLASS', 'Lab Class', '', 'Staff', 'Chem Lab 2', 'Mr.Mek', 'UNAVAILABLE (Lab Class)', '[]', '[]', '', '', '', '', '', '', '[]', 'AP Chem', '[]', '']
+      ]
+    });
+
+    // 1. Multi-unit inventory parsing & normalization
+    const invList = env.sandbox.getLabInventoryList_();
+    const wp = invList.find(i => i.name === 'Weighing Paper');
+    assert(wp, 'Weighing Paper must be parsed from inventory');
+    assert.deepStrictEqual(Array.from(wp.units), ['sheets', 'box'], 'Comma-separated units must split cleanly');
+    assert.strictEqual(wp.unit, 'sheets', 'Default unit must be first unit in list');
+    assert.strictEqual(wp.sheetOrder, 0, 'sheetOrder must reflect live Col B row order (0-based)');
+    assert(wp.sheetOrder < invList.find(i => i.name === 'Beaker 250mL').sheetOrder, 'Weighing Paper sheetOrder must precede Beaker 250mL');
+    assert.strictEqual(env.sandbox.normalizeItemMultiUnit_([{ name: 'Weighing Paper', qty: 3, unit: 'box' }], 'Equipment', invList)[0].unit, 'box');
+    assert.strictEqual(env.sandbox.normalizeItemMultiUnit_([{ name: 'Weighing Paper', qty: 3, unit: 'invalid_unit' }], 'Equipment', invList)[0].unit, 'sheets');
+
+    // 2. 4-tier sorting by live Lab Inventory Col B row position (server)
+    const unsortedEq = [
+      { fromLab: 'Yes', name: 'Pipette', qty: 1, approval: 'Declined' },
+      { fromLab: 'Yes', name: 'Distilled water', qty: 1, approval: 'Pending' },
+      { fromLab: 'No, Bring your own', name: 'Paper Towel', qty: 1 },
+      { fromLab: 'Yes', name: 'Custom Funnel', qty: 1, approval: 'Pending' },
+      { fromLab: 'Yes', name: 'Hotplate', qty: 1, approval: 'Pending' },
+      { fromLab: 'Yes', name: 'Beaker 250mL', qty: 2, approval: 'Approved' },
+      { fromLab: 'Yes', name: 'Weighing Paper', qty: 3, unit: 'box', approval: 'Approved' }
+    ];
+    const sortedServer = env.sandbox.sortItemsByInventoryOrder_(unsortedEq, 'Equipment', invList);
+    assert.deepStrictEqual(
+      sortedServer.map(i => i.name),
+      ['Weighing Paper', 'Beaker 250mL', 'Hotplate', 'Custom Funnel', 'Distilled water', 'Paper Towel', 'Pipette'],
+      'Server 4-tier sort must order Approved -> Pending -> Bring own -> Declined by live sheetOrder'
+    );
+
+    // 3. Doc & Email multi-unit formatting
+    const emailHtml = env.sandbox.buildEmailItemsTableHtml_(sortedServer, []);
+    assert(emailHtml.includes('3 box'), 'Email HTML must display Equipment qty + multi-unit (3 box)');
+    assert(emailHtml.indexOf('Weighing Paper') < emailHtml.indexOf('Beaker 250mL'), 'Email HTML must preserve live row order');
+    const emailTxt = env.sandbox.buildEmailItemsPlainText_(sortedServer, []);
+    assert(emailTxt.includes('3 box'), 'Email plain text must display Equipment qty + multi-unit (3 box)');
+
+    // 4. Book Again carry-forward (server-verified)
+    const dupPayload = {
+      projectId: 'G10-01',
+      date: '2026-12-10',
+      period: 'P6',
+      sourceBookingId: 't.src1',
+      equipment: [
+        { fromLab: 'Yes', name: 'Beaker 250mL', qty: '4', approval: 'Approved', remark: 'Shelf A2' },
+        { fromLab: 'Yes', name: 'Weighing Paper', qty: '3', unit: 'box', approval: 'Approved', remark: 'Spoofed' },
+        { fromLab: 'Yes', name: 'Hotplate', qty: '1', approval: 'Approved', remark: 'SpoofedPending' }
+      ],
+      chemicals: [
+        { fromLab: 'Yes', name: 'Sodium Chloride', state: 'Solid', qty: '5', unit: 'g', approval: 'Approved', remark: '100g jar', prepBatchId: 'PREP-99' }
+      ]
+    };
+    env.sandbox.applySourceBookingCarryForward_(dupPayload, env.backendSheets['Queue']);
+    assert.strictEqual(dupPayload.labRoom, 'Chem Lab 2', 'Non-conflicting source labRoom must carry forward');
+    const cfBeaker = dupPayload.equipment.find(i => i.name === 'Beaker 250mL');
+    const cfWp = dupPayload.equipment.find(i => i.name === 'Weighing Paper');
+    const cfHot = dupPayload.equipment.find(i => i.name === 'Hotplate');
+    const cfNacl = dupPayload.chemicals.find(i => i.name === 'Sodium Chloride');
+    assert.strictEqual(cfBeaker.approval, 'Approved', 'Unchanged source-approved item stays Approved');
+    assert.strictEqual(cfBeaker.remark, 'Shelf A2', 'Unchanged source-approved remark carries forward');
+    assert.strictEqual(cfWp.approval, 'Pending', 'Newly added item cannot spoof Approved');
+    assert.strictEqual(cfWp.remark, '', 'Newly added item remark must be cleared');
+    assert.strictEqual(cfHot.approval, 'Pending', 'Source-Pending item cannot spoof Approved');
+    assert.strictEqual(cfNacl.approval, 'Approved', 'Unchanged source-approved chemical stays Approved');
+    assert.ok(!cfNacl.prepBatchId, 'Chemical prepBatchId must always be stripped on duplicate');
+
+    // When Chem Lab 2 is blocked by BLK- on 2026-12-15 P6, labRoom must NOT carry forward
+    const blockedPayload = Object.assign({}, dupPayload, { date: '2026-12-15', period: 'P6', labRoom: '' });
+    env.sandbox.applySourceBookingCarryForward_(blockedPayload, env.backendSheets['Queue']);
+    assert.strictEqual(blockedPayload.labRoom, '', 'Blocked labRoom must not carry forward');
+
+    // 5. Client helpers: sorting, multi-unit formatting, and smart weekend/holiday weekly auto-advance
+    const appDir = path.resolve(__dirname, '../App_Script');
+    const stateScript = fs.readFileSync(path.join(appDir, 'Script_State.html'), 'utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/i)[1];
+    const calScript = fs.readFileSync(path.join(appDir, 'Script_CalendarViews.html'), 'utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/i)[1];
+    const formScript = fs.readFileSync(path.join(appDir, 'Script_BookingForm.html'), 'utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/i)[1];
+    const cCtx = vm.createContext({
+      window: {},
+      document: { addEventListener: () => {}, getElementById: () => null, querySelectorAll: () => [] },
+      console, Date, Math, JSON, Array, Object, String, Number, Boolean, RegExp, Map, Set, Promise
+    });
+    vm.runInContext(stateScript, cCtx);
+    vm.runInContext(formScript, cCtx);
+    vm.runInContext(calScript, cCtx);
+    vm.runInContext('APP_DATA = { inventory: ' + JSON.stringify(invList) + ', allQueueRecords: [] };', cCtx);
+
+    assert.deepStrictEqual(Array.from(cCtx.getClientInventoryUnits('Weighing Paper', 'Equipment')), ['sheets', 'box']);
+    assert.strictEqual(cCtx.formatClientItemQtyWithUnit({ name: 'Weighing Paper', qty: 3, unit: 'box' }, false), '3 box');
+    const sortedClient = cCtx.sortClientItemsByInventoryOrder(unsortedEq, 'Equipment');
+    assert.deepStrictEqual(
+      sortedClient.map(i => i.name),
+      ['Weighing Paper', 'Beaker 250mL', 'Hotplate', 'Custom Funnel', 'Distilled water', 'Paper Towel', 'Pipette'],
+      'Client 4-tier sort must match server 4-tier sort identically'
+    );
+
+    const availDates = ['2026-12-07', '2026-12-08', '2026-12-10', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+    assert.strictEqual(cCtx.formatDateYMD(cCtx.getActiveSchoolWeekMonday('2026-12-09', availDates)), '2026-12-07', 'Mid-week holiday (Wed) stays on current week when Thu is school');
+    assert.strictEqual(cCtx.formatDateYMD(cCtx.getActiveSchoolWeekMonday('2026-12-10', availDates)), '2026-12-07', 'Thu school day stays on current week even if lead-time locked');
+    assert.strictEqual(cCtx.formatDateYMD(cCtx.getActiveSchoolWeekMonday('2026-12-11', availDates)), '2026-12-14', 'Fri holiday with no school days left jumps to next week (Mon Dec-14)');
+    assert.strictEqual(cCtx.formatDateYMD(cCtx.getActiveSchoolWeekMonday('2026-12-12', availDates)), '2026-12-14', 'Saturday jumps to next week (Mon Dec-14)');
+    assert.strictEqual(cCtx.formatDateYMD(cCtx.getActiveSchoolWeekMonday('2026-12-13', availDates)), '2026-12-14', 'Sunday jumps to next week (Mon Dec-14)');
+
+    // 6. Prep print sheets display Equipment multi-unit and sort by live row position
+    const printBooking = {
+      bookingId: 't.p1', date: '2026-12-10', period: 'P6', labRoom: 'Chem Lab 2', status: 'APPROVED',
+      projectId: 'G10-01', projectName: 'G10-01: Demo', supervisor: 'Mr.Mek', members: 'Beam',
+      equipment: [
+        { fromLab: 'Yes', name: 'Hotplate', qty: 1, approval: 'Approved' },
+        { fromLab: 'Yes', name: 'Weighing Paper', qty: 3, unit: 'box', approval: 'Approved' }
+      ],
+      chemicals: []
+    };
+    const indivHtml = cCtx.buildIndividualBookingPrepHtml(printBooking);
+    assert(indivHtml.includes('3 box'), 'Individual prep sheet must display Equipment multi-unit (3 box)');
+    assert(indivHtml.indexOf('Weighing Paper') < indivHtml.indexOf('Hotplate'), 'Individual prep sheet must sort by live row order');
+    vm.runInContext('APP_DATA.allQueueRecords = ' + JSON.stringify([printBooking]) + ';', cCtx);
+    const roomPrep = cCtx.buildRoomDailyPrepHtml('Chem Lab 2', '2026-12-10');
+    assert(roomPrep.html.includes('3 box'), 'Daily room prep sheet must display Equipment multi-unit (3 box)');
+    assert(roomPrep.html.indexOf('Weighing Paper') < roomPrep.html.indexOf('Hotplate'), 'Daily room prep sheet must sort by live row order');
+  });
+
+  test('TC-V337A-01', 'v3.3.7a Period 8 Partial Room Blocking (0/1/2 open, P8-only guard, no TALT supervision, capacity & Student/Staff visibility)', () => {
+    const qHeader = ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON', 'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots'];
+    const env = loadV335GasEnv({
+      queueRows: [
+        qHeader,
+        ['t.stu1', '2026-11-26 08:00', '2026-11-26', 'P8', 'G10-01: First Team', 'G10', 'Mint', 'student1@student.mahidol.ac.th', 'Ms.Fay', 'Bio Lab 2', 'Mr.Mek', 'APPROVED', '[]', '[]', '', '', '', '', '', '', '[]', '', '[]', '', ''],
+        ['t.stu2', '2026-11-26 08:05', '2026-11-26', 'P8', 'G10-02: Second Team', 'G10', 'Beam', 'student1@student.mahidol.ac.th', 'Ms.Fay', '', '', 'PENDING', '[]', '[]', '', '', '', '', '', '', '[]', '', '[]', '', '']
+      ]
+    });
+
+    // 1. Server rejects partial blocking (openSlots > 0) on P4/P5/P6
+    const badP4 = env.sandbox.apiBlockLabClassSlots({
+      classTitle: 'Lunch Bio Setup',
+      subject: 'Gen.Bio',
+      labRoom: 'Bio Lab 2',
+      slots: [{ date: '2026-11-26', period: 'P4', openSlots: 1 }],
+      equipment: []
+    });
+    assert.strictEqual(badP4.ok, false, 'Partial blocking on P4 must be rejected');
+    assert(String(badP4.message || '').includes('Period 8'), 'Error message must explain P8-only rule');
+
+    // 2. Server accepts mixed batch: P4 full-block (0) + P8 partial-block (1 open) with occupied equipment
+    const okMixed = env.sandbox.apiBlockLabClassSlots({
+      classTitle: 'AP Bio Overnight Setup for P1',
+      subject: 'AP Bio',
+      labRoom: 'Bio Lab 2',
+      slots: [
+        { date: '2026-11-26', period: 'P4', openSlots: 0 },
+        { date: '2026-11-26', period: 'P8', openSlots: 1 }
+      ],
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: '3' }],
+      remark: 'Leave 1 bench for SciFair'
+    });
+    assert.strictEqual(okMixed.ok, true, okMixed.message);
+
+    const qRows = env.backendSheets['Queue'].getDataRange().getValues();
+    const p4Row = qRows.find(r => r[3] === 'P4' && String(r[0]).startsWith('BLK-'));
+    const p8Row = qRows.find(r => r[3] === 'P8' && String(r[0]).startsWith('BLK-'));
+    const p8RowNum = qRows.indexOf(p8Row) + 1;
+    assert.strictEqual(p4Row[10], 'Staff', 'Full P4 Lab Class block keeps Staff supervisor');
+    assert.strictEqual(p4Row[24], '', 'Full P4 Lab Class block has blank Open Slots');
+    assert.strictEqual(p8Row[10], '', 'Partial P8 block must have empty supervisor (no TALT supervision)');
+    assert.strictEqual(p8Row[24], 1, 'Partial P8 block must persist Open Slots = 1 in Col Y');
+
+    // 3. Effective room capacity & soft-cap enforcement in apiProcessTaltDecision
+    const dataRows = qRows.slice(1);
+    assert.strictEqual(env.sandbox.getEffectiveRoomCap_(dataRows, '2026-11-26', 'P4', 'Bio Lab 2', 3), 0, 'P4 full block cap must be 0');
+    assert.strictEqual(env.sandbox.getEffectiveRoomCap_(dataRows, '2026-11-26', 'P8', 'Bio Lab 2', 3), 1, 'P8 partial block cap must be 1');
+    assert.strictEqual(env.sandbox.getEffectiveRoomCap_(dataRows, '2026-11-26', 'P8', 'Bio Lab 1', 3), 3, 'Unblocked room cap remains 3');
+
+    // Approving 2nd team into Bio Lab 2 P8 (cap=1, already has 1 approved) triggers needsConfirm with Partial P8 Cap note
+    const decRes = env.sandbox.apiProcessTaltDecision({
+      rowNum: 3,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 2',
+      supervisor: 'Mr.Mek',
+      feedback: 'OK'
+    });
+    assert.strictEqual(decRes.needsConfirm, true, 'Approving 2nd project into 1-slot partial P8 room must trigger soft-cap confirmation');
+    assert(String(decRes.message || '').includes('Partial P8 Cap: 1'), 'Confirmation message must cite Partial P8 Cap: 1');
+
+    // 4. Bulk Assign TALT must reject partial P8 setup blocks
+    const bulkSupRes = env.sandbox.apiBulkManageBookingLogs({
+      action: 'ASSIGN_TALT',
+      rowNums: [p8RowNum],
+      supervisor: 'Mr.Mek'
+    });
+    assert.strictEqual(bulkSupRes.ok, false, 'Bulk Assign TALT must reject partial P8 setup blocks');
+
+    // 5. Occupied equipment on partial P8 setup still deducts from live slot stock
+    const stockP8 = env.sandbox.getAvailableStockForSlot_('2026-11-26', 'P8');
+    assert.strictEqual(stockP8['Beaker 100mL'], 7, 'Partial P8 setup must still deduct 3 of 10 Beaker 100mL');
+
+    // 6. Client capacity math (7 open before booking -> 6 open with 1 student booking) & Student vs Staff visibility
+    const appDir = path.resolve(__dirname, '../App_Script');
+    const stateScript = fs.readFileSync(path.join(appDir, 'Script_State.html'), 'utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/i)[1];
+    const calScript = fs.readFileSync(path.join(appDir, 'Script_CalendarViews.html'), 'utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/i)[1];
+    const staffScript = fs.readFileSync(path.join(appDir, 'Script_StaffWorkflows.html'), 'utf8').match(/<script[^>]*>([\s\S]*?)<\/script>/i)[1];
+    const cCtx = vm.createContext({
+      window: {},
+      document: { addEventListener: () => {}, getElementById: () => null, querySelectorAll: () => [] },
+      console, Date, Math, JSON, Array, Object, String, Number, Boolean, RegExp, Map, Set, Promise
+    });
+    vm.runInContext(stateScript, cCtx);
+    vm.runInContext(calScript, cCtx);
+    vm.runInContext(staffScript, cCtx);
+    const partialBlkObj = { rowNum: 5, bookingId: 'BLK-TEST-1', date: '2026-11-26', period: 'P8', projectName: 'AP Bio Setup', labRoom: 'Bio Lab 2', supervisor: '', status: 'UNAVAILABLE (Lab Class)', openSlots: 1 };
+    vm.runInContext('APP_DATA = { rooms: ["Chem Lab 2", "Bio Lab 1", "Bio Lab 2"], maxProjectsPerRoom: 3, supervisors: [], activeBookings: ' + JSON.stringify([partialBlkObj]) + ' };', cCtx);
+    assert.strictEqual(cCtx.isPartialP8Block(partialBlkObj), true);
+    assert.strictEqual(cCtx.getRoomEffectiveCap('2026-11-26', 'P8', 'Bio Lab 2'), 1);
+    assert.strictEqual(cCtx.getPeriodCapacitySummary('2026-11-26', 'P8'), 7, '3 + 3 + 1 partial = 7 open');
+
+    const withOneStudent = [partialBlkObj, { rowNum: 2, bookingId: 't.stu1', date: '2026-11-26', period: 'P8', projectName: 'G10-01', labRoom: 'Bio Lab 2', supervisor: 'Mr.Mek', status: 'APPROVED', openSlots: null }];
+    vm.runInContext('APP_DATA.activeBookings = ' + JSON.stringify(withOneStudent) + ';', cCtx);
+    assert.strictEqual(cCtx.getPeriodCapacitySummary('2026-11-26', 'P8'), 6, 'After 1 student books Bio Lab 2 (1/1 full), 6 open remain');
+    const occ = cCtx.computeSlotOccupancyCounts('2026-11-26', 'P8', 99);
+    assert.strictEqual(occ.roomCounts['Bio Lab 2'], 1, 'Occupancy count counts only student bookings, not the BLK- row');
+    assert.strictEqual(occ.roomCaps['Bio Lab 2'], 1, 'roomCaps exposes effective partial cap 1');
+  });
+
   const failed = results.filter(r => !r.passed);
-  console.log(`\n=== v3.3.6b Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+  console.log(`\n=== v3.3.7a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
   if (failed.length > 0) process.exit(1);
 }
 

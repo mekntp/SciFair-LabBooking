@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, verifyAdminGatewayPin_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, verifyAdminGatewayPin_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -12,7 +12,7 @@ const BACKEND_QUEUE_HEADERS_ = [
   'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status',
   'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab',
   'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON',
-  'Subject', 'Risk Assessment JSON', 'Source Booking ID'
+  'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots'
 ];
 
 const BACKEND_LOGS_HEADERS_ = [
@@ -226,7 +226,7 @@ function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass
   if (row > queueSheet.getLastRow()) {
     throw new Error('VALIDATION_ERROR: Target booking does not exist');
   }
-  const rowWidth = Math.max(24, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24);
+  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
   const r = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
   const rec = parseQueueRow_(r, row);
   const isOwner = (matchedProjects || []).some(p =>
@@ -237,6 +237,54 @@ function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass
     throw new Error(`AUTH_DENIED: You are not authorized to ${verb} bookings for another project`);
   }
   return rec;
+}
+
+/**
+ * Parses Backend!Queue Col Y (Open Slots) into an integer >= 0, or null if blank/unset.
+ * @param {*} rawVal
+ * @returns {number|null}
+ */
+function parseOpenSlotsValue_(rawVal) {
+  if (rawVal === '' || rawVal === null || rawVal === undefined) return null;
+  const n = Number(rawVal);
+  return (Number.isInteger(n) && n >= 0) ? n : null;
+}
+
+/**
+ * Computes effective Science Fair project capacity for a (date, period, labRoom) slot.
+ * Full Lab Class blocks yield 0; P8 / P8 (30min) partial setup blocks yield their Open Slots cap (1 or 2).
+ * @param {Array<Array>} queueRows - Rows excluding header row (row 2+)
+ * @param {string} dateStr
+ * @param {string} period
+ * @param {string} labRoom
+ * @param {number} [defaultMaxCap]
+ * @returns {number}
+ */
+function getEffectiveRoomCap_(queueRows, dateStr, period, labRoom, defaultMaxCap) {
+  const baseCap = Number(defaultMaxCap) || 3;
+  const basePeriod = String(period || '').startsWith('P8') ? 'P8' : String(period || '').trim();
+  let effectiveCap = baseCap;
+
+  (queueRows || []).forEach(r => {
+    const rDate = formatCellDateIso_(r[2]);
+    const rPeriod = String(r[3] || '').trim();
+    const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
+    const rRoom = String(r[9] || '').trim();
+    const rStatus = String(r[11] || '').trim();
+    const rId = String(r[0] || '').trim();
+    if (rDate !== dateStr || rBase !== basePeriod || rRoom !== labRoom) return;
+    if (rStatus === 'REJECTED' || rStatus === 'EXPIRED') return;
+    if (!(rId.startsWith('BLK-') || rStatus === 'UNAVAILABLE (Lab Class)')) return;
+
+    if (basePeriod !== 'P8') {
+      effectiveCap = 0;
+    } else {
+      const ov = parseOpenSlotsValue_(r[24]);
+      const slotCap = ov !== null ? Math.min(baseCap, ov) : 0;
+      effectiveCap = Math.min(effectiveCap, slotCap);
+    }
+  });
+  return effectiveCap;
 }
 
 /**
@@ -386,8 +434,20 @@ function rebuildScheduleSlotRow_(dateStr, period) {
         const remarks = matchingEntries.map((m, idx) => m[15] ? `${idx + 1}. ${m[15]}` : '').filter(Boolean).join('\n');
 
         const hasPending = matchingEntries.some(m => m[11] === 'PENDING' || m[11] === 'NEEDS CLARIFICATION');
-        const hasBlockedClass = matchingEntries.some(m => m[11] === 'UNAVAILABLE (Lab Class)');
-        const summaryStatus = hasBlockedClass ? 'UNAVAILABLE (Lab Class)' : (hasPending ? 'PARTIAL / PENDING' : 'BOOKED');
+        const hasFullBlockedClass = matchingEntries.some(m => {
+          if (m[11] !== 'UNAVAILABLE (Lab Class)') return false;
+          if (basePeriod !== 'P8') return true;
+          const ov = parseOpenSlotsValue_(m[24]);
+          return !(ov !== null && ov > 0);
+        });
+        const hasPartialP8Setup = basePeriod === 'P8' && matchingEntries.some(m => {
+          if (m[11] !== 'UNAVAILABLE (Lab Class)') return false;
+          const ov = parseOpenSlotsValue_(m[24]);
+          return ov !== null && ov > 0;
+        });
+        const summaryStatus = hasFullBlockedClass
+          ? 'UNAVAILABLE (Lab Class)'
+          : (hasPending ? 'PARTIAL / PENDING' : (hasPartialP8Setup ? 'PARTIAL / SETUP' : 'BOOKED'));
 
         schedSheet.getRange(i + 1, 5, 1, 5).setValues([[titles, summaryStatus, sups, rooms, remarks]]);
       }
@@ -531,6 +591,8 @@ function findTaltSlotConflicts_(queueRows, dateStr, period, supervisorLabel, exc
       supervisor: rEntry ? rEntry.displayName : rSup
     };
     if (bId.startsWith('BLK-') || rStatus === 'UNAVAILABLE (Lab Class)') {
+      const openOv = rBase === 'P8' ? parseOpenSlotsValue_(r[24]) : null;
+      if (openOv !== null && openOv > 0) return;
       labClassConflicts.push(info);
     } else {
       studentConflicts.push(info);
@@ -590,7 +652,8 @@ function parseQueueRow_(r, rowNum) {
     clarificationLog: Array.isArray(clarifyRaw) ? clarifyRaw : [],
     subject: String(r[21] || '').trim(),
     riskAssessment: parseJsonSafe_(r[22], []),
-    sourceBookingId: String(r[23] || '').trim()
+    sourceBookingId: String(r[23] || '').trim(),
+    openSlots: parseOpenSlotsValue_(r[24])
   };
 }
 
@@ -633,7 +696,7 @@ function appendAuditLogRow_(backendSS, reviewer, entry) {
  * @param {Object} [prevSnapshot]
  */
 function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorEmail, prevSnapshot, docSyncExtra) {
-  const rowWidth = Math.max(24, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24);
+  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
   const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
   const parsedRec = parseQueueRow_(rowValues, row);
   const bookingId = parsedRec.bookingId;
@@ -726,7 +789,7 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
   const queueSheet = ss.getSheetByName('Queue');
   if (!queueSheet || queueSheet.getLastRow() < 2) return 0;
 
-  const rowWidth = Math.max(24, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24);
+  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
   const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, rowWidth).getValues();
   const stale = [];
   rows.forEach((r, idx) => {
@@ -792,7 +855,7 @@ function setupTriggers_() {
 
   ScriptApp.newTrigger('onBackendEdit').forSpreadsheet(backendSS).onEdit().create();
   ScriptApp.newTrigger('hidePastWeekRows').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(8).create();
-  ScriptApp.newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(7).create();
+  ScriptApp.newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(6).nearMinute(45).create();
 }
 
 /**
@@ -827,8 +890,9 @@ function onBackendEdit(e) {
   if (col === 12) {
     if (status === 'APPROVED') {
       const cfg = getConfigMap_();
-      const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+      const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
       const allQueue = sheet.getDataRange().getValues().slice(1);
+      const maxCap = getEffectiveRoomCap_(allQueue, dateStr, period, labRoom, defaultCap);
       const roomCount = countApprovedRoomBookings_(allQueue, dateStr, period, labRoom);
       if (roomCount > maxCap) {
         try {

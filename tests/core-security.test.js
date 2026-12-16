@@ -222,7 +222,7 @@ function createGasEnv(options = {}) {
       WeekDay: { SATURDAY: 'SATURDAY' },
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
-      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, create: () => {} }; return b; }
+      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
     }
   };
 
@@ -431,6 +431,20 @@ function runCoreSecurityTests() {
     assert(queueHtml.includes('Review &amp; Action'), 'ApprovalQueue must render Review & Action header');
     assert(bookingHtml.includes('From Lab?'), 'BookingForm must label column From Lab?');
     assert(rawHtml.includes('apiUpdateBookingFromLog') && rawHtml.includes('apiSubmitStudentClarification') && rawHtml.includes('openReviewBookingModal'));
+
+    // Guard against HtmlService mae_html_user.js document.write() truncation & Incident 1 SyntaxError:
+    // Never embed backticks (`...`), raw closing tags (</tag>), or unescaped structural/RCDATA HTML tags inside <script> blocks.
+    for (const htmlFile of fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.html'))) {
+      const content = fs.readFileSync(path.join(APP_SCRIPT_DIR, htmlFile), 'utf8');
+      const scriptRe = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+      let m;
+      while ((m = scriptRe.exec(content)) !== null) {
+        assert.strictEqual(m[1].includes('`'), false, `${htmlFile} <script> block contains backtick template literal(s); use single-line quoted concatenation for GAS HtmlService safety`);
+        const noComments = m[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\'"])\/\/.*$/gm, '$1');
+        const forbidden = noComments.match(/<!doctype|<!--|<\/[A-Za-z]{2,}|<(?:html|head|body|style|script|textarea|title|meta|base)\b/gi);
+        assert.strictEqual(forbidden, null, `${htmlFile} <script> block contains unescaped HTML/RCDATA tag(s) (${forbidden && forbidden.join(', ')}) that break GAS HtmlService document.write()`);
+      }
+    }
 
     const h = createClientDomHarness();
     const clientSandbox = h.clientCtx;

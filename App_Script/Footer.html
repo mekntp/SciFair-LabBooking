@@ -1,4 +1,4 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.6b) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.7a) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
@@ -121,17 +121,17 @@
       const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
       document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
       document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.6b';
-      document.getElementById('stealthAdvanceDays').innerText = `${data.minAdvanceDays ?? 0} school day(s)`;
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.7a';
+      document.getElementById('stealthAdvanceDays').innerText = ("" + (data.minAdvanceDays ?? 0) + " school day(s)");
       document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
-      document.getElementById('stealthQueueStats').innerText = `${(data.allQueueRecords || []).length} total records (${(data.pendingQueue || []).length} pending)`;
-      document.getElementById('stealthProjectsCount').innerText = `${(data.projects || []).length} active project teams`;
-      document.getElementById('stealthInventoryCount').innerText = `${(data.inventory || []).length} items registered in stock`;
+      document.getElementById('stealthQueueStats').innerText = ("" + ((data.allQueueRecords || []).length) + " total records (" + ((data.pendingQueue || []).length) + " pending)");
+      document.getElementById('stealthProjectsCount').innerText = ("" + ((data.projects || []).length) + " active project teams");
+      document.getElementById('stealthInventoryCount').innerText = ("" + ((data.inventory || []).length) + " items registered in stock");
 
       const gchatStatusEl = document.getElementById('stealthGChatStatus');
       if (gchatStatusEl) {
         const isSet = Boolean(res.data && res.data.gchatConfigured);
-        gchatStatusEl.innerText = isSet ? '✅ Configured' : '⚠️ Not Set';
+        gchatStatusEl.innerText = isSet ? '\u2705 Configured' : '\u26a0\ufe0f Not Set';
         gchatStatusEl.style.color = isSet ? '#15803d' : '#b45309';
       }
 
@@ -140,12 +140,12 @@
       if (linksBox) {
         const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v => String(v || '').replace(/[<>"'&]/g, ''));
         linksBox.innerHTML = [
-          links.backendSheetUrl ? `<a href="${esc(links.backendSheetUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📊 Backend Sheet &rarr;</a>` : '',
-          links.studentSheetUrl ? `<a href="${esc(links.studentSheetUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📋 Student Sheet &rarr;</a>` : '',
-          links.templateDocUrl ? `<a href="${esc(links.templateDocUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📑 Master Template &rarr;</a>` : '',
-          links.testDocUrl ? `<a href="${esc(links.testDocUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">🧪 Sandbox Doc &rarr;</a>` : '',
-          links.webAppExecUrl ? `<a href="${esc(links.webAppExecUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;">🌐 Production Portal (/exec) &rarr;</a>` : '',
-          links.webAppDevUrl ? `<a href="${esc(links.webAppDevUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;">🚀 Open Head Deployment (/dev) &rarr;</a>` : ''
+          links.backendSheetUrl ? ("<a href=\"" + (esc(links.backendSheetUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83d\udcca Backend Sheet &rarr;<\/a>") : '',
+          links.studentSheetUrl ? ("<a href=\"" + (esc(links.studentSheetUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83d\udccb Student Sheet &rarr;<\/a>") : '',
+          links.templateDocUrl ? ("<a href=\"" + (esc(links.templateDocUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83d\udcd1 Master Template &rarr;<\/a>") : '',
+          links.testDocUrl ? ("<a href=\"" + (esc(links.testDocUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83e\uddea Sandbox Doc &rarr;<\/a>") : '',
+          links.webAppExecUrl ? ("<a href=\"" + (esc(links.webAppExecUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;\">\ud83c\udf10 Production Portal (/exec) &rarr;<\/a>") : '',
+          links.webAppDevUrl ? ("<a href=\"" + (esc(links.webAppDevUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;\">\ud83d\ude80 Open Head Deployment (/dev) &rarr;<\/a>") : ''
         ].join('');
       }
     }).catch(function(err) {
@@ -196,30 +196,15 @@
         const rowsHtml = (d.checks || []).map(c => {
           const pillCls = c.status === 'OK' ? 'st-APPROVED' : (c.status === 'WARN' ? 'st-CLARIFY' : 'st-REJECTED');
           const detailHtml = (c.details && c.details.length > 0)
-            ? `<div style="margin-top:4px; color:#64748b; font-size:11px;">${c.details.slice(0, 5).map(item => `• ${esc(item)}`).join('<br>')}${c.details.length > 5 ? `<br>…and ${c.details.length - 5} more` : ''}</div>`
+            ? ("<div style=\"margin-top:4px; color:#64748b; font-size:11px;\">" + (c.details.slice(0, 5).map(item => ("\u2022 " + (esc(item)))).join('<br>')) + (c.details.length > 5 ? ("<br>\u2026and " + (c.details.length - 5) + " more") : '') + "<\/div>")
             : '';
-          return `
-            <div class="audit-check-item">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <strong style="color:#0f3d68;">${esc(c.area)}</strong>
-                <span class="status-tag ${pillCls}">${esc(c.status)}</span>
-              </div>
-              <div style="color:#334155; font-size:11.5px; margin-top:2px;">${esc(c.summary)}</div>
-              ${detailHtml}
-            </div>
-          `;
+          return ("\n            <div class=\"audit-check-item\">\n              <div style=\"display:flex; justify-content:space-between; align-items:center; gap:8px;\">\n                <strong style=\"color:#0f3d68;\">" + (esc(c.area)) + "<\/strong>\n                <span class=\"status-tag " + (pillCls) + "\">" + (esc(c.status)) + "<\/span>\n              <\/div>\n              <div style=\"color:#334155; font-size:11.5px; margin-top:2px;\">" + (esc(c.summary)) + "<\/div>\n              " + (detailHtml) + "\n            <\/div>\n          ");
         }).join('');
-        box.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <strong style="color:${statusColor};">Workbook Health: ${esc(d.status)}</strong>
-            <span style="font-size:11px; color:#64748b;">${esc(d.checkedAt || '')}</span>
-          </div>
-          ${rowsHtml}
-        `;
+        box.innerHTML = ("\n          <div style=\"display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;\">\n            <strong style=\"color:" + (statusColor) + ";\">Workbook Health: " + (esc(d.status)) + "<\/strong>\n            <span style=\"font-size:11px; color:#64748b;\">" + (esc(d.checkedAt || '')) + "<\/span>\n          <\/div>\n          " + (rowsHtml) + "\n        ");
         box.classList.remove('hidden');
       }
       if (typeof showToast === 'function') {
-        showToast(`Internal Sheet Audit finished: ${d.status} (${d.errorCount || 0} errors, ${d.warningCount || 0} warnings).`, d.errorCount > 0 ? 'error' : (d.warningCount > 0 ? 'warn' : 'success'), 9000);
+        showToast(("Internal Sheet Audit finished: " + (d.status) + " (" + (d.errorCount || 0) + " errors, " + (d.warningCount || 0) + " warnings)."), d.errorCount > 0 ? 'error' : (d.warningCount > 0 ? 'warn' : 'success'), 9000);
       }
     }).catch(function(err) {
       notifyGatewayMessage((err && err.message) || 'Internal sheet audit failed', 'Sheet Audit Error', 'error');
@@ -290,13 +275,13 @@
           google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminExportDataCategory(STEALTH_VERIFIED_PIN, cat);
         });
         if (!res || !res.ok || !res.data) {
-          throw new Error((res && res.message) || `Failed exporting ${cat}`);
+          throw new Error((res && res.message) || ("Failed exporting " + (cat)));
         }
         downloadTextAsFile(res.data.fileName, res.data.jsonText, 'application/json');
         exported++;
         await new Promise(r => setTimeout(r, 180));
       }
-      notifyGatewayMessage(`Exported ${exported} individual JSON file(s).`, 'Export Complete', 'toast');
+      notifyGatewayMessage(("Exported " + (exported) + " individual JSON file(s)."), 'Export Complete', 'toast');
     } catch (err) {
       notifyGatewayMessage((err && err.message) || 'Export failed', 'Export Error', 'error');
     } finally {
@@ -329,11 +314,11 @@
           if (previewBox) {
             previewBox.classList.remove('hidden');
             previewBox.innerHTML =
-              `<div><b>Category:</b> ${d.category}</div>` +
-              `<div style="color:#15803d;"><b>Ready to Add (Missing):</b> ${d.toAddCount}</div>` +
-              `<div style="color:#b45309;"><b>Skipped (Duplicates):</b> ${d.skippedCount}</div>` +
-              `<div style="color:#dc2626;"><b>Invalid:</b> ${d.invalidCount}</div>` +
-              (d.invalidSamples && d.invalidSamples.length ? `<div style="margin-top:4px; color:#991b1b;">First invalid: ${d.invalidSamples[0].reason}</div>` : '');
+              ("<div><b>Category:<\/b> " + (d.category) + "<\/div>") +
+              ("<div style=\"color:#15803d;\"><b>Ready to Add (Missing):<\/b> " + (d.toAddCount) + "<\/div>") +
+              ("<div style=\"color:#b45309;\"><b>Skipped (Duplicates):<\/b> " + (d.skippedCount) + "<\/div>") +
+              ("<div style=\"color:#dc2626;\"><b>Invalid:<\/b> " + (d.invalidCount) + "<\/div>") +
+              (d.invalidSamples && d.invalidSamples.length ? ("<div style=\"margin-top:4px; color:#991b1b;\">First invalid: " + (d.invalidSamples[0].reason) + "<\/div>") : '');
           }
           if (commitBtn) commitBtn.classList.toggle('hidden', !(d.toAddCount > 0));
         })

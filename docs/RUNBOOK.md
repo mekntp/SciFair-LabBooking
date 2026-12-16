@@ -55,7 +55,7 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 | **Restructure Sheets & Migrate Headers** | `menuRestructureSheets()` | Schema upgrades (ensures 24-col `Queue A–X`, 12-col `Logs`, clears `Student!Schedule` G:H validations, and runs `setupLabInventoryColumns_()`). |
 | **Setup Lab Inventory Columns (CLEAPSS)** | `menuSetupLabInventoryColumns()` | Pre-Cutover Chemical Setup: non-destructively appends `Lab Inventory` cols G–M, backfills `-`, adds `M`/`% w/v`/`% v/v`/`-` and `10`/`11`/`12`/`TT`/`-` dropdowns, and ensures `Backend!ChemicalPrepLog`. |
 | **Convert CLEAPSS Year (Col N) → Min Grade (Col M)** | `menuConvertCleapssYearToMinGrade()` | After pasting CLEAPSS standard year labels (`Y7`–`Y9`, `Y10`–`Y12`, `Y13`, `TT`) into `Lab Inventory` Col N: batch-converts them into MUIDS `Min Grade` (`10`, `11`, `12`, `TT`) in Col M while preserving blanks/`-`. |
-| **Re-Populate Schedule from Temp** | `menuPopulateSchedule()` | After editing `Student!Temp` dates (creates manual Drive backup of both workbooks first). Re-registers `onBackendEdit`, `hidePastWeekRows` (Sat 8 AM), and `sendDailyTaltDigest` (Day A–E 7 AM). |
+| **Re-Populate Schedule from Temp** | `menuPopulateSchedule()` | After editing `Student!Temp` dates (creates manual Drive backup of both workbooks first). Re-registers `onBackendEdit`, `hidePastWeekRows` (Sat 8 AM), and `sendDailyTaltDigest` (Day A–E 6:45 AM). |
 | **Re-Apply Data Validations** | `menuApplyValidations()` | Repairs dropdown validations on `Queue` & `Schedule` while keeping `Schedule` G:H unvalidated. |
 | **Flush RAM Cache** | `menuFlushAndSync()` | Immediately after manual `Config`, `TutorialStatus`, or `Projects` adjustments. |
 

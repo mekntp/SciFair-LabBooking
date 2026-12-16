@@ -838,7 +838,8 @@ function makeClientVm() {
 
   test('TC-V320-04', '21-col Queue R-U + 2-col Doc Clarification table + closed-loop apiSubmitStudentClarification()', () => {
     const envStu = loadGasEnv({ activeUserEmail: 'student1@student.mahidol.edu' });
-    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 24);
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 25);
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[24], 'Open Slots');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[17], 'Procedure');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[20], 'Clarification Log JSON');
 
@@ -927,7 +928,7 @@ function makeClientVm() {
     assert(stylesCss.includes('@media (hover: none), (pointer: coarse)') && stylesCss.includes('.autoclave-touch-info'));
 
     const footerHtml = fs.readFileSync(path.join(appDir, 'Footer.html'), 'utf8');
-    assert(footerHtml.includes('v3.3.6b') && footerHtml.includes('appVersion'));
+    assert(footerHtml.includes('v3.3.7a') && footerHtml.includes('appVersion'));
   });
 
   test('TC-V323A-01', 'v3.2.3b Routing & Multi-Link Cards: TALT email receives Daily Digest only; Chat Cards wrap multiple distinct links across fields', () => {

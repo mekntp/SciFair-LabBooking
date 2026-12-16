@@ -1,6 +1,25 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.6b`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.7a`.
+
+---
+
+## 2026-12-16 — `v3.3.7a`: Period 8 Partial Room Blocking (`0` / `1` / `2` Open Slots)
+- Added backward-compatible `Backend!Queue` Col Y (`Open Slots`) and `getEffectiveRoomCap_()` in `02_DatabaseService.js` so `P8` / `P8 (30min)` setup blocks (e.g., lab class benches pre-set for next-day P1) can leave `1` or `2` SciFair slots open while `P4–P6` remain strictly full-blocked (`0`).
+- Partial P8 blocks carry no TALT supervision (`supervisor: ''`, excluded from `findTaltSlotConflicts_()` and Bulk Assign TALT), still deduct occupied equipment from live slot stock, hide their internal setup cards in Student View (showing only the reduced open count), and display `.slot-partial-setup` cards in Staff/Observer views.
+
+---
+
+## 2026-12-15 — `v3.3.6e`: Multi-Unit Inventory Separator, `Book Again` Carry-Forward, Live Row-Order Sorting & Weekly Auto-Advance
+- Parsed `Student!Lab Inventory` Column E comma-separated units (`units: string[]`) and live row index (`sheetOrder`) in `03_InventoryService.js`, wiring inline `.eq-unit` / `.ch-unit-sel` selectors, server-side `normalizeItemMultiUnit_()`, and 4-tier `sortItemsByInventoryOrder_()` (`Approved` → `Pending` → `Bring own` → `Declined` by live `sheetOrder`) across Queue, Docs, Emails, Review/Detail Modals, Logs, and Prep Print Sheets.
+- Added server-verified `applySourceBookingCarryForward_()` in `07_BookingMutations.js` for `Book Again` duplicates (carries `Approved` + `remark` on unchanged items + non-conflicting `labRoom`, leaves `supervisor` empty, strips `prepBatchId`, keeps overall status `PENDING`).
+- Added `getActiveSchoolWeekMonday()` in `Script_State.html` (and fixed `getMondayOfDate()` to true ISO Monday) so Weekly View auto-advances on weekends and end-of-week holidays while keeping mid-week holidays and Thu/Fri school days on the current week.
+
+---
+
+## 2026-12-15 — `v3.3.6d`: `HtmlService` `document.write` Hardening, 6:45 AM Digest & `#Row.Col` Doc Standard
+- Resolved the live `/dev` loading hang (`Uncaught SyntaxError: Failed to execute 'write' on 'Document': Invalid or unexpected token` in `mae_html_user.js`) by bypassing `HtmlService.createTemplateFromFile()` for non-scriptlet partials in `06_Router.js` (`include()`) and transpiling all 6 `<script>` blocks (`Footer.html` + `Script_*.html`) to pure single-line ES5 strings (`0` backticks, `<\/` and `\x3c` HTML/RCDATA tag escaping, `\uXXXX` non-ASCII escapes), guarded permanently by `TC-V336D-01`.
+- Aligned Master Template Doc tables with the `#Row.Col` standard (`{{#Waste1.1}}`, `{{#Treat1.2}}`, `{{#Dispose1.3}}`, `Hazards` Risk header, `{{#ClarifyQuestion1.1}}`, `{{#ClarifyAnswer1.2}}`) and moved `sendDailyTaltDigest` to 6:45 AM excluding `BLK-` Lab Classes.
 
 ---
 

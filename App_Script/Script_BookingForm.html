@@ -2,9 +2,9 @@
   /**
    * @file Script_BookingForm.html
    * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, CLEAPSS concentration limits & grade gating, deterministic apparatus warnings, Autoclave rules, Wed P8 confirm, Auto-Save Draft, Book Again prefill, and submit/edit handlers.
-   * @exports isClientLabRequest, normalizeClientConcUnit, convertClientConc, formatCompactClientNum, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, getBookingDraftStorageKey, updateDraftBanner, saveFormDraftNow, scheduleFormDraftSave, restoreFormDraftIfAvailable, clearFormDraft, initBookingDraftListeners, onProjectChange, refreshChemicalPickerCatalogForProject, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, stripAutoclavePrefix, isAutoclaveName, extractAutoclavePurpose, resolveClientStockKey, buildInventoryPickerOptions, toggleAutoclaveTouchInfo, toggleFromLabTouchInfo, syncAutoclaveRowUI, createEquipRowElement, addEquipRow, addEditEquipRow, onQuickPickEquip, toggleEquipInput, updateRowStockHint, createChemRowElement, addChemRow, addEditChemRow, onQuickPickChem, toggleChemInput, onChemStateChange, syncChemRowWithMeta, autoDetectChemState, validateChemRowUI, validateAllChemRowsInForm, toggleWedP8ProceedButton, isWednesdayShortP8Session, collectEquipRows, collectChemRows, checkBookingEquipmentCompleteness, duplicateBookingToForm, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit
+   * @exports isClientLabRequest, normalizeClientConcUnit, convertClientConc, formatCompactClientNum, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, getBookingDraftStorageKey, updateDraftBanner, saveFormDraftNow, scheduleFormDraftSave, restoreFormDraftIfAvailable, clearFormDraft, initBookingDraftListeners, onProjectChange, refreshChemicalPickerCatalogForProject, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, stripAutoclavePrefix, isAutoclaveName, extractAutoclavePurpose, resolveClientStockKey, buildInventoryPickerOptions, toggleAutoclaveTouchInfo, toggleFromLabTouchInfo, syncAutoclaveRowUI, syncEquipRowUnitUI, clearCarryForwardIfItemChanged, createEquipRowElement, addEquipRow, addEditEquipRow, onQuickPickEquip, toggleEquipInput, updateRowStockHint, onChemUnitSelectChange, createChemRowElement, addChemRow, addEditChemRow, onQuickPickChem, toggleChemInput, onChemStateChange, syncChemRowWithMeta, autoDetectChemState, validateChemRowUI, validateAllChemRowsInForm, toggleWedP8ProceedButton, isWednesdayShortP8Session, collectEquipRows, collectChemRows, checkBookingEquipmentCompleteness, duplicateBookingToForm, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit, addWasteRow, removeWasteRow, renderWasteTableRows, collectWasteRows, validateWasteRowsInForm, syncAutoclaveIncubatorFernBanner, collectRiskAssessmentRows, collectUnlistedLabRequests
    * @dependencies Script_State.html, Script_CalendarViews.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.6b)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
    */
 
   let DRAFT_SAVE_TIMER = null;
@@ -51,7 +51,7 @@
       if (String(i.category || '').toLowerCase() !== 'chemical') return false;
       const n = String(i.name || '').trim().toLowerCase();
       const f = String(i.formula || '').trim().toLowerCase();
-      return n === clean || (f && `${n} (${f})` === clean);
+      return n === clean || (f && ("" + (n) + " (" + (f) + ")") === clean);
     }) || null;
   }
 
@@ -66,19 +66,19 @@
 
   function formatClientChemOptionLabel(item) {
     if (!item) return '';
-    const namePart = item.formula ? `${item.name} (${item.formula})` : item.name;
+    const namePart = item.formula ? ("" + (item.name) + " (" + (item.formula) + ")") : item.name;
     if (item.maxConcValue != null && item.maxConcUnit) {
-      let maxLabel = `${item.maxConcValue}${item.maxConcUnit}`;
+      let maxLabel = ("" + (item.maxConcValue) + (item.maxConcUnit));
       if (item.molarMass && Number(item.molarMass) > 0 && (item.maxConcUnit === 'M' || item.maxConcUnit === '% w/v')) {
         const altUnit = item.maxConcUnit === 'M' ? '% w/v' : 'M';
         const altVal = convertClientConc(item.maxConcValue, item.maxConcUnit, altUnit, item.molarMass);
         if (Number.isFinite(altVal)) {
-          maxLabel += ` / ${formatCompactClientNum(altVal)}${altUnit}`;
+          maxLabel += (" / " + (formatCompactClientNum(altVal)) + (altUnit));
         }
       }
-      return `${namePart} — Liquid, max conc = ${maxLabel} for further dilution`;
+      return ("" + (namePart) + " \u2014 Liquid, max conc = " + (maxLabel) + " for further dilution");
     }
-    return `${namePart} (no concentration limit)`;
+    return ("" + (namePart) + " (no concentration limit)");
   }
 
   function getBookingDraftStorageKey() {
@@ -86,7 +86,7 @@
     const projSel = document.getElementById('projectSelect');
     const proj = (APP_DATA && APP_DATA.projects && projSel) ? APP_DATA.projects[projSel.value] : null;
     if (!email || !proj || !proj.projectId) return '';
-    return `scifair_draft_v1:${email}:${proj.projectId}`;
+    return ("scifair_draft_v1:" + (email) + ":" + (proj.projectId));
   }
 
   function updateDraftBanner(visible, text) {
@@ -103,12 +103,7 @@
     const itemVal = prefill && prefill.item ? prefill.item : '';
     const treatVal = prefill && prefill.treatment ? prefill.treatment : '';
     const dispVal = prefill && prefill.disposal ? prefill.disposal : '';
-    tr.innerHTML = `
-      <td><input type="text" class="waste-item-inp" value="${escapeHtml(itemVal)}" placeholder="e.g., 1M HCl solution, Agar plates" oninput="this.classList.remove('input-invalid'); scheduleFormDraftSave()"></td>
-      <td><input type="text" class="waste-treat-inp" value="${escapeHtml(treatVal)}" placeholder="e.g., Neutralize with NaHCO3 (or 'None')" oninput="this.classList.remove('input-invalid'); scheduleFormDraftSave()"></td>
-      <td><input type="text" class="waste-disp-inp" list="wasteDisposalPresets" value="${escapeHtml(dispVal)}" placeholder="e.g., Sink with excess water / Yellow bin" oninput="this.classList.remove('input-invalid'); scheduleFormDraftSave()"></td>
-      <td style="text-align:center;"><button type="button" class="btn btn-danger" style="padding:4px 8px; min-height:32px;" onclick="removeWasteRow(this)" title="Remove row">X</button></td>
-    `;
+    tr.innerHTML = ("\n      <td><input type=\"text\" class=\"waste-item-inp\" value=\"" + (escapeHtml(itemVal)) + "\" placeholder=\"e.g., 1M HCl solution, Agar plates\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td><input type=\"text\" class=\"waste-treat-inp\" value=\"" + (escapeHtml(treatVal)) + "\" placeholder=\"e.g., Neutralize with NaHCO3 (or 'None')\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td><input type=\"text\" class=\"waste-disp-inp\" list=\"wasteDisposalPresets\" value=\"" + (escapeHtml(dispVal)) + "\" placeholder=\"e.g., Sink with excess water / Yellow bin\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td style=\"text-align:center;\"><button type=\"button\" class=\"btn btn-danger\" style=\"padding:4px 8px; min-height:32px;\" onclick=\"removeWasteRow(this)\" title=\"Remove row\">X<\/button><\/td>\n    ");
     tbody.appendChild(tr);
   }
 
@@ -143,7 +138,7 @@
   }
 
   function collectWasteRows(tbodySelector) {
-    const trs = Array.from(document.querySelectorAll(`${tbodySelector || '#wasteBody'} tr`));
+    const trs = Array.from(document.querySelectorAll(("" + (tbodySelector || '#wasteBody') + " tr")));
     return trs.map(tr => ({
       tr,
       item: (tr.querySelector('.waste-item-inp') ? tr.querySelector('.waste-item-inp').value : '').trim(),
@@ -171,10 +166,10 @@
           if (!r.treatment && r.tr.querySelector('.waste-treat-inp')) r.tr.querySelector('.waste-treat-inp').classList.add('input-invalid');
           if (!r.disposal && r.tr.querySelector('.waste-disp-inp')) r.tr.querySelector('.waste-disp-inp').classList.add('input-invalid');
         }
-        return { ok: false, message: `Waste Disposal row #${i + 1} has a blank field. Fill Waste Item, Treatment/Neutralization (write "None" if not needed), and How to Dispose.` };
+        return { ok: false, message: ("Waste Disposal row #" + (i + 1) + " has a blank field. Fill Waste Item, Treatment/Neutralization (write \"None\" if not needed), and How to Dispose.") };
       }
       if (askTeacherRe.test(r.item) || askTeacherRe.test(r.treatment) || askTeacherRe.test(r.disposal)) {
-        return { ok: false, message: `Waste Disposal row #${i + 1}: Do NOT write "Ask teacher" or "Ask lab staff". Please research and enter the actual treatment and disposal method.` };
+        return { ok: false, message: ("Waste Disposal row #" + (i + 1) + ": Do NOT write \"Ask teacher\" or \"Ask lab staff\". Please research and enter the actual treatment and disposal method.") };
       }
       clean.push({ item: r.item, treatment: r.treatment, disposal: r.disposal });
     }
@@ -214,7 +209,7 @@
           updateDraftBanner(false);
         } else {
           localStorage.setItem(key, JSON.stringify(payload));
-          updateDraftBanner(true, '💾 Draft auto-saved locally (equipment, chemicals & procedure)');
+          updateDraftBanner(true, '\ud83d\udcbe Draft auto-saved locally (equipment, chemicals & procedure)');
         }
       }
     } catch (e) {}
@@ -287,7 +282,7 @@
         chBody.innerHTML = '';
         draft.chemicals.forEach(item => addChemRow(item));
       }
-      updateDraftBanner(true, '💾 Restored saved draft for this project (Date & Period ready to pick)');
+      updateDraftBanner(true, '\ud83d\udcbe Restored saved draft for this project (Date & Period ready to pick)');
     } catch (e) {}
   }
 
@@ -318,12 +313,12 @@
         if (lastWeekMonday && curWeekMonday !== lastWeekMonday) {
           const sep = document.createElement('option');
           sep.disabled = true;
-          sep.innerText = '──────────────────────────────';
+          sep.innerText = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500';
           if (sep.style) sep.style.color = '#94a3b8';
           dateSel.appendChild(sep);
         }
         lastWeekMonday = curWeekMonday;
-        dateSel.add(new Option(`${formatFrontendDate(d)} — Day ${meta.dayType} | ${meta.bellSchedule}`, d));
+        dateSel.add(new Option(("" + (formatFrontendDate(d)) + " \u2014 Day " + (meta.dayType) + " | " + (meta.bellSchedule)), d));
       }
     });
     if (startEmpty) {
@@ -406,10 +401,10 @@
       ['P4', 'P5', 'P6'].forEach(p => {
         pSel.add(new Option(formatPeriodLabel(p), p));
       });
-      pSel.add(new Option(`${p8Label} (After-School - All Grades)`, p8Label));
+      pSel.add(new Option(("" + (p8Label) + " (After-School - All Grades)"), p8Label));
     } else {
       pSel.add(new Option(formatPeriodLabel(proj.allowedLunch), proj.allowedLunch));
-      pSel.add(new Option(`${p8Label} (After-School - All Grades)`, p8Label));
+      pSel.add(new Option(("" + (p8Label) + " (After-School - All Grades)"), p8Label));
     }
     refreshSlotStock();
   }
@@ -446,7 +441,7 @@
 
     document.querySelectorAll('#equipBody tr').forEach(tr => syncAutoclaveRowUI(tr, true));
     document.querySelectorAll('#equipBody .stock-hint').forEach(hint => {
-      hint.innerHTML = '<span style="display:inline-flex; align-items:center; gap:4px;"><span class="spinner spinner-sm"></span> Checking live stock...</span>';
+      hint.innerHTML = '<span style="display:inline-flex; align-items:center; gap:4px;"><span class="spinner spinner-sm"><\/span> Checking live stock...<\/span>';
     });
 
     callServer('apiGetAvailableStockForSlot', date, period)
@@ -467,16 +462,16 @@
       if (filterChemByGrade && (i.isTtOnly || Number(i.minGrade || 10) > gradeNum)) return false;
       return true;
     });
-    return ['<option value="">-- Tap to pick from Lab Inventory --</option>']
+    return ['<option value="">-- Tap to pick from Lab Inventory --<\/option>']
       .concat(items.map(i => {
         if (category === 'Chemical') {
-          return `<option value="${escapeHtml(i.name)}">${escapeHtml(formatClientChemOptionLabel(i))}</option>`;
+          return ("<option value=\"" + (escapeHtml(i.name)) + "\">" + (escapeHtml(formatClientChemOptionLabel(i))) + "<\/option>");
         }
         const isUnlim = i.isUnlimited || String(i.totalStock || '').trim().toLowerCase() === 'unlimited';
         const stockTag = isUnlim
           ? 'Unlimited'
-          : `${i.totalStock}${i.unit ? ' ' + i.unit : ''}`;
-        return `<option value="${escapeHtml(i.name)}">${escapeHtml(i.name)} (${escapeHtml(stockTag)})</option>`;
+          : ("" + (i.totalStock) + (i.unit ? ' ' + i.unit : ''));
+        return ("<option value=\"" + (escapeHtml(i.name)) + "\">" + (escapeHtml(i.name)) + " (" + (escapeHtml(stockTag)) + ")<\/option>");
       }))
       .join('');
   }
@@ -510,51 +505,52 @@
     }
   }
 
+  function syncEquipRowUnitUI(tr, preferredUnit) {
+    if (!tr || !tr.querySelector) return;
+    const nameInp = tr.querySelector('.eq-name');
+    const unitSel = tr.querySelector('.eq-unit');
+    if (!unitSel) return;
+    const units = getClientInventoryUnits(nameInp ? nameInp.value : '', 'Equipment');
+    if (units.length > 1) {
+      const prevVal = String(preferredUnit || unitSel.value || '').trim();
+      unitSel.innerHTML = units.map(u => ("<option value=\"" + (escapeHtml(u)) + "\">" + (escapeHtml(u)) + "<\/option>")).join('');
+      const match = units.find(u => u.toLowerCase() === prevVal.toLowerCase());
+      unitSel.value = match || units[0];
+      if (unitSel.classList) unitSel.classList.remove('hidden');
+    } else {
+      unitSel.innerHTML = '';
+      unitSel.value = '';
+      if (unitSel.classList) unitSel.classList.add('hidden');
+    }
+  }
+
+  function clearCarryForwardIfItemChanged(tr, currentName, currentFrom) {
+    if (!tr || !tr.dataset || !tr.dataset.approval) return;
+    const origName = String(tr.dataset.origName || '').trim().toLowerCase();
+    const origFrom = String(tr.dataset.origFromLab || '').trim().toLowerCase();
+    const curName = String(currentName || '').trim().toLowerCase();
+    const curFrom = String(currentFrom || '').trim().toLowerCase();
+    if (curName !== origName || curFrom !== origFrom) {
+      tr.dataset.approval = '';
+      tr.dataset.remark = '';
+      tr.dataset.prepBatchId = '';
+      tr.dataset.preparedBy = '';
+      tr.dataset.preparedAt = '';
+    }
+  }
+
   function createEquipRowElement(item, includeStockHint) {
     const tr = document.createElement('tr');
-    const acGroup = `eqAcPurpose_${++EQUIP_ROW_UID}`;
+    const acGroup = ("eqAcPurpose_" + (++EQUIP_ROW_UID));
     const isMainForm = Boolean(includeStockHint);
     if (!tr.dataset) tr.dataset = {};
     tr.dataset.approval = (item && item.approval) ? String(item.approval) : '';
     tr.dataset.remark = (item && item.remark) ? String(item.remark) : '';
+    const acPurposeInit = (item && item.name) ? extractAutoclavePurpose(item.name) : '';
+    tr.dataset.origName = (item && item.name) ? (acPurposeInit ? 'Autoclave' : String(item.name).trim()) : '';
+    tr.dataset.origFromLab = (item && isClientLabRequest(item.fromLab)) ? 'Yes' : 'No, Bring your own';
 
-    tr.innerHTML = `
-      <td>
-        <select class="eq-from" onchange="toggleEquipInput(this)">
-          <option value="No, Bring your own" selected>No, Bring your own</option>
-          <option value="Yes">Ask the lab</option>
-        </select>
-      </td>
-      <td>
-        <select class="eq-quick-pick inv-quick-pick hidden" onchange="onQuickPickEquip(this)">${buildInventoryPickerOptions('Equipment')}</select>
-        <input type="text" class="eq-name" placeholder="Enter item name (bring your own)" oninput="updateRowStockHint(this)">
-        <div class="autoclave-purpose-box hidden">
-          <div style="font-weight:700; color:#0f3d68; margin-bottom:5px;">Autoclave Purpose (Required — not allowed on P8):</div>
-          <div class="autoclave-purpose-row">
-            <div class="autoclave-pill-opt">
-              <label class="radio-pill" style="min-height:36px; padding:4px 10px;">
-                <input type="radio" class="eq-ac-purpose" name="${acGroup}" value="Prep">
-                <span>[Prep]</span>
-              </label>
-              <span class="autoclave-tooltip">Sterilize tools/media before exp.</span>
-            </div>
-            <div class="autoclave-pill-opt">
-              <label class="radio-pill" style="min-height:36px; padding:4px 10px;">
-                <input type="radio" class="eq-ac-purpose" name="${acGroup}" value="Clean up">
-                <span>[Clean up]</span>
-              </label>
-              <span class="autoclave-tooltip">Disinfect waste after exp.</span>
-            </div>
-            <button type="button" class="autoclave-touch-info" aria-label="Show purpose details" onclick="toggleAutoclaveTouchInfo(this)">i</button>
-          </div>
-          <div class="autoclave-touch-desc hidden"><b>[Prep]:</b> Sterilize tools/media before exp. &bull; <b>[Clean up]:</b> Disinfect waste after exp.</div>
-          <div class="autoclave-p8-warn hidden">⛔ Autoclave is not allowed for Period 8 (P8) sessions. Choose P4/P5/P6 or remove Autoclave.</div>
-        </div>
-        ${includeStockHint ? '<div class="stock-hint"></div>' : ''}
-      </td>
-      <td><input type="number" class="eq-qty" min="1" step="1"></td>
-      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove(); scheduleFormDraftSave();">X</button></td>
-    `;
+    tr.innerHTML = ("\n      <td>\n        <select class=\"eq-from\" onchange=\"toggleEquipInput(this)\">\n          <option value=\"No, Bring your own\" selected>No, Bring your own<\/option>\n          <option value=\"Yes\">Ask the lab<\/option>\n        <\/select>\n      <\/td>\n      <td>\n        <select class=\"eq-quick-pick inv-quick-pick hidden\" onchange=\"onQuickPickEquip(this)\">" + (buildInventoryPickerOptions('Equipment')) + "<\/select>\n        <input type=\"text\" class=\"eq-name\" placeholder=\"Enter item name (bring your own)\" oninput=\"updateRowStockHint(this)\">\n        <div class=\"autoclave-purpose-box hidden\">\n          <div style=\"font-weight:700; color:#0f3d68; margin-bottom:5px;\">Autoclave Purpose (Required \u2014 not allowed on P8):<\/div>\n          <div class=\"autoclave-purpose-row\">\n            <div class=\"autoclave-pill-opt\">\n              <label class=\"radio-pill\" style=\"min-height:36px; padding:4px 10px;\">\n                <input type=\"radio\" class=\"eq-ac-purpose\" name=\"" + (acGroup) + "\" value=\"Prep\">\n                <span>[Prep]<\/span>\n              <\/label>\n              <span class=\"autoclave-tooltip\">Sterilize tools/media before exp.<\/span>\n            <\/div>\n            <div class=\"autoclave-pill-opt\">\n              <label class=\"radio-pill\" style=\"min-height:36px; padding:4px 10px;\">\n                <input type=\"radio\" class=\"eq-ac-purpose\" name=\"" + (acGroup) + "\" value=\"Clean up\">\n                <span>[Clean up]<\/span>\n              <\/label>\n              <span class=\"autoclave-tooltip\">Disinfect waste after exp.<\/span>\n            <\/div>\n            <button type=\"button\" class=\"autoclave-touch-info\" aria-label=\"Show purpose details\" onclick=\"toggleAutoclaveTouchInfo(this)\">i<\/button>\n          <\/div>\n          <div class=\"autoclave-touch-desc hidden\"><b>[Prep]:<\/b> Sterilize tools/media before exp. &bull; <b>[Clean up]:<\/b> Disinfect waste after exp.<\/div>\n          <div class=\"autoclave-p8-warn hidden\">\u26d4 Autoclave is not allowed for Period 8 (P8) sessions. Choose P4/P5/P6 or remove Autoclave.<\/div>\n        <\/div>\n        " + (includeStockHint ? '<div class="stock-hint"><\/div>' : '') + "\n      <\/td>\n      <td><div class=\"qty-unit-flex\"><input type=\"number\" class=\"eq-qty\" min=\"1\" step=\"1\"><select class=\"eq-unit hidden\" onchange=\"scheduleFormDraftSave()\"><\/select><\/div><\/td>\n      <td><button type=\"button\" class=\"btn btn-danger\" onclick=\"this.closest('tr').remove(); scheduleFormDraftSave();\">X<\/button><\/td>\n    ");
     if (item && typeof item === 'object' && tr.querySelector) {
       const fromSel = tr.querySelector('.eq-from');
       if (fromSel) {
@@ -567,7 +563,7 @@
         nameInp.value = acPurpose ? 'Autoclave' : String(item.name || '');
       }
       if (acPurpose) {
-        const rMatch = tr.querySelector(`.eq-ac-purpose[value="${acPurpose}"]`);
+        const rMatch = tr.querySelector((".eq-ac-purpose[value=\"" + (acPurpose) + "\"]"));
         if (rMatch) rMatch.checked = true;
       }
       const picker = tr.querySelector('.eq-quick-pick');
@@ -576,6 +572,7 @@
       }
       const qtyEl = tr.querySelector('.eq-qty');
       if (qtyEl) qtyEl.value = item.qty != null ? String(item.qty) : '';
+      syncEquipRowUnitUI(tr, item.unit || '');
       syncAutoclaveRowUI(tr, isMainForm);
       if (includeStockHint && nameInp) updateRowStockHint(nameInp);
     }
@@ -641,6 +638,8 @@
       fromSel.value = 'No, Bring your own';
       toggleEquipInput(fromSel);
     }
+    clearCarryForwardIfItemChanged(tr, input.value, fromSel ? fromSel.value : 'No, Bring your own');
+    syncEquipRowUnitUI(tr);
     syncAutoclaveRowUI(tr, isMainForm);
     if (isMainForm) syncAutoclaveIncubatorFernBanner();
     const hint = tr.querySelector('.stock-hint');
@@ -648,7 +647,7 @@
     const fromLab = fromSel ? fromSel.value : 'No, Bring your own';
     const qtyInput = tr.querySelector('.eq-qty');
     if (isClientDistilledWater(input.value)) {
-      hint.innerText = 'Distilled water — Student must bring their own (BRING OWN)';
+      hint.innerText = 'Distilled water \u2014 Student must bring their own (BRING OWN)';
       if (hint.style) hint.style.color = '#dc2626';
       if (qtyInput && typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
       return;
@@ -661,15 +660,23 @@
         hint.innerText = 'Remaining stock for this slot: Unlimited (non-counting)';
         if (typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
       } else {
-        hint.innerText = `Remaining stock for this slot: ${avail}`;
+        hint.innerText = ("Remaining stock for this slot: " + (avail));
         qtyInput.max = avail;
       }
     } else {
       hint.innerText = (fromLab === 'Yes' && String(input.value || '').trim())
-        ? 'Custom/unlisted item — TALT will confirm availability during review'
+        ? 'Custom/unlisted item \u2014 TALT will confirm availability during review'
         : '';
       if (typeof qtyInput.removeAttribute === 'function') qtyInput.removeAttribute('max');
     }
+  }
+
+  function onChemUnitSelectChange(sel) {
+    const tr = sel && sel.closest ? sel.closest('tr') : null;
+    if (!tr) return;
+    const unitInp = tr.querySelector('.ch-unit');
+    if (unitInp) unitInp.value = sel.value;
+    scheduleFormDraftSave();
   }
 
   function createChemRowElement(item) {
@@ -680,38 +687,10 @@
     tr.dataset.prepBatchId = (item && item.prepBatchId) ? String(item.prepBatchId) : '';
     tr.dataset.preparedBy = (item && item.preparedBy) ? String(item.preparedBy) : '';
     tr.dataset.preparedAt = (item && item.preparedAt) ? String(item.preparedAt) : '';
+    tr.dataset.origName = (item && item.name) ? String(item.name).trim() : '';
+    tr.dataset.origFromLab = (item && isClientLabRequest(item.fromLab)) ? 'Yes' : 'No, Bring your own';
 
-    tr.innerHTML = `
-      <td>
-        <select class="ch-from" onchange="toggleChemInput(this)">
-          <option value="No, Bring your own" selected>No, Bring your own</option>
-          <option value="Yes">Ask the lab</option>
-        </select>
-      </td>
-      <td>
-        <select class="ch-quick-pick inv-quick-pick hidden" onchange="onQuickPickChem(this)">${buildInventoryPickerOptions('Chemical')}</select>
-        <input type="text" class="ch-name" placeholder="Chemical name" oninput="autoDetectChemState(this)">
-      </td>
-      <td>
-        <select class="ch-state" onchange="onChemStateChange(this)">
-          <option value="Solid">Solid</option>
-          <option value="Liquid">Liquid</option>
-        </select>
-        <div class="chem-conc-wrap ch-conc-struct-wrap hidden">
-          <input type="number" class="ch-conc-num" min="0.0001" step="any" placeholder="Desired conc." oninput="validateChemRowUI(this)">
-          <select class="ch-conc-unit" onchange="validateChemRowUI(this)">
-            <option value="M">M</option>
-            <option value="% w/v">% w/v</option>
-          </select>
-        </div>
-        <input type="text" class="ch-conc hidden" placeholder="Concentration (e.g., 1M)" style="margin-top:4px;" oninput="validateChemRowUI(this)">
-        <div class="chem-conc-note ch-conc-note hidden"></div>
-        <div class="chem-conc-error ch-conc-error hidden"></div>
-      </td>
-      <td><input type="number" class="ch-qty" min="0.1" step="any" oninput="validateChemRowUI(this)"></td>
-      <td><input type="text" class="ch-unit" value="g" readonly></td>
-      <td><button type="button" class="btn btn-danger" onclick="this.closest('tr').remove(); validateAllChemRowsInForm(); scheduleFormDraftSave();">X</button></td>
-    `;
+    tr.innerHTML = ("\n      <td>\n        <select class=\"ch-from\" onchange=\"toggleChemInput(this)\">\n          <option value=\"No, Bring your own\" selected>No, Bring your own<\/option>\n          <option value=\"Yes\">Ask the lab<\/option>\n        <\/select>\n      <\/td>\n      <td>\n        <select class=\"ch-quick-pick inv-quick-pick hidden\" onchange=\"onQuickPickChem(this)\">" + (buildInventoryPickerOptions('Chemical')) + "<\/select>\n        <input type=\"text\" class=\"ch-name\" placeholder=\"Chemical name\" oninput=\"autoDetectChemState(this)\">\n      <\/td>\n      <td>\n        <select class=\"ch-state\" onchange=\"onChemStateChange(this)\">\n          <option value=\"Solid\">Solid<\/option>\n          <option value=\"Liquid\">Liquid<\/option>\n        <\/select>\n        <div class=\"chem-conc-wrap ch-conc-struct-wrap hidden\">\n          <input type=\"number\" class=\"ch-conc-num\" min=\"0.0001\" step=\"any\" placeholder=\"Desired conc.\" oninput=\"validateChemRowUI(this)\">\n          <select class=\"ch-conc-unit\" onchange=\"validateChemRowUI(this)\">\n            <option value=\"M\">M<\/option>\n            <option value=\"% w/v\">% w/v<\/option>\n          <\/select>\n        <\/div>\n        <input type=\"text\" class=\"ch-conc hidden\" placeholder=\"Concentration (e.g., 1M)\" style=\"margin-top:4px;\" oninput=\"validateChemRowUI(this)\">\n        <div class=\"chem-conc-note ch-conc-note hidden\"><\/div>\n        <div class=\"chem-conc-error ch-conc-error hidden\"><\/div>\n      <\/td>\n      <td><input type=\"number\" class=\"ch-qty\" min=\"0.1\" step=\"any\" oninput=\"validateChemRowUI(this)\"><\/td>\n      <td><input type=\"text\" class=\"ch-unit\" value=\"g\" readonly><select class=\"ch-unit-sel hidden\" onchange=\"onChemUnitSelectChange(this)\"><\/select><\/td>\n      <td><button type=\"button\" class=\"btn btn-danger\" onclick=\"this.closest('tr').remove(); validateAllChemRowsInForm(); scheduleFormDraftSave();\">X<\/button><\/td>\n    ");
     if (item && typeof item === 'object' && tr.querySelector) {
       const fromSel = tr.querySelector('.ch-from');
       if (fromSel) {
@@ -735,6 +714,7 @@
       const concUnitSel = tr.querySelector('.ch-conc-unit');
       const qtyInp = tr.querySelector('.ch-qty');
       const unitInp = tr.querySelector('.ch-unit');
+      const unitSel = tr.querySelector('.ch-unit-sel');
 
       let preNum = item.desiredConcValue != null && item.desiredConcValue !== '' ? String(item.desiredConcValue) : '';
       let preUnit = item.desiredConcUnit ? normalizeClientConcUnit(item.desiredConcUnit) : '';
@@ -751,7 +731,15 @@
       }
       if (concInp) concInp.value = String(item.concentration || '');
       if (qtyInp) qtyInp.value = item.qty != null ? String(item.qty) : '';
-      if (item.unit && unitInp && !findClientChemMeta(item.name)) unitInp.value = String(item.unit);
+      if (item.unit && unitSel && unitSel.classList && !unitSel.classList.contains('hidden')) {
+        const mOpt = Array.from(unitSel.options || []).find(o => o.value.toLowerCase() === String(item.unit).trim().toLowerCase());
+        if (mOpt) {
+          unitSel.value = mOpt.value;
+          if (unitInp) unitInp.value = mOpt.value;
+        }
+      } else if (item.unit && unitInp && !findClientChemMeta(item.name)) {
+        unitInp.value = String(item.unit);
+      }
       validateChemRowUI(tr);
     }
     return tr;
@@ -826,9 +814,15 @@
     const concUnitSel = tr.querySelector('.ch-conc-unit');
     const concTextInp = tr.querySelector('.ch-conc');
     const unitInp = tr.querySelector('.ch-unit');
+    const unitSel = tr.querySelector('.ch-unit-sel');
     const noteEl = tr.querySelector('.ch-conc-note');
+    const resetChemUnitSel = () => {
+      if (unitSel && unitSel.classList) unitSel.classList.add('hidden');
+      if (unitInp && unitInp.classList) unitInp.classList.remove('hidden');
+    };
 
     if (!meta) {
+      resetChemUnitSel();
       if (stateSel) stateSel.disabled = false;
       if (structWrap && structWrap.classList) structWrap.classList.add('hidden');
       if (noteEl && noteEl.classList) noteEl.classList.add('hidden');
@@ -844,6 +838,7 @@
     }
 
     if (meta.maxConcValue != null && meta.maxConcUnit) {
+      resetChemUnitSel();
       if (stateSel) {
         stateSel.value = 'Liquid';
         stateSel.disabled = true;
@@ -869,11 +864,11 @@
       }
       if (resetConcValue && concNumInp) concNumInp.value = '';
       if (noteEl) {
-        let hint = `CLEAPSS max: ${meta.maxConcValue} ${meta.maxConcUnit}`;
+        let hint = ("CLEAPSS max: " + (meta.maxConcValue) + " " + (meta.maxConcUnit));
         if (meta.molarMass && Number(meta.molarMass) > 0 && (meta.maxConcUnit === 'M' || meta.maxConcUnit === '% w/v')) {
           const altU = meta.maxConcUnit === 'M' ? '% w/v' : 'M';
           const altV = convertClientConc(meta.maxConcValue, meta.maxConcUnit, altU, meta.molarMass);
-          if (Number.isFinite(altV)) hint += ` (${formatCompactClientNum(altV)} ${altU})`;
+          if (Number.isFinite(altV)) hint += (" (" + (formatCompactClientNum(altV)) + " " + (altU) + ")");
         }
         noteEl.innerText = hint;
         if (noteEl.classList) noteEl.classList.remove('hidden');
@@ -884,7 +879,21 @@
         stateSel.value = isLiq ? 'Liquid' : 'Solid';
         stateSel.disabled = true;
       }
-      if (unitInp) unitInp.value = isLiq ? 'mL' : 'g';
+      const metaUnits = (Array.isArray(meta.units) && meta.units.length > 0)
+        ? meta.units
+        : String(meta.unit || '').split(',').map(u => u.trim()).filter(Boolean);
+      if (metaUnits.length > 1 && unitSel) {
+        const prevU = String((unitSel.value || (unitInp ? unitInp.value : '') || '')).trim();
+        unitSel.innerHTML = metaUnits.map(u => ("<option value=\"" + (escapeHtml(u)) + "\">" + (escapeHtml(u)) + "<\/option>")).join('');
+        const matchedU = metaUnits.find(u => u.toLowerCase() === prevU.toLowerCase()) || metaUnits[0];
+        unitSel.value = matchedU;
+        if (unitInp) unitInp.value = matchedU;
+        if (unitSel.classList) unitSel.classList.remove('hidden');
+        if (unitInp && unitInp.classList) unitInp.classList.add('hidden');
+      } else {
+        resetChemUnitSel();
+        if (unitInp) unitInp.value = (metaUnits[0] || (isLiq ? 'mL' : 'g'));
+      }
       if (structWrap && structWrap.classList) structWrap.classList.add('hidden');
       if (concTextInp && concTextInp.classList) {
         concTextInp.classList.add('hidden');
@@ -894,7 +903,7 @@
       if (noteEl) {
         noteEl.innerText = isLiq
           ? 'No concentration limit (Liquid in mL)'
-          : 'No concentration limit — solid weighed in g';
+          : 'No concentration limit \u2014 solid weighed in g';
         if (noteEl.classList) noteEl.classList.remove('hidden');
       }
     }
@@ -909,6 +918,7 @@
       fromSel.value = 'No, Bring your own';
       toggleChemInput(fromSel);
     }
+    clearCarryForwardIfItemChanged(tr, input.value, fromSel ? fromSel.value : 'No, Bring your own');
     if (tr.closest('#chemBody')) syncAutoclaveIncubatorFernBanner();
     const match = findClientChemMeta(input.value);
     if (match) {
@@ -932,22 +942,22 @@
       const gradeNum = getActiveProjectGradeNum();
       const isMainStudentForm = Boolean(tr.closest('#chemBody')) && !effectiveIsTalt();
       if (isMainStudentForm && meta.isTtOnly) {
-        errMsg = `${meta.name} is restricted to Teacher/Technician (TT) use only.`;
+        errMsg = ("" + (meta.name) + " is restricted to Teacher/Technician (TT) use only.");
       } else if (isMainStudentForm && Number(meta.minGrade || 10) > gradeNum) {
-        errMsg = `${meta.name} requires Grade ${meta.minGrade}+ under CLEAPSS rules.`;
+        errMsg = ("" + (meta.name) + " requires Grade " + (meta.minGrade) + "+ under CLEAPSS rules.");
       } else if (meta.maxConcValue != null && meta.maxConcUnit && concNumInp) {
         const rawNumStr = String(concNumInp.value || '').trim();
         if (rawNumStr !== '') {
           const val = Number(rawNumStr);
           const u = normalizeClientConcUnit((concUnitSel && concUnitSel.value) || meta.maxConcUnit);
           if (!Number.isFinite(val) || val <= 0) {
-            errMsg = `Enter a valid concentration > 0 (${u}).`;
+            errMsg = ("Enter a valid concentration > 0 (" + (u) + ").");
           } else {
             const conv = convertClientConc(val, u, meta.maxConcUnit, meta.molarMass);
             if (!Number.isFinite(conv)) {
-              errMsg = `Unit ${u} cannot convert to ${meta.maxConcUnit}.`;
+              errMsg = ("Unit " + (u) + " cannot convert to " + (meta.maxConcUnit) + ".");
             } else if (conv > Number(meta.maxConcValue) + 1e-9) {
-              errMsg = `Exceeds CLEAPSS max (${meta.maxConcValue} ${meta.maxConcUnit}).`;
+              errMsg = ("Exceeds CLEAPSS max (" + (meta.maxConcValue) + " " + (meta.maxConcUnit) + ").");
             }
           }
         }
@@ -1020,7 +1030,7 @@
       if (!hasMatch(/spatula/i)) missingSolid.push('Spatula');
       if (!hasMatch(/weighing\s*paper/i)) missingSolid.push('Weighing Paper');
       if (missingSolid.length > 0) {
-        warnings.push(`Solid chemical handling (${solidNames.join(', ')}) normally requires:\n• Missing: ${missingSolid.join(', ')}`);
+        warnings.push(("Solid chemical handling (" + (solidNames.join(', ')) + ") normally requires:\n\u2022 Missing: " + (missingSolid.join(', '))));
       }
     }
 
@@ -1031,7 +1041,7 @@
       if (!hasMatch(/beaker/i)) missingDil.push('Beaker');
       if (!hasMatch(/dropper/i)) missingDil.push('Dropper');
       if (missingDil.length > 0) {
-        warnings.push(`Bench dilution (${dilutionNames.join(', ')}) from max-conc stock normally requires:\n• Missing: ${missingDil.join(', ')}`);
+        warnings.push(("Bench dilution (" + (dilutionNames.join(', ')) + ") from max-conc stock normally requires:\n\u2022 Missing: " + (missingDil.join(', '))));
       }
     }
 
@@ -1063,7 +1073,7 @@
     if (projSel && Array.isArray(APP_DATA.projects) && APP_DATA.projects.length > 0) {
       const pIdx = APP_DATA.projects.findIndex(p =>
         source.projectId === p.projectId ||
-        String(source.projectName || '').startsWith(`${p.projectId}:`) ||
+        String(source.projectName || '').startsWith(("" + (p.projectId) + ":")) ||
         source.projectName === p.name
       );
       if (pIdx >= 0) {
@@ -1076,7 +1086,14 @@
     if (eqBody) {
       eqBody.innerHTML = '';
       const eqList = Array.isArray(source.equipment) && source.equipment.length > 0
-        ? source.equipment.map(it => Object.assign({}, it, { approval: '', remark: '' }))
+        ? source.equipment.map(it => {
+            const keepApproved = String(it && it.approval || '').trim() === 'Approved' &&
+              !isClientDistilledWater(it && it.name) && isClientLabRequest(it && it.fromLab);
+            return Object.assign({}, it, {
+              approval: keepApproved ? 'Approved' : '',
+              remark: keepApproved ? String(it.remark || '') : ''
+            });
+          })
         : [null];
       eqList.forEach(it => addEquipRow(it));
     }
@@ -1085,7 +1102,17 @@
     if (chBody) {
       chBody.innerHTML = '';
       const chList = Array.isArray(source.chemicals) && source.chemicals.length > 0
-        ? source.chemicals.map(ch => Object.assign({}, ch, { approval: '', remark: '', prepBatchId: '', preparedBy: '', preparedAt: '' }))
+        ? source.chemicals.map(ch => {
+            const keepApproved = String(ch && ch.approval || '').trim() === 'Approved' &&
+              !isClientDistilledWater(ch && ch.name) && isClientLabRequest(ch && ch.fromLab);
+            return Object.assign({}, ch, {
+              approval: keepApproved ? 'Approved' : '',
+              remark: keepApproved ? String(ch.remark || '') : '',
+              prepBatchId: '',
+              preparedBy: '',
+              preparedAt: ''
+            });
+          })
         : [null];
       chList.forEach(ch => addChemRow(ch));
     }
@@ -1104,24 +1131,19 @@
     saveFormDraftNow();
     const dateSel = document.getElementById('dateSelect');
     if (dateSel && typeof dateSel.focus === 'function') dateSel.focus();
-    showToast(`Copied items & procedure from ${source.bookingId || 'previous booking'}. Select a new Date & Period to submit.`, 'info', 9000);
+    showToast(("Copied items & procedure from " + (source.bookingId || 'previous booking') + ". Select a new Date & Period to submit."), 'info', 9000);
   }
 
   function showBookingResultModal(bookingId, tabTitle, docUrl, hasFernNote) {
     const safeUrl = safeDocUrl(docUrl);
     const titleEl = document.getElementById('resultModalTitle');
     const bodyEl = document.getElementById('resultModalBody');
-    if (titleEl) titleEl.innerText = `✅ Booking Submitted (${bookingId})`;
+    if (titleEl) titleEl.innerText = ("\u2705 Booking Submitted (" + (bookingId) + ")");
     if (bodyEl) {
       const fernBanner = hasFernNote
-        ? `<div style="margin-top:10px; padding:8px 10px; background:#fef3c7; border-left:4px solid #d97706; border-radius:6px; font-size:12.5px; color:#92400e;"><strong>⚠️ Availability Check:</strong> Includes Autoclave / Incubator — please check availability with <b>Ms. Fern</b>.</div>`
+        ? "<div style=\"margin-top:10px; padding:8px 10px; background:#fef3c7; border-left:4px solid #d97706; border-radius:6px; font-size:12.5px; color:#92400e;\"><strong>\u26a0\ufe0f Availability Check:<\/strong> Includes Autoclave / Incubator \u2014 please check availability with <b>Ms. Fern<\/b>.<\/div>"
         : '';
-      bodyEl.innerHTML = `
-        <p style="margin-top:0;">Your booking request has been queued as <strong>PENDING</strong> and added to your Project Google Doc.</p>
-        <div class="detail-row"><strong>Booking ID:</strong><span>${renderBookingIdBadge(bookingId, docUrl)}</span></div>
-        ${tabTitle ? `<div class="detail-row"><strong>Doc Tab Title:</strong><span>${escapeHtml(tabTitle)}</span></div>` : ''}
-        ${fernBanner}
-      `;
+      bodyEl.innerHTML = ("\n        <p style=\"margin-top:0;\">Your booking request has been queued as <strong>PENDING<\/strong> and added to your Project Google Doc.<\/p>\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(bookingId, docUrl)) + "<\/span><\/div>\n        " + (tabTitle ? ("<div class=\"detail-row\"><strong>Doc Tab Title:<\/strong><span>" + (escapeHtml(tabTitle)) + "<\/span><\/div>") : '') + "\n        " + (fernBanner) + "\n      ");
     }
     const linkBtn = document.getElementById('resultDocLinkBtn');
     if (linkBtn) {
@@ -1149,7 +1171,7 @@
   function openWedP8ConfirmModal(payload) {
     PENDING_WED_P8_PAYLOAD = payload;
     const lbl = document.getElementById('wedP8DateLabel');
-    if (lbl) lbl.innerText = `${formatFrontendDate(payload.date)} (${payload.period})`;
+    if (lbl) lbl.innerText = ("" + (formatFrontendDate(payload.date)) + " (" + (payload.period) + ")");
     const chk = document.getElementById('wedP8AckCheck');
     if (chk) chk.checked = false;
     toggleWedP8ProceedButton(false);
@@ -1179,7 +1201,7 @@
   }
 
   function collectEquipRows(tbodySelector, validateAutoclave, selectedPeriod) {
-    const trs = Array.from(document.querySelectorAll(`${tbodySelector} tr`));
+    const trs = Array.from(document.querySelectorAll(("" + (tbodySelector) + " tr")));
     const out = [];
     let autoclaveCount = 0;
 
@@ -1195,7 +1217,7 @@
         const purpose = purposeRadio ? purposeRadio.value : extractAutoclavePurpose(rawName);
         if (validateAutoclave) {
           if (String(selectedPeriod || '').trim().startsWith('P8')) {
-            showAlertModal('Autoclave Blocked on P8', '⛔ Autoclave is not allowed for Period 8 (P8) sessions. Please choose another period or remove Autoclave.', 'warn');
+            showAlertModal('Autoclave Blocked on P8', '\u26d4 Autoclave is not allowed for Period 8 (P8) sessions. Please choose another period or remove Autoclave.', 'warn');
             return null;
           }
           if (!purpose) {
@@ -1208,11 +1230,16 @@
           }
         }
         if (purpose) {
-          rawName = `[${purpose}] Autoclave`;
+          rawName = ("[" + (purpose) + "] Autoclave");
         }
       }
 
+      const unitSel = tr.querySelector('.eq-unit');
+      const eqUnit = (unitSel && unitSel.value && (!unitSel.classList || !unitSel.classList.contains('hidden')))
+        ? String(unitSel.value).trim()
+        : '';
       const eqObj = { fromLab: fromLab, name: rawName, qty: qty };
+      if (eqUnit) eqObj.unit = eqUnit;
       if (tr.dataset && tr.dataset.approval) eqObj.approval = tr.dataset.approval;
       if (tr.dataset && tr.dataset.remark) eqObj.remark = tr.dataset.remark;
       out.push(eqObj);
@@ -1221,7 +1248,7 @@
   }
 
   function collectChemRows(tbodySelector, strictValidate) {
-    const trs = Array.from(document.querySelectorAll(`${tbodySelector} tr`));
+    const trs = Array.from(document.querySelectorAll(("" + (tbodySelector) + " tr")));
     const out = [];
     for (const tr of trs) {
       const fromLab = tr.querySelector('.ch-from').value;
@@ -1243,11 +1270,11 @@
         if (strictValidate) {
           const rowErr = validateChemRowUI(tr);
           if (rowErr) {
-            showAlertModal('Invalid Chemical Concentration', `${meta.name}: ${rowErr}`, 'error');
+            showAlertModal('Invalid Chemical Concentration', ("" + (meta.name) + ": " + (rowErr)), 'error');
             return null;
           }
           if (!rawNum || !Number.isFinite(val) || val <= 0) {
-            showAlertModal('Concentration Required', `Please enter a valid Desired Concentration (${meta.maxConcUnit}) for ${meta.name}.`, 'warn');
+            showAlertModal('Concentration Required', ("Please enter a valid Desired Concentration (" + (meta.maxConcUnit) + ") for " + (meta.name) + "."), 'warn');
             return null;
           }
         } else if (!rawNum || !Number.isFinite(val) || val <= 0) {
@@ -1259,7 +1286,7 @@
           state: 'Liquid',
           desiredConcValue: val,
           desiredConcUnit: unit || meta.maxConcUnit,
-          concentration: `${val} ${unit || meta.maxConcUnit}`,
+          concentration: ("" + (val) + " " + (unit || meta.maxConcUnit)),
           qty: qty,
           unit: 'mL'
         };
@@ -1281,13 +1308,17 @@
           }
         }
         const isLiq = String(meta.type || '').toLowerCase() === 'liquid';
+        const unitSel = tr.querySelector('.ch-unit-sel');
+        const pickedUnit = (unitSel && unitSel.value && (!unitSel.classList || !unitSel.classList.contains('hidden')))
+          ? String(unitSel.value).trim()
+          : (unitInp && unitInp.value ? String(unitInp.value).trim() : (isLiq ? 'mL' : 'g'));
         const chObj = {
           fromLab: fromLab,
           name: meta.name,
           state: isLiq ? 'Liquid' : 'Solid',
           concentration: '',
           qty: qty,
-          unit: isLiq ? 'mL' : 'g'
+          unit: pickedUnit
         };
         if (tr.dataset && tr.dataset.approval) chObj.approval = tr.dataset.approval;
         if (tr.dataset && tr.dataset.remark) chObj.remark = tr.dataset.remark;
@@ -1300,7 +1331,7 @@
       const unit = unitInp ? unitInp.value : (state === 'Liquid' ? 'mL' : 'g');
       if (state === 'Liquid' && !conc) {
         if (strictValidate) {
-          showAlertModal('Concentration Required', `Please specify concentration for liquid chemical "${name}".`, 'warn');
+          showAlertModal('Concentration Required', ("Please specify concentration for liquid chemical \"" + (name) + "\"."), 'warn');
           return null;
         }
         continue;
@@ -1334,7 +1365,7 @@
   }
 
   function collectRiskAssessmentRows(tbodySelector) {
-    const trs = Array.from(document.querySelectorAll(`${tbodySelector || '#riskAssessmentBody'} tr`));
+    const trs = Array.from(document.querySelectorAll(("" + (tbodySelector || '#riskAssessmentBody') + " tr")));
     return trs.map(tr => {
       const topic = tr.getAttribute ? (tr.getAttribute('data-topic') || '') : '';
       const riskInp = tr.querySelector('.risk-desc-inp');
@@ -1356,18 +1387,18 @@
         if (cat && String(it.category || '').toLowerCase() !== cat.toLowerCase()) return false;
         const n = String(it.name || '').trim().toLowerCase();
         const f = String(it.formula || '').trim().toLowerCase();
-        return n === clean || (f && `${n} (${f})` === clean);
+        return n === clean || (f && ("" + (n) + " (" + (f) + ")") === clean);
       });
     };
     const unlisted = [];
     (equipment || []).forEach(eq => {
       if (isClientLabRequest(eq.fromLab) && !isClientDistilledWater(eq.name) && !isListed(eq.name, 'Equipment')) {
-        unlisted.push(`Equipment: ${eq.name}`);
+        unlisted.push(("Equipment: " + (eq.name)));
       }
     });
     (chemicals || []).forEach(ch => {
       if (isClientLabRequest(ch.fromLab) && !isClientDistilledWater(ch.name) && !isListed(ch.name, 'Chemical')) {
-        unlisted.push(`Chemical: ${ch.name}`);
+        unlisted.push(("Chemical: " + (ch.name)));
       }
     });
     return unlisted;
@@ -1467,8 +1498,8 @@
       if (unlistedItems.length > 0) {
         showConfirmModal(
           'Unlisted Lab Request Notice',
-          'The following item(s) are not listed in Lab Inventory:\n• ' + unlistedItems.join('\n• ') +
-          '\n\nThey may not be provided by the lab. Please check each item\'s approval status after TALT review — you may need to bring them yourself.',
+          'The following item(s) are not listed in Lab Inventory:\n\u2022 ' + unlistedItems.join('\n\u2022 ') +
+          '\n\nThey may not be provided by the lab. Please check each item\'s approval status after TALT review \u2014 you may need to bring them yourself.',
           { isConfirm: true, okText: 'Acknowledge & Submit', cancelText: 'Go Back & Edit', tone: 'warn' }
         ).then(ack => {
           if (ack) continueSubmission();
@@ -1518,7 +1549,7 @@
         syncAutoclaveIncubatorFernBanner();
         validateAllChemRowsInForm();
         showBookingResultModal(bookingId, tabTitle, docUrl, hasClientAutoclaveOrIncubator(payload.equipment, payload.chemicals));
-        showToast(`Booking ${bookingId} submitted and added to your Google Doc.`, 'success', 9500);
+        showToast(("Booking " + (bookingId) + " submitted and added to your Google Doc."), 'success', 9500);
         loadInitialData();
       } else {
         showAlertModal('Booking Submission Failed', (res ? res.message : 'Unknown error'), 'error');
