@@ -108,7 +108,8 @@ function createV330Env(options = {}) {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
         setProperty: (k, v) => { scriptProps[k] = v; },
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },

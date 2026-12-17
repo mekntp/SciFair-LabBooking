@@ -690,7 +690,15 @@ function deductSlotItemsFromMap_(stockMap, rawJson) {
     if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
       const key = resolveStockKey_(stockMap, item.name);
       if (key && stockMap[key] !== 'Unlimited') {
-        stockMap[key] = Math.max(0, stockMap[key] - Number(item.qty));
+        const qty = Number(item.qty);
+        if (!Number.isFinite(qty) || qty <= 0) {
+          throw new Error(`VALIDATION_ERROR: Invalid item quantity for "${String((item && item.name) || '').trim()}"`);
+        }
+        const remaining = Math.max(0, stockMap[key] - qty);
+        if (!Number.isFinite(remaining)) {
+          throw new Error(`VALIDATION_ERROR: Computed remaining stock is NaN for "${key}"`);
+        }
+        stockMap[key] = remaining;
       }
     }
   });
@@ -706,11 +714,11 @@ function deductSlotItemsFromMap_(stockMap, rawJson) {
  */
 function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientMsgFn) {
   for (const item of items) {
-    const qty = Number(item.qty);
+    const qty = Number(item && item.qty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new Error(`VALIDATION_ERROR: Invalid ${nounLabel} quantity for "${String((item && item.name) || '').trim()}"`);
+    }
     if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
-      if (!Number.isFinite(qty) || qty <= 0) {
-        throw new Error(`VALIDATION_ERROR: Invalid ${nounLabel} quantity for "${item.name}"`);
-      }
       const key = resolveStockKey_(currentStock, item.name);
       if (!key) continue; // Custom/unlisted item -> reviewed via "Ask the lab"
       const avail = currentStock[key];
@@ -725,12 +733,13 @@ function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientM
 /**
  * Calculates live remaining stock for a specific date and period.
  * Holds stock across PENDING, APPROVED, NEEDS CLARIFICATION, and UNAVAILABLE (Lab Class),
- * excluding individual items marked Declined or Bring own.
+ * excluding individual items marked Declined or Bring own and optionally an excluded Queue row.
  * @param {string} dateStr
  * @param {string} period
+ * @param {number} [excludeRowNum]
  * @returns {Object<string, number>}
  */
-function getAvailableStockForSlot_(dateStr, period) {
+function getAvailableStockForSlot_(dateStr, period, excludeRowNum) {
   const basePeriod = period.startsWith('P8') ? 'P8' : period;
   const studentSS = getStudentSS_();
   const backendSS = getBackendSS_();
@@ -759,7 +768,9 @@ function getAvailableStockForSlot_(dateStr, period) {
     const queueData = queueSheet.getDataRange().getValues().slice(1);
     const holdStatuses = ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'UNAVAILABLE (Lab Class)'];
 
-    queueData.forEach(row => {
+    queueData.forEach((row, idx) => {
+      const rowNum = idx + 2;
+      if (excludeRowNum && rowNum === Number(excludeRowNum)) return;
       const rowDate = formatCellDateIso_(row[2]);
       const rowPeriod = String(row[3]).trim();
       const rowBasePeriod = rowPeriod.startsWith('P8') ? 'P8' : rowPeriod;
@@ -784,9 +795,10 @@ function getAvailableStockForSlot_(dateStr, period) {
  * @param {string} period
  * @param {Array<Object>} equipment
  * @param {Array<Object>} chemicals
+ * @param {number} [excludeRowNum]
  */
-function assertStockAvailable_(dateStr, period, equipment, chemicals) {
-  const currentStock = getAvailableStockForSlot_(dateStr, period);
+function assertStockAvailable_(dateStr, period, equipment, chemicals, excludeRowNum) {
+  const currentStock = getAvailableStockForSlot_(dateStr, period, excludeRowNum);
   assertItemsCategoryStock_(equipment, currentStock, 'equipment', (eq, avail) =>
     `สต็อกไม่เพียงพอสำหรับอุปกรณ์ "${eq.name}" ในรอบ ${dateStr} (${period}) คงเหลือเพียง ${avail} ชิ้น`
   );

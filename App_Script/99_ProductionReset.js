@@ -68,8 +68,9 @@ function cleanupDummyTestArtifacts_() {
         const projLabel = String(r[4] || '').trim();
         const docUrl = String(r[14] || '').trim();
         const parsed = extractDocAndTabIdFromUrl_(docUrl);
-        const isDummyEntry = (parsed.docId && parsed.docId === testDocId) ||
-          (projLabel.toLowerCase().startsWith('dummy') && !bId.startsWith('BLK-'));
+        const isExactDummyLabel = projLabel.toLowerCase() === 'dummy: test';
+        const isDummyEntry = !bId.startsWith('BLK-') &&
+          ((Boolean(testDocId) && parsed.docId === testDocId) || isExactDummyLabel);
 
         if (!isDummyEntry) continue;
         queueRowsToDelete.push(i + 1);
@@ -93,7 +94,8 @@ function cleanupDummyTestArtifacts_() {
         const projLabel = String(r[5] || '').trim();
         const docUrl = String(r[10] || '').trim();
         const parsed = extractDocAndTabIdFromUrl_(docUrl);
-        if (removedBookingIds.has(bId) || (parsed.docId && parsed.docId === testDocId) || projLabel.toLowerCase().startsWith('dummy')) {
+        const isExactDummyLabel = projLabel.toLowerCase() === 'dummy: test';
+        if (removedBookingIds.has(bId) || (Boolean(testDocId) && parsed.docId === testDocId) || isExactDummyLabel) {
           logRowsToDelete.push(i + 1);
           if (docUrl) storedTabUrls.push(docUrl);
         }
@@ -133,10 +135,13 @@ function cleanupDummyTestArtifacts_() {
  * SuperAdmin console trigger for wiping prior Dummy: Test bookings and Doc tabs before testing.
  */
 function prepareDummyTestEnvironment() {
-  const actorEmail = getTriggerActorEmail_();
+  const actorEmail = getActiveUserEmailOrThrow_();
   const superAdmin = String(ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
-  if (actorEmail && superAdmin && actorEmail !== superAdmin) {
-    throw new Error(`AUTH_DENIED: Only SuperAdmin (${superAdmin}) may run prepareDummyTestEnvironment().`);
+  if (!superAdmin || actorEmail !== superAdmin) {
+    throw new Error(`AUTH_DENIED: Only SuperAdmin (${superAdmin || 'configured SuperAdmin'}) may run prepareDummyTestEnvironment().`);
+  }
+  if (PropertiesService.getScriptProperties().getProperty('ENABLE_DESTRUCTIVE_OPS') !== 'true') {
+    throw new Error('AUTH_DENIED: Destructive operations are disabled (ENABLE_DESTRUCTIVE_OPS !== "true").');
   }
   const summary = cleanupDummyTestArtifacts_();
   Logger.log('[DummyTestCleanup] Completed: ' + JSON.stringify(summary));
@@ -155,10 +160,13 @@ function prepareDummyTestEnvironment() {
  * Run directly from the Apps Script Editor toolbar: Select `resetProductionDatabase` -> Run.
  */
 function resetProductionDatabase() {
-  const actorEmail = getTriggerActorEmail_();
+  const actorEmail = getActiveUserEmailOrThrow_();
   const superAdmin = String(ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
-  if (actorEmail && superAdmin && actorEmail !== superAdmin) {
-    throw new Error(`AUTH_DENIED: Only SuperAdmin (${superAdmin}) may run resetProductionDatabase().`);
+  if (!superAdmin || actorEmail !== superAdmin) {
+    throw new Error(`AUTH_DENIED: Only SuperAdmin (${superAdmin || 'configured SuperAdmin'}) may run resetProductionDatabase().`);
+  }
+  if (PropertiesService.getScriptProperties().getProperty('ENABLE_DESTRUCTIVE_OPS') !== 'true') {
+    throw new Error('AUTH_DENIED: Destructive operations are disabled (ENABLE_DESTRUCTIVE_OPS !== "true").');
   }
 
   return withScriptLock_(15000, () => {

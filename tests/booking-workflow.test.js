@@ -242,7 +242,9 @@ function createBookingTestEnv(mockData, options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (obj) => Object.assign(scriptProps, obj)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (obj) => Object.assign(scriptProps, obj),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: {

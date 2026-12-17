@@ -139,7 +139,8 @@ function createV331Env(options = {}) {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
         setProperty: (k, v) => { scriptProps[k] = v; },
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
@@ -618,6 +619,7 @@ function runV331Tests() {
     assert.strictEqual(dupRes.ok, false);
     assert(dupRes.message.includes('already prepared and locked'), dupRes.message);
 
+    staffEnv.sandbox.PropertiesService.getScriptProperties().setProperty('ENABLE_DESTRUCTIVE_OPS', 'true');
     staffEnv.sandbox.resetProductionDatabase();
     assert.strictEqual(staffEnv.backendSheets['ChemicalPrepLog']._rows.length, 1, 'Reset keeps header row only');
   });

@@ -1,7 +1,7 @@
 /**
  * @file 07_BookingMutations.js
  * @purpose Fail-closed write RPC handlers: Student booking/clarification/cancel/edit, Staff lab class block, approval review, log edit, and sandbox cleanup.
- * @exports normalizeBookingItemsPayload_, normalizeRiskAssessmentPayload_, applySourceBookingCarryForward_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiMassUpdateLabClassSubject, apiBulkManageBookingLogs, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch, normalizeWasteDisposalPayload_
+ * @exports normalizeBookingItemsPayload_, sanitizeStudentItems_, normalizeRiskAssessmentPayload_, applySourceBookingCarryForward_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiMassUpdateLabClassSubject, apiBulkManageBookingLogs, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch, normalizeWasteDisposalPayload_
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 06_Router.js, 99_ProductionReset.js
  * @sheets Backend!Queue, Backend!Logs, Backend!Stats, Student!Schedule, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -15,9 +15,16 @@
  */
 function normalizeBookingItemsPayload_(arr, resetToInitial) {
   return (Array.isArray(arr) ? arr : []).map(it => {
-    const isDistilled = it && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(it.name);
+    const itemName = String((it && it.name) || '').trim();
+    const qtyNum = Number(it && it.qty);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      throw new Error(`VALIDATION_ERROR: Invalid item quantity for "${itemName || 'item'}"`);
+    }
+    const isDistilled = it && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(itemName);
     const isLab = !isDistilled && isLabRequest_(it);
     const copy = Object.assign({}, it, {
+      name: itemName,
+      qty: qtyNum,
       fromLab: isLab ? 'Yes' : 'No, Bring your own',
       approval: isDistilled
         ? 'Bring own'
@@ -33,6 +40,122 @@ function normalizeBookingItemsPayload_(arr, resetToInitial) {
     }
     return copy;
   });
+}
+
+/**
+ * Rebuilds student-submitted equipment/chemical items strictly from a student-editable allowlist,
+ * restoring staff-controlled fields (approval, remark, prepBatchId, preparedBy, preparedAt) only
+ * from matching unchanged stored items, resetting new/modified items to Pending, and blocking
+ * edits or removal of chemicals already locked with a prepBatchId.
+ * @param {Array<Object>} clientItems
+ * @param {Array<Object>} storedItems
+ * @param {string} category ('Equipment' | 'Chemical')
+ * @returns {Array<Object>}
+ */
+function sanitizeStudentItems_(clientItems, storedItems, category) {
+  const isChem = String(category || '').toLowerCase() === 'chemical';
+  const catLabel = isChem ? 'chemical' : 'equipment';
+  const storedList = Array.isArray(storedItems) ? storedItems : [];
+  const rawList = Array.isArray(clientItems) ? clientItems : [];
+
+  const isSameStudentFields = (a, b) => {
+    if (!a || !b) return false;
+    if (String(a.name || '').trim().toLowerCase() !== String(b.name || '').trim().toLowerCase()) return false;
+    if (isLabRequest_(a) !== isLabRequest_(b)) return false;
+    if (Number(a.qty) !== Number(b.qty)) return false;
+    if (String(a.unit || '').trim().toLowerCase() !== String(b.unit || '').trim().toLowerCase()) return false;
+    if (String(a.note || '').trim() !== String(b.note || '').trim()) return false;
+    if (String(a.studentNote || '').trim() !== String(b.studentNote || '').trim()) return false;
+    if (isChem) {
+      if (String(a.state || '').trim().toLowerCase() !== String(b.state || '').trim().toLowerCase()) return false;
+      if (String(a.concentration || '').trim().toLowerCase() !== String(b.concentration || '').trim().toLowerCase()) return false;
+      if (String(a.desiredConcUnit || '').trim().toLowerCase() !== String(b.desiredConcUnit || '').trim().toLowerCase()) return false;
+      const aConcVal = (a.desiredConcValue !== undefined && a.desiredConcValue !== null && a.desiredConcValue !== '') ? String(Number(a.desiredConcValue)) : '';
+      const bConcVal = (b.desiredConcValue !== undefined && b.desiredConcValue !== null && b.desiredConcValue !== '') ? String(Number(b.desiredConcValue)) : '';
+      if (aConcVal !== bConcVal) return false;
+    }
+    return true;
+  };
+
+  const usedStored = new Set();
+  const sanitized = rawList.map(raw => {
+    const name = String((raw && raw.name) || '').trim();
+    if (!name) {
+      throw new Error(`VALIDATION_ERROR: ${isChem ? 'Chemical' : 'Equipment'} name is required`);
+    }
+    const qtyNum = Number(raw && raw.qty);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      throw new Error(`VALIDATION_ERROR: Invalid ${catLabel} quantity for "${name}"`);
+    }
+    const isDistilled = typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(name);
+    const isLab = !isDistilled && isLabRequest_(raw);
+    const rebuilt = {
+      fromLab: isLab ? 'Yes' : 'No, Bring your own',
+      name: name,
+      qty: qtyNum
+    };
+
+    if (raw && raw.unit !== undefined && raw.unit !== null && String(raw.unit).trim() !== '') {
+      rebuilt.unit = String(raw.unit).trim();
+    }
+    if (isChem) {
+      if (raw && raw.state !== undefined && raw.state !== null && String(raw.state).trim() !== '') {
+        rebuilt.state = String(raw.state).trim();
+      }
+      if (raw && raw.concentration !== undefined && raw.concentration !== null && String(raw.concentration).trim() !== '') {
+        rebuilt.concentration = String(raw.concentration).trim();
+      }
+      if (raw && raw.desiredConcValue !== undefined && raw.desiredConcValue !== null && raw.desiredConcValue !== '') {
+        const dcv = Number(raw.desiredConcValue);
+        if (Number.isFinite(dcv) && dcv > 0) rebuilt.desiredConcValue = dcv;
+      }
+      if (raw && raw.desiredConcUnit !== undefined && raw.desiredConcUnit !== null && String(raw.desiredConcUnit).trim() !== '') {
+        rebuilt.desiredConcUnit = String(raw.desiredConcUnit).trim();
+      }
+    }
+    if (raw && raw.note !== undefined && raw.note !== null && String(raw.note).trim() !== '') {
+      rebuilt.note = String(raw.note).trim();
+    }
+    if (raw && raw.studentNote !== undefined && raw.studentNote !== null && String(raw.studentNote).trim() !== '') {
+      rebuilt.studentNote = String(raw.studentNote).trim();
+    }
+
+    let matchIdx = -1;
+    for (let i = 0; i < storedList.length; i++) {
+      if (!usedStored.has(i) && isSameStudentFields(rebuilt, storedList[i])) {
+        matchIdx = i;
+        break;
+      }
+    }
+
+    if (matchIdx >= 0) {
+      usedStored.add(matchIdx);
+      const st = storedList[matchIdx];
+      rebuilt.approval = isDistilled
+        ? 'Bring own'
+        : String(st.approval || (isLab ? 'Pending' : 'Bring own')).trim();
+      rebuilt.remark = String(st.remark || '').trim();
+      if (st.prepBatchId) rebuilt.prepBatchId = String(st.prepBatchId).trim();
+      if (st.preparedBy) rebuilt.preparedBy = String(st.preparedBy).trim();
+      if (st.preparedAt) rebuilt.preparedAt = String(st.preparedAt).trim();
+    } else {
+      rebuilt.approval = isDistilled ? 'Bring own' : (isLab ? 'Pending' : 'Bring own');
+      rebuilt.remark = '';
+    }
+
+    return rebuilt;
+  });
+
+  if (isChem) {
+    for (let i = 0; i < storedList.length; i++) {
+      const st = storedList[i];
+      if (st && st.prepBatchId && !usedStored.has(i)) {
+        throw new Error(`VALIDATION_ERROR: Cannot edit or remove chemical "${st.name}" because it is already prepared and locked (${st.prepBatchId})`);
+      }
+    }
+  }
+
+  return sanitized;
 }
 
 function normalizeWasteDisposalPayload_(rawWaste, rawWasteItems) {
@@ -343,6 +466,16 @@ function apiBlockLabClassSlots(blockPayload) {
       if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
       ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
 
+      const normBlockEquip = (Array.isArray(blockPayload.equipment) ? blockPayload.equipment : []).map(it => {
+        const eqName = String((it && it.name) || '').trim();
+        const qtyNum = Number(it && it.qty);
+        if (!eqName) throw new Error('VALIDATION_ERROR: Equipment name is required for Lab Class block');
+        if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+          throw new Error(`VALIDATION_ERROR: Invalid equipment quantity for "${eqName}"`);
+        }
+        return Object.assign({}, it, { name: eqName, qty: qtyNum });
+      });
+
       const tsPart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
       blockPayload.slots.forEach((slot, idx) => {
         const blockId = `BLK-${tsPart}-${String(idx + 1).padStart(2, '0')}${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
@@ -376,7 +509,7 @@ function apiBlockLabClassSlots(blockPayload) {
           labRoom,
           isPartialP8 ? '' : 'Staff',
           'UNAVAILABLE (Lab Class)',
-          JSON.stringify(blockPayload.equipment || []),
+          JSON.stringify(normBlockEquip),
           '[]',
           '',
           sanitizeFormulaCell_(String(blockPayload.remark || '')),
@@ -533,14 +666,22 @@ function apiManageLabClassBlock(blockPayload) {
       }
 
       const normEquip = (Array.isArray(blockPayload.equipment) ? blockPayload.equipment : [])
-        .map(it => ({
-          fromLab: 'Yes',
-          name: String((it && it.name) || '').trim(),
-          qty: String((it && it.qty) || '').trim(),
-          approval: 'Approved',
-          remark: String((it && it.remark) || '').trim()
-        }))
-        .filter(it => it.name && Number(it.qty) > 0);
+        .map(it => {
+          const eqName = String((it && it.name) || '').trim();
+          if (!eqName) return null;
+          const qtyNum = Number(it && it.qty);
+          if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+            throw new Error(`VALIDATION_ERROR: Invalid equipment quantity for "${eqName}"`);
+          }
+          return {
+            fromLab: 'Yes',
+            name: eqName,
+            qty: qtyNum,
+            approval: 'Approved',
+            remark: String((it && it.remark) || '').trim()
+          };
+        })
+        .filter(Boolean);
       const remark = String(blockPayload.remark || '').trim();
 
       queueSheet.getRange(row, 3, 1, 3).setValues([[nextDate, nextPeriod, sanitizeFormulaCell_(classTitle)]]);
@@ -667,6 +808,16 @@ function apiProcessTaltDecision(decisionPayload) {
       nextChem = sortItemsByInventoryOrder_(nextChem, 'Chemical', invList);
 
       if (status === 'APPROVED') {
+        const pendingItems = nextEquip.concat(nextChem).filter(it => {
+          const isDistilled = it && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(it.name);
+          if (isDistilled) return false;
+          const app = String((it && it.approval) || (isLabRequest_(it) ? 'Pending' : 'Bring own')).trim();
+          return app === 'Pending';
+        });
+        if (pendingItems.length > 0) {
+          const names = pendingItems.map(it => it.name || 'Unnamed item').join(', ');
+          throw new Error(`VALIDATION_ERROR: Cannot set booking to APPROVED while item(s) still have Pending approval status: ${names}`);
+        }
         const allQueueRows = queueSheet.getDataRange().getValues().slice(1);
         const conflicts = findTaltSlotConflicts_(allQueueRows, dateStr, period, supervisor, row);
         if (conflicts.labClassConflicts.length > 0) {
@@ -743,7 +894,11 @@ function apiUpdateBookingFromLog(editPayload) {
     if (!editPayload || typeof editPayload !== 'object') {
       throw new Error('VALIDATION_ERROR: Invalid booking edit payload');
     }
-    verifyAdminGatewayPin_(editPayload.adminPin);
+    if (editPayload.adminToken) {
+      verifyAdminSessionToken_(editPayload.adminToken, email);
+    } else {
+      verifyAdminGatewayPin_(editPayload.adminPin, email);
+    }
 
     const row = Number(editPayload.rowNum);
     const status = String(editPayload.status || '').trim();
@@ -1094,21 +1249,24 @@ function apiStudentUpdateBooking(editPayload) {
       }
 
       const invList = getLabInventoryList_();
-      validateBookingEquipmentRules_(rec.period, equip);
+      const safeEquip = sanitizeStudentItems_(equip, rec.equipment, 'Equipment');
+      const safeChems = sanitizeStudentItems_(chems, rec.chemicals, 'Chemical');
+      validateBookingEquipmentRules_(rec.period, safeEquip);
       const normEquip = sortItemsByInventoryOrder_(
-        normalizeItemMultiUnit_(normalizeBookingItemsPayload_(equip, false), 'Equipment', invList),
+        normalizeItemMultiUnit_(safeEquip, 'Equipment', invList),
         'Equipment',
         invList
       );
       const validatedChems = sortItemsByInventoryOrder_(
         validateBookingChemicalRules_(
-          normalizeItemMultiUnit_(normalizeBookingItemsPayload_(chems, false), 'Chemical', invList),
+          normalizeItemMultiUnit_(safeChems, 'Chemical', invList),
           rec.grade,
           roleInfo.isStaff
         ),
         'Chemical',
         invList
       );
+      assertStockAvailable_(rec.date, rec.period, normEquip, validatedChems, row);
       const nextWaste = normalizeWasteDisposalPayload_(waste, editPayload.wasteDisposalItems);
       const nextRisk = Array.isArray(editPayload.riskAssessment)
         ? normalizeRiskAssessmentPayload_(editPayload.riskAssessment)
@@ -1138,10 +1296,10 @@ function apiStudentUpdateBooking(editPayload) {
 
       const changes = [];
       const oldEq = summarizeItemsList_(rec.equipment || [], false);
-      const newEq = summarizeItemsList_(equip, false);
+      const newEq = summarizeItemsList_(normEquip, false);
       if (oldEq !== newEq) changes.push({ label: 'Equipment', fromVal: oldEq, toVal: newEq });
       const oldCh = summarizeItemsList_(rec.chemicals || [], true);
-      const newCh = summarizeItemsList_(chems, true);
+      const newCh = summarizeItemsList_(validatedChems, true);
       if (oldCh !== newCh) changes.push({ label: 'Chemicals', fromVal: oldCh, toVal: newCh });
       if (String(rec.procedure || '').trim() !== proc) changes.push({ label: 'Procedure', fromVal: rec.procedure || '-', toVal: proc });
       if (String(rec.wasteDisposal || '').trim() !== waste) changes.push({ label: 'Waste Disposal', fromVal: rec.wasteDisposal || '-', toVal: waste });
@@ -1151,8 +1309,8 @@ function apiStudentUpdateBooking(editPayload) {
         try {
           const updatedRec = Object.assign({}, rec, {
             dateStr: rec.date,
-            equipment: equip,
-            chemicals: chems,
+            equipment: normEquip,
+            chemicals: validatedChems,
             procedure: proc,
             wasteDisposal: waste,
             notes: notes,
@@ -1180,6 +1338,12 @@ function apiStudentUpdateBooking(editPayload) {
 function apiCleanupDummyTestData() {
   return executeRpc_(() => {
     const { email, roleInfo } = requireStaffAccess_();
+    if (String(roleInfo.role || '').toUpperCase() !== 'ADMIN') {
+      throw new Error('AUTH_DENIED: Admin role required for sandbox cleanup');
+    }
+    if (PropertiesService.getScriptProperties().getProperty('ENABLE_DESTRUCTIVE_OPS') !== 'true') {
+      throw new Error('AUTH_DENIED: Destructive operations are disabled (ENABLE_DESTRUCTIVE_OPS !== "true")');
+    }
     const summary = cleanupDummyTestArtifacts_();
     recordUsageStat_('CLEANUP_DUMMY_TEST', 'TestHarness', `Removed ${summary.removedQueueRows} booking(s) & ${summary.deletedTabsCount} Doc tab(s)`, roleInfo.role, email);
     return { data: summary, message: 'Dummy Test environment cleaned up successfully' };
@@ -1285,7 +1449,11 @@ function apiBulkManageBookingLogs(bulkPayload) {
     }
 
     if (action === 'DELETE_FROM_LOGS') {
-      verifyAdminGatewayPin_(bulkPayload.adminPin);
+      if (bulkPayload.adminToken) {
+        verifyAdminSessionToken_(bulkPayload.adminToken, email);
+      } else {
+        verifyAdminGatewayPin_(bulkPayload.adminPin, email);
+      }
     }
 
     const directory = readSupervisorsDirectory_();

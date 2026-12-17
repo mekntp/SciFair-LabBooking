@@ -33,6 +33,7 @@ function sanitizeClientError_(err, includeDetailForStaff) {
 
   if (
     raw.startsWith('AUTH_DENIED') ||
+    raw.startsWith('RATE_LIMITED') ||
     raw.startsWith('LOCK_TIMEOUT') ||
     raw.startsWith('VALIDATION_ERROR') ||
     raw.startsWith('SCHEMA_HEADER_MISMATCH') ||
@@ -73,7 +74,9 @@ function executeRpc_(fn, includeStaffErrorDetail) {
       } catch (e) {}
     }
     const safeMsg = sanitizeClientError_(err, isStaffCaller);
-    const code = safeMsg.startsWith('AUTH_DENIED') ? 'AUTH_DENIED' : 'INTERNAL_ERROR';
+    const code = safeMsg.startsWith('AUTH_DENIED')
+      ? 'AUTH_DENIED'
+      : (safeMsg.startsWith('RATE_LIMITED') ? 'RATE_LIMITED' : 'INTERNAL_ERROR');
     return { ok: false, success: false, code: code, message: safeMsg };
   }
 }
@@ -180,11 +183,8 @@ function apiAdminFlushCache() {
 function apiVerifyAdminGatewayPin(pin) {
   return executeRpc_(() => {
     const { email, roleInfo } = requireStaffAccess_();
-    const expectedPin = getScriptProp_('ADMIN_GATEWAY_PIN');
-    const submitted = String(pin || '').trim();
-    if (!submitted || submitted !== expectedPin) {
-      throw new Error('AUTH_DENIED: Invalid security PIN');
-    }
+    verifyAdminGatewayPin_(pin, email);
+    const adminToken = issueAdminSessionToken_(email);
 
     const links = {
       backendSheetUrl: `https://docs.google.com/spreadsheets/d/${ECOSYSTEM_CONFIG.BACKEND_SHEET_ID}/edit`,
@@ -198,6 +198,7 @@ function apiVerifyAdminGatewayPin(pin) {
     recordUsageStat_('VERIFY_ADMIN_PIN', 'StealthAdminGateway', 'Admin console unlocked', roleInfo.role, email);
     return {
       data: {
+        adminToken: adminToken,
         ecosystemLinks: links,
         gchatConfigured: Boolean(getTaltChatWebhookUrl_())
       },
@@ -519,35 +520,48 @@ function apiGetInitialAppData() {
       }
 
       if (!['REJECTED', 'EXPIRED'].includes(rec.status)) {
-        const publicItem = {
-          rowNum: rec.rowNum,
-          bookingId: rec.bookingId,
-          timestamp: rec.timestamp,
-          date: rec.date,
-          period: rec.period,
-          projectName: rec.projectName,
-          grade: rec.grade,
-          members: rec.members,
-          memberEmails: rec.memberEmails,
-          teacher: rec.teacher,
-          labRoom: rec.labRoom,
-          supervisor: rec.supervisor,
-          status: rec.status,
-          docUrl: rec.docUrl,
-          feedback: rec.feedback,
-          tabTitle: rec.tabTitle,
-          subject: rec.subject,
-          openSlots: rec.openSlots
-        };
+        let publicItem;
         if (hasQueueVisibility || isOwnerProject) {
-          publicItem.equipment = rec.equipment;
-          publicItem.chemicals = rec.chemicals;
-          publicItem.procedure = rec.procedure;
-          publicItem.wasteDisposal = rec.wasteDisposal;
-          publicItem.notes = rec.notes;
-          publicItem.clarificationLog = rec.clarificationLog;
-          publicItem.riskAssessment = rec.riskAssessment;
-          publicItem.sourceBookingId = rec.sourceBookingId;
+          publicItem = {
+            rowNum: rec.rowNum,
+            bookingId: rec.bookingId,
+            timestamp: rec.timestamp,
+            date: rec.date,
+            period: rec.period,
+            projectName: rec.projectName,
+            grade: rec.grade,
+            members: rec.members,
+            memberEmails: rec.memberEmails,
+            teacher: rec.teacher,
+            labRoom: rec.labRoom,
+            supervisor: rec.supervisor,
+            status: rec.status,
+            docUrl: rec.docUrl,
+            feedback: rec.feedback,
+            tabTitle: rec.tabTitle,
+            subject: rec.subject,
+            openSlots: rec.openSlots,
+            equipment: rec.equipment,
+            chemicals: rec.chemicals,
+            procedure: rec.procedure,
+            wasteDisposal: rec.wasteDisposal,
+            notes: rec.notes,
+            clarificationLog: rec.clarificationLog,
+            riskAssessment: rec.riskAssessment,
+            sourceBookingId: rec.sourceBookingId
+          };
+        } else {
+          publicItem = {
+            bookingId: rec.bookingId,
+            date: rec.date,
+            period: rec.period,
+            projectName: rec.projectName,
+            status: rec.status,
+            labRoom: rec.labRoom
+          };
+          if (String(rec.bookingId || '').startsWith('BLK-') && rec.openSlots !== null && rec.openSlots !== undefined) {
+            publicItem.openSlots = rec.openSlots;
+          }
         }
         activeBookings.push(publicItem);
       }
@@ -945,15 +959,15 @@ function evaluateAdminImportCategory_(category, rawJsonText) {
 }
 
 /**
- * Staff RPC: Exports a single data category as structured JSON (PIN-verified).
- * @param {string} pin
+ * Staff RPC: Exports a single data category as structured JSON (ephemeral Admin session token verified).
+ * @param {string} adminToken
  * @param {string} category
  * @returns {Object} Result<T> envelope
  */
-function apiAdminExportDataCategory(pin, category) {
+function apiAdminExportDataCategory(adminToken, category) {
   return executeRpc_(() => {
     const { email, roleInfo } = requireStaffAccess_();
-    verifyAdminGatewayPin_(pin);
+    verifyAdminSessionToken_(adminToken, email);
     const payload = serializeAdminExportCategory_(category);
     const stamp = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmm');
     const fileName = `scifair_${payload.category}_${stamp}.json`;
@@ -971,16 +985,16 @@ function apiAdminExportDataCategory(pin, category) {
 }
 
 /**
- * Staff RPC: Dry-run validation & duplicate preview for missing-only JSON import (PIN-verified).
- * @param {string} pin
+ * Staff RPC: Dry-run validation & duplicate preview for missing-only JSON import (ephemeral Admin session token verified).
+ * @param {string} adminToken
  * @param {string} category
  * @param {string} jsonText
  * @returns {Object} Result<T> envelope
  */
-function apiAdminPreviewImportData(pin, category, jsonText) {
+function apiAdminPreviewImportData(adminToken, category, jsonText) {
   return executeRpc_(() => {
-    requireStaffAccess_();
-    verifyAdminGatewayPin_(pin);
+    const { email } = requireStaffAccess_();
+    verifyAdminSessionToken_(adminToken, email);
     const evalRes = evaluateAdminImportCategory_(category, jsonText);
     return {
       data: {
@@ -998,16 +1012,16 @@ function apiAdminPreviewImportData(pin, category, jsonText) {
 }
 
 /**
- * Staff RPC: Appends missing valid records only from JSON import without overwriting existing rows (PIN-verified + locked).
- * @param {string} pin
+ * Staff RPC: Appends missing valid records only from JSON import without overwriting existing rows (ephemeral Admin session token verified + locked).
+ * @param {string} adminToken
  * @param {string} category
  * @param {string} jsonText
  * @returns {Object} Result<T> envelope
  */
-function apiAdminCommitImportData(pin, category, jsonText) {
+function apiAdminCommitImportData(adminToken, category, jsonText) {
   return executeRpc_(() => {
     const { email, roleInfo } = requireStaffAccess_();
-    verifyAdminGatewayPin_(pin);
+    verifyAdminSessionToken_(adminToken, email);
 
     return withScriptLock_(15000, () => {
       const evalRes = evaluateAdminImportCategory_(category, jsonText);

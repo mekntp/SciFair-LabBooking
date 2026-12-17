@@ -380,7 +380,9 @@ function makeRichDocEnv(options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: {
@@ -607,7 +609,15 @@ function runV310Tests() {
     assert.strictEqual(tab.children[tab.children.length - 1].getText(), 'Add volume');
 
     // Approve WITHOUT feedback is allowed, updates NamedRanges again, and CCs HoD
-    const appRes = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Dr. HoD', feedback: '' });
+    const appRes = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 1',
+      supervisor: 'Dr. HoD',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     assert.strictEqual(appRes.ok, true, appRes.message);
     assert(tab.children[1].getText().includes('Status: APPROVED'));
     assert(tab.children[4].getText().includes('Bio Lab 1'));
@@ -639,7 +649,15 @@ function runV310Tests() {
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'
     });
-    env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mai', feedback: '' });
+    env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 1',
+      supervisor: 'Mai',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     const blkRes = env.sandbox.apiBlockLabClassSlots({
       labRoom: 'Chem Lab 2',
       classTitle: 'G11 Organic Chem Lab',
@@ -650,6 +668,7 @@ function runV310Tests() {
     assert(env.backendSheets.Logs._rows.length > 1);
     assert(env.backendSheets.Stats._rows.length > 1);
 
+    env.sandbox.PropertiesService.getScriptProperties().setProperty('ENABLE_DESTRUCTIVE_OPS', 'true');
     const summary = env.sandbox.resetProductionDatabase();
     assert.strictEqual(summary.clearedQueueRows, 1, 'Cleared student booking row');
     assert.strictEqual(summary.preservedLabBlockRows, 1, 'Preserved Lab Class block row');

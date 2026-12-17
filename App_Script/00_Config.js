@@ -104,7 +104,7 @@ function getTaltChatWebhookUrl_(cfg) {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.7a',
+  APP_VERSION: 'v3.3.8',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -581,6 +581,7 @@ function onOpen(e) {
 }
 
 function menuInitializeConfigSheet() {
+  requireStaffAccess_();
   const backendSS = getBackendSS_();
   createConfigSheetIfMissing_(backendSS);
   createStatsSheetIfMissing_(backendSS);
@@ -592,6 +593,7 @@ function menuInitializeConfigSheet() {
 }
 
 function menuSetupLabInventoryColumns() {
+  requireStaffAccess_();
   const res = setupLabInventoryColumns_();
   SpreadsheetApp.getUi().alert(
     `✅ Lab Inventory CLEAPSS Setup Complete:\n` +
@@ -604,6 +606,7 @@ function menuSetupLabInventoryColumns() {
 }
 
 function menuConvertCleapssYearToMinGrade() {
+  requireStaffAccess_();
   const res = convertCleapssYearToMinGrade_();
   SpreadsheetApp.getUi().alert(
     `✅ CLEAPSS Year (Col N) → Min Grade (Col M) Conversion Complete:\n` +
@@ -615,6 +618,7 @@ function menuConvertCleapssYearToMinGrade() {
 }
 
 function menuFlushAndSync() {
+  requireStaffAccess_();
   CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
   CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
   getConfigMap_(true);

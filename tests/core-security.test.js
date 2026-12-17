@@ -26,7 +26,7 @@ function createGasEnv(options = {}) {
   const flushCalls = [];
   const lockEvents = [];
   const docCalls = [];
-  const cacheStore = {};
+  const cacheStore = options.cacheStore || {};
   const scriptProps = Object.assign({
     STUDENT_SHEET_ID: '1TTiKa7pUucoJRWJfhbU4QKkm1JDEdKUq-kgscZCDqlE',
     BACKEND_SHEET_ID: '1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs',
@@ -127,7 +127,9 @@ function createGasEnv(options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (obj) => Object.assign(scriptProps, obj)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (obj) => Object.assign(scriptProps, obj),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: {
@@ -229,7 +231,7 @@ function createGasEnv(options = {}) {
   vm.createContext(sandbox);
   loadAppScriptFiles(sandbox);
 
-  return { sandbox, studentSheets, backendSheets, logs, sentEmails, flushCalls, lockEvents, docCalls, docsCreated };
+  return { sandbox, studentSheets, backendSheets, logs, sentEmails, flushCalls, lockEvents, docCalls, docsCreated, cacheStore, scriptProps };
 }
 
 function runCoreSecurityTests() {
@@ -369,7 +371,14 @@ function runCoreSecurityTests() {
     assert.strictEqual(busyEnv.flushCalls.length, 0, 'Must not flush when lock failed');
 
     const okEnv = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', tryLockSucceeds: true });
-    const okRes = okEnv.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mai', feedback: '=1+1' });
+    const okRes = okEnv.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 1',
+      supervisor: 'Mai',
+      feedback: '=1+1',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 3, approval: 'Approved' }]
+    });
     assert.strictEqual(okRes.ok, true, okRes.message);
     assert(okEnv.lockEvents.includes('tryLock'));
     assert(okEnv.lockEvents.includes('releaseLock'));
@@ -478,32 +487,62 @@ function runCoreSecurityTests() {
       'Staff mode periodSelect must include all periods (P4, P5, P6, P8), got: ' + periodVals.join(','));
   });
 
-  // 10. Public GAS function allowlist audit
-  test('No unintended public (non-underscored) helper functions remain in App_Script/*.js', () => {
-    const allowlist = new Set([
-      'onOpen', 'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
-      'onBackendEdit', 'hidePastWeekRows', 'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
-      'sendDailyTaltDigest', 'resetProductionDatabase', 'prepareDummyTestEnvironment',
+  // 10. Public GAS function allowlist & guard audit (2 categories: Web RPCs vs Editor/Menu/Ops/Triggers)
+  test('Public GAS functions match two-category allowlist and enforce executeRpc_ / opening guards', () => {
+    const webRpcAllowlist = new Set([
       'doGet', 'include',
       'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminSaveGChatWebhook', 'apiAdminTestGChatWebhook', 'apiRunInternalSheetAudit',
       'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus',
-      'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce',
-      'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock', 'apiMassUpdateLabClassSubject', 'apiBulkManageBookingLogs', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
+      'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock',
+      'apiMassUpdateLabClassSubject', 'apiBulkManageBookingLogs', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
       'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiCleanupDummyTestData',
       'apiAdminExportDataCategory', 'apiAdminPreviewImportData', 'apiAdminCommitImportData'
     ]);
+    const staffMenuOpsAllowlist = new Set([
+      'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
+      'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
+      'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce'
+    ]);
+    const destructiveOpsAllowlist = new Set([
+      'resetProductionDatabase', 'prepareDummyTestEnvironment'
+    ]);
+    const triggerAllowlist = new Set([
+      'onOpen', 'onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest'
+    ]);
+
     const files = fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.js'));
     const unexpected = [];
+    const missingGuards = [];
     for (const f of files) {
       const src = fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8');
-      for (const m of src.matchAll(/^function\s+([A-Za-z0-9_]+)\s*\(/gm)) {
+      for (const m of src.matchAll(/^function\s+([A-Za-z0-9_]+)\s*\([^)]*\)\s*\{/gm)) {
         const fn = m[1];
-        if (!fn.endsWith('_') && !allowlist.has(fn)) {
+        if (fn.endsWith('_')) continue;
+        const bodySnippet = src.slice(m.index, m.index + 500);
+        if (webRpcAllowlist.has(fn)) {
+          if (fn.startsWith('api') && !bodySnippet.includes('executeRpc_(')) {
+            missingGuards.push(`${f}:${fn} missing executeRpc_()`);
+          }
+        } else if (staffMenuOpsAllowlist.has(fn)) {
+          const opening = bodySnippet.slice(0, 220);
+          if (!opening.includes('requireStaffAccess_()')) {
+            missingGuards.push(`${f}:${fn} missing opening requireStaffAccess_()`);
+          }
+        } else if (destructiveOpsAllowlist.has(fn)) {
+          if (!bodySnippet.includes('getActiveUserEmailOrThrow_()') || !bodySnippet.includes('ENABLE_DESTRUCTIVE_OPS')) {
+            missingGuards.push(`${f}:${fn} missing fail-closed getActiveUserEmailOrThrow_() / ENABLE_DESTRUCTIVE_OPS guard`);
+          }
+        } else if (triggerAllowlist.has(fn)) {
+          if (fn === 'sendDailyTaltDigest' && !bodySnippet.includes('DIGEST_LAST_SENT_DATE')) {
+            missingGuards.push(`${f}:${fn} missing DIGEST_LAST_SENT_DATE once-per-day guard`);
+          }
+        } else {
           unexpected.push(`${f}:${fn}`);
         }
       }
     }
     assert.deepStrictEqual(unexpected, [], 'Unexpected browser-callable public functions: ' + unexpected.join(', '));
+    assert.deepStrictEqual(missingGuards, [], 'Public functions missing required guards: ' + missingGuards.join(', '));
   });
 
   // 11. ScriptProperties fail-closed & Server-Side Admin Gateway PIN Verification
@@ -521,7 +560,223 @@ function runCoreSecurityTests() {
 
     const okPin = envAdmin.sandbox.apiVerifyAdminGatewayPin('9999');
     assert.strictEqual(okPin.ok, true, okPin.message);
+    assert(okPin.data.adminToken && okPin.data.adminToken.startsWith('ADM-'), 'Must return ephemeral adminToken');
     assert(okPin.data.ecosystemLinks && okPin.data.ecosystemLinks.backendSheetUrl.includes('1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs'));
+  });
+
+  // 12. Phase 0 (v3.3.8) Security Hotfix Regression Tests
+  test('TC-V338-S1A: student edit cannot forge approval/remark/prepBatchId/preparedBy and cannot edit locked prepBatchId chemical', () => {
+    const env = createGasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
+    const forgeRes = env.sandbox.apiStudentUpdateBooking({
+      rowNum: 2,
+      equipment: [{
+        fromLab: 'Yes',
+        name: 'Hotplate',
+        qty: 2,
+        approval: 'Approved',
+        remark: 'Forged remark',
+        prepBatchId: 'PREP-FORGED',
+        preparedBy: 'hacker@evil.com',
+        preparedAt: '2026-12-01 09:00'
+      }],
+      chemicals: [],
+      procedure: 'Updated procedure',
+      wasteDisposal: 'Standard sink disposal',
+      notes: ''
+    });
+    assert.strictEqual(forgeRes.ok, true, forgeRes.message);
+    const savedEq = JSON.parse(env.backendSheets.Queue._rows[1][12]);
+    assert.strictEqual(savedEq.length, 1);
+    assert.strictEqual(savedEq[0].approval, 'Pending');
+    assert.strictEqual(savedEq[0].remark, '');
+    assert.strictEqual(savedEq[0].prepBatchId, undefined);
+    assert.strictEqual(savedEq[0].preparedBy, undefined);
+    assert.strictEqual(savedEq[0].preparedAt, undefined);
+
+    // Seed a booking with a chemical already locked by prepBatchId
+    const lockedEnv = createGasEnv({
+      activeEmail: 'student1@student.mahidol.ac.th',
+      initialQueueRows: [
+        ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback'],
+        [
+          'SF-LOCK-001', '2026-11-25 08:00', '2026-12-01', 'P6', 'G10-01: Team One Enzyme', 'G10', 'Alice, Bob (1001)',
+          'student1@student.mahidol.ac.th', 'Mr. TeacherA', 'Bio Lab 1', 'Mai', 'NEEDS CLARIFICATION',
+          '[]',
+          JSON.stringify([{
+            fromLab: 'Yes', name: 'HCl', state: 'Liquid', qty: 10, unit: 'mL',
+            approval: 'Approved', remark: 'Ready', prepBatchId: 'PREP-20261201-ABCD', preparedBy: 'ta1@mahidol.ac.th', preparedAt: '2026-12-01 08:00'
+          }]),
+          'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.1', 'Check'
+        ]
+      ]
+    });
+    const editLockedRes = lockedEnv.sandbox.apiStudentUpdateBooking({
+      rowNum: 2,
+      equipment: [],
+      chemicals: [{ fromLab: 'Yes', name: 'HCl', state: 'Liquid', qty: 20, unit: 'mL' }],
+      procedure: 'Updated',
+      wasteDisposal: 'Neutralize',
+      notes: ''
+    });
+    assert.strictEqual(editLockedRes.ok, false, 'Student must not edit chemical locked with prepBatchId');
+    assert(editLockedRes.message.includes('PREP-20261201-ABCD'), 'Error should reference locked prepBatchId');
+  });
+
+  test('TC-V338-S1E: student edit requesting quantity above slot stock is rejected', () => {
+    const env = createGasEnv({
+      activeEmail: 'student1@student.mahidol.ac.th',
+      initialQueueRows: [
+        ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback'],
+        ['SF-SEED-001', '2026-11-25 08:00', '2026-12-01', 'P6', 'G10-01: Team One Enzyme', 'G10', 'Alice, Bob (1001)', 'student1@student.mahidol.ac.th', 'Mr. TeacherA', 'Bio Lab 1', 'Mai', 'PENDING', JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 3 }]), '[]', 'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.1', ''],
+        ['SF-SEED-002', '2026-11-25 08:05', '2026-12-01', 'P6', 'G11-02: Team Two Polymer', 'G11', 'Cara, Dan (1102)', 'student2@student.mahidol.edu', 'Mr. TeacherA', 'Bio Lab 2', 'Mai', 'APPROVED', JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 2, approval: 'Approved' }]), '[]', 'https://docs.google.com/document/d/1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2/edit?tab=t.2', '']
+      ]
+    });
+    // Total stock is 5; other booking holds 2 -> max allowed for row 2 is 3. Requesting 4 must fail.
+    const overRes = env.sandbox.apiStudentUpdateBooking({
+      rowNum: 2,
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 4 }],
+      chemicals: [],
+      procedure: 'Updated',
+      wasteDisposal: 'Bin',
+      notes: ''
+    });
+    assert.strictEqual(overRes.ok, false, 'Student edit exceeding remaining slot stock must be rejected');
+    assert(overRes.message.includes('สต็อกไม่เพียงพอ'), 'Should return insufficient stock error, got: ' + overRes.message);
+  });
+
+  test('TC-V338-S1F: non-numeric qty ("abc") is rejected and getAvailableStockForSlot_ remains finite (no NaN poisoning)', () => {
+    const env = createGasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
+    const badSubmit = env.sandbox.apiSubmitStudentBooking({
+      projectId: 'G10-01',
+      date: '2026-12-01',
+      period: 'P6',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 'abc' }],
+      chemicals: [],
+      procedure: 'Step 1',
+      wasteDisposal: 'Bin'
+    });
+    assert.strictEqual(badSubmit.ok, false, 'Non-numeric qty must be rejected');
+    assert(badSubmit.message.includes('VALIDATION_ERROR'));
+
+    assert.throws(
+      () => env.sandbox.deductSlotItemsFromMap_({ Hotplate: 5 }, JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 'abc' }])),
+      /VALIDATION_ERROR/
+    );
+
+    const stock = env.sandbox.getAvailableStockForSlot_('2026-12-01', 'P6');
+    assert.strictEqual(Number.isFinite(stock.Hotplate), true, 'Remaining stock must stay finite');
+    assert.strictEqual(stock.Hotplate, 2);
+  });
+
+  test('TC-V338-S1G: apiProcessTaltDecision rejects APPROVED when any item is still Pending', () => {
+    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const res = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 1',
+      supervisor: 'Mai',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 3, approval: 'Pending' }],
+      chemicals: []
+    });
+    assert.strictEqual(res.ok, false, 'Must reject APPROVED when item approval is Pending');
+    assert(res.message.includes('VALIDATION_ERROR') && res.message.includes('Pending'));
+  });
+
+  test('TC-V338-S2: student calling apiGetInitialAppData never receives another team PII in activeBookings', () => {
+    const env = createGasEnv({
+      activeEmail: 'student1@student.mahidol.ac.th',
+      initialQueueRows: [
+        ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback'],
+        ['SF-OWN-001', '2026-11-25 08:00', '2026-12-01', 'P6', 'G10-01: Team One Enzyme', 'G10', 'Alice, Bob (1001)', 'student1@student.mahidol.ac.th', 'Mr. TeacherA', 'Bio Lab 1', 'Mai', 'APPROVED', '[]', '[]', 'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.1', 'Own feedback'],
+        ['SF-OTH-002', '2026-11-25 08:05', '2026-12-01', 'P5', 'G11-02: Team Two Polymer', 'G11', 'Cara, Dan (1102)', 'student2@student.mahidol.edu', 'Mr. TeacherA', 'Bio Lab 2', 'Mai', 'APPROVED', '[]', '[]', 'https://docs.google.com/document/d/1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2/edit?tab=t.2', 'Private staff remark']
+      ]
+    });
+    const res = env.sandbox.apiGetInitialAppData();
+    assert.strictEqual(res.ok, true, res.message);
+    const otherBooking = res.data.activeBookings.find(b => b.bookingId === 'SF-OTH-002');
+    assert(otherBooking, 'Other team slot should appear in activeBookings');
+    assert.deepStrictEqual(Object.keys(otherBooking).sort(), ['bookingId', 'date', 'labRoom', 'period', 'projectName', 'status']);
+    assert.strictEqual(otherBooking.memberEmails, undefined);
+    assert.strictEqual(otherBooking.members, undefined);
+    assert.strictEqual(otherBooking.teacher, undefined);
+    assert.strictEqual(otherBooking.feedback, undefined);
+
+    const ownBooking = res.data.myBookings.find(b => b.bookingId === 'SF-OWN-001');
+    assert(ownBooking, 'Owner booking must remain in myBookings with full fields');
+    assert.strictEqual(ownBooking.memberEmails, 'student1@student.mahidol.ac.th');
+    assert.strictEqual(ownBooking.feedback, 'Own feedback');
+  });
+
+  test('TC-V338-S3: 6th wrong PIN returns RATE_LIMITED without logging PIN; expired or wrong-user admin token is rejected', () => {
+    const sharedCache = {};
+    const envAdmin = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', cacheStore: sharedCache });
+    for (let i = 0; i < 5; i++) {
+      const failRes = envAdmin.sandbox.apiVerifyAdminGatewayPin('wrong-pin-777');
+      assert.strictEqual(failRes.ok, false);
+      assert.strictEqual(failRes.code, 'AUTH_DENIED');
+    }
+    const sixthRes = envAdmin.sandbox.apiVerifyAdminGatewayPin('wrong-pin-777');
+    assert.strictEqual(sixthRes.ok, false);
+    assert.strictEqual(sixthRes.code, 'RATE_LIMITED');
+    assert(sixthRes.message.startsWith('RATE_LIMITED'));
+
+    const allLogsJoined = envAdmin.logs.join('\n') + '\n' + JSON.stringify((envAdmin.backendSheets.Stats && envAdmin.backendSheets.Stats._rows) || []);
+    assert(allLogsJoined.includes('ADMIN_PIN_AUTH'), 'Must emit structured PIN audit logs');
+    assert(!allLogsJoined.includes('wrong-pin-777'), 'Audit logs must NEVER contain submitted PIN');
+    assert(!allLogsJoined.includes('9999'), 'Audit logs must NEVER contain expected PIN');
+
+    // Token issuance + wrong-user & expired rejection
+    const tokenCache = {};
+    const adminTokenEnv = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', cacheStore: tokenCache });
+    const unlockRes = adminTokenEnv.sandbox.apiVerifyAdminGatewayPin('9999');
+    assert.strictEqual(unlockRes.ok, true, unlockRes.message);
+    const token = unlockRes.data.adminToken;
+    assert(token, 'Expected ephemeral adminToken');
+
+    const okExport = adminTokenEnv.sandbox.apiAdminExportDataCategory(token, 'student_bookings');
+    assert.strictEqual(okExport.ok, true, okExport.message);
+
+    const otherStaffEnv = createGasEnv({ activeEmail: 'ta1@mahidol.ac.th', cacheStore: tokenCache });
+    const wrongUserRes = otherStaffEnv.sandbox.apiAdminExportDataCategory(token, 'student_bookings');
+    assert.strictEqual(wrongUserRes.ok, false, 'Token bound to another user must be rejected');
+    assert.strictEqual(wrongUserRes.code, 'AUTH_DENIED');
+
+    // Simulate expiry by clearing token from cache
+    delete tokenCache[`ADMIN_SESSION_${token}`];
+    const expiredRes = adminTokenEnv.sandbox.apiAdminExportDataCategory(token, 'student_bookings');
+    assert.strictEqual(expiredRes.ok, false, 'Expired token must be rejected');
+    assert.strictEqual(expiredRes.code, 'AUTH_DENIED');
+  });
+
+  test('TC-V338-S7A: student calling menuPopulateSchedule() is denied', () => {
+    const env = createGasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
+    assert.throws(() => env.sandbox.menuPopulateSchedule(), /AUTH_DENIED/);
+  });
+
+  test('TC-V338-S7B: blank active user calling resetProductionDatabase() fails closed', () => {
+    const env = createGasEnv({
+      activeEmail: '',
+      effectiveEmail: 'nattapat.poo@mahidol.ac.th',
+      scriptProps: { ENABLE_DESTRUCTIVE_OPS: 'true' }
+    });
+    assert.throws(() => env.sandbox.resetProductionDatabase(), /AUTH_DENIED/);
+  });
+
+  test('TC-V338-S7C: apiCleanupDummyTestData() is denied when ENABLE_DESTRUCTIVE_OPS is unset', () => {
+    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const res = env.sandbox.apiCleanupDummyTestData();
+    assert.strictEqual(res.ok, false);
+    assert(res.message.includes('AUTH_DENIED') && res.message.includes('ENABLE_DESTRUCTIVE_OPS'));
+  });
+
+  test('TC-V338-S7D: sendDailyTaltDigest() skips duplicate execution on the same day', () => {
+    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    env.studentSheets.Schedule._rows.push(['2026-11-25', 'A', 'Regular', 'P6', '', 'OPEN', '', '', '']);
+    env.sandbox.sendDailyTaltDigest();
+    assert.strictEqual(env.sentEmails.length, 1, 'First digest run should send 1 email');
+    const dupRes = env.sandbox.sendDailyTaltDigest();
+    assert.strictEqual(env.sentEmails.length, 1, 'Second digest run on same day must be skipped');
+    assert(dupRes && dupRes.skipped === true);
   });
 
   const failed = results.filter(r => !r.passed);

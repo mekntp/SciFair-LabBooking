@@ -216,7 +216,7 @@ function loadV335GasEnv(opts = {}) {
     },
     Session: { getActiveUser: () => ({ getEmail: () => activeEmail }), getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }) },
     CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] || null, setProperty: (k, v) => { scriptProps[k] = v; }, setProperties: o => Object.assign(scriptProps, o) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] || null, setProperty: (k, v) => { scriptProps[k] = v; }, setProperties: o => Object.assign(scriptProps, o), deleteProperty: k => { delete scriptProps[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     SpreadsheetApp: {
       flush: () => {},
@@ -258,7 +258,10 @@ function runV335Tests() {
   test('TC-V335A-01', 'Version v3.3.7a, EXPIRED status, 17 Subjects & 6 Hazards Risk Topics configured', () => {
     const env = loadV335GasEnv();
     const cfg = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfg.APP_VERSION, 'v3.3.7a');
+    const configSrc = fs.readFileSync(path.join(APP_SCRIPT_DIR, '00_Config.js'), 'utf8');
+    const verMatch = configSrc.match(/APP_VERSION:\s*'([^']+)'/);
+    assert(verMatch && verMatch[1], 'APP_VERSION must be defined in 00_Config.js');
+    assert.strictEqual(cfg.APP_VERSION, verMatch[1]);
     assert(cfg.QUEUE_STATUSES.includes('EXPIRED'));
     assert.strictEqual(cfg.LAB_CLASS_SUBJECTS.length, 17);
     assert.deepStrictEqual(Array.from(cfg.RISK_TOPICS), [
@@ -411,19 +414,23 @@ function runV335Tests() {
     assert.strictEqual(env.backendSheets.Queue._rows[1][21], 'Gen.Bio');
     assert.strictEqual(env.backendSheets.Queue._rows[2][21], 'Gen.Bio');
 
-    const expRes = env.sandbox.apiAdminExportDataCategory('9999', 'lab_classes');
+    const pinRes = env.sandbox.apiVerifyAdminGatewayPin('9999');
+    assert.strictEqual(pinRes.ok, true, pinRes.message);
+    const adminToken = pinRes.data.adminToken;
+
+    const expRes = env.sandbox.apiAdminExportDataCategory(adminToken, 'lab_classes');
     assert.strictEqual(expRes.ok, true, expRes.message);
     const parsedExp = JSON.parse(expRes.data.jsonText);
     assert.strictEqual(parsedExp.recordCount, 2);
 
     // Import containing 1 duplicate (BLK-01) + 1 missing (BLK-99) -> adds only BLK-99
     parsedExp.records[1] = Object.assign({}, parsedExp.records[1], { bookingId: 'BLK-99', date: '2026-11-27', period: 'P5' });
-    const prevRes = env.sandbox.apiAdminPreviewImportData('9999', 'lab_classes', JSON.stringify(parsedExp));
+    const prevRes = env.sandbox.apiAdminPreviewImportData(adminToken, 'lab_classes', JSON.stringify(parsedExp));
     assert.strictEqual(prevRes.ok, true);
     assert.strictEqual(prevRes.data.toAddCount, 1);
     assert.strictEqual(prevRes.data.skippedCount, 1);
 
-    const commitRes = env.sandbox.apiAdminCommitImportData('9999', 'lab_classes', JSON.stringify(parsedExp));
+    const commitRes = env.sandbox.apiAdminCommitImportData(adminToken, 'lab_classes', JSON.stringify(parsedExp));
     assert.strictEqual(commitRes.ok, true);
     assert.strictEqual(commitRes.data.addedCount, 1);
     assert.strictEqual(env.backendSheets.Queue._rows.length, 4);

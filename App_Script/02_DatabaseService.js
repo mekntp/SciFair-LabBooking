@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, verifyAdminGatewayPin_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -517,19 +517,113 @@ function summarizeItemsList_(items, isChemical) {
   }).join('; ');
 }
 
+const ADMIN_PIN_MAX_FAILS_ = 5;
+const ADMIN_PIN_LOCKOUT_SECONDS_ = 900; // 15 minutes
+const ADMIN_SESSION_TOKEN_TTL_SECONDS_ = 600; // 10 minutes
+
 /**
- * Verifies the Stealth Admin / SuperAdmin security PIN against ScriptProperties.
- * Throws AUTH_DENIED on mismatch.
- * @param {string} pin
- * @returns {string}
+ * Writes a structured security audit entry for Admin PIN verification attempts.
+ * NEVER logs the submitted or expected PIN value.
+ * @param {string} actorEmail
+ * @param {string} outcome ('SUCCESS' | 'FAILURE' | 'RATE_LIMITED')
+ * @param {string} detail
  */
-function verifyAdminGatewayPin_(pin) {
+function logAdminPinAudit_(actorEmail, outcome, detail) {
+  const ts = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+  const entry = {
+    event: 'ADMIN_PIN_AUTH',
+    actorEmail: String(actorEmail || 'unknown').toLowerCase().trim(),
+    timestamp: ts,
+    outcome: String(outcome || 'UNKNOWN'),
+    detail: String(detail || '')
+  };
+  try {
+    Logger.log('[SecurityAudit] ' + JSON.stringify(entry));
+  } catch (e) {}
+  try {
+    if (typeof recordUsageStat_ === 'function') {
+      recordUsageStat_(`ADMIN_PIN_${entry.outcome}`, 'StealthAdminGateway', `${entry.outcome}: ${entry.detail}`, 'Staff', entry.actorEmail);
+    }
+  } catch (e) {}
+}
+
+/**
+ * Centralized Admin / Stealth Gateway PIN verification against ScriptProperties with per-caller
+ * CacheService throttling (5 failed attempts -> 15-minute RATE_LIMITED lockout) and structured audit logging.
+ * NEVER logs the PIN value.
+ * @param {string} pin
+ * @param {string} [optActorEmail]
+ * @returns {boolean}
+ */
+function verifyAdminGatewayPin_(pin, optActorEmail) {
+  const actorEmail = String(optActorEmail || getActiveUserEmailOrThrow_()).toLowerCase().trim();
+  const cache = CacheService.getScriptCache();
+  const failKey = `ADMIN_PIN_FAILS_${actorEmail}`;
+  const lockKey = `ADMIN_PIN_LOCK_${actorEmail}`;
+
+  if (cache.get(lockKey)) {
+    logAdminPinAudit_(actorEmail, 'RATE_LIMITED', 'Blocked during 15-minute lockout window');
+    throw new Error('RATE_LIMITED: Too many failed Admin PIN attempts. Please wait 15 minutes before trying again.');
+  }
+
   const expectedPin = getScriptProp_('ADMIN_GATEWAY_PIN');
   const submitted = String(pin || '').trim();
   if (!submitted || submitted !== expectedPin) {
+    const fails = (Number(cache.get(failKey)) || 0) + 1;
+    cache.put(failKey, String(fails), ADMIN_PIN_LOCKOUT_SECONDS_);
+    if (fails >= ADMIN_PIN_MAX_FAILS_) {
+      cache.put(lockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
+      logAdminPinAudit_(actorEmail, 'FAILURE', `Locked out after ${fails} failed attempts`);
+    } else {
+      logAdminPinAudit_(actorEmail, 'FAILURE', `Failed attempt ${fails}/${ADMIN_PIN_MAX_FAILS_}`);
+    }
     throw new Error('AUTH_DENIED: Invalid security PIN');
   }
-  return submitted;
+
+  cache.remove(failKey);
+  cache.remove(lockKey);
+  logAdminPinAudit_(actorEmail, 'SUCCESS', 'Admin PIN verified');
+  return true;
+}
+
+/**
+ * Issues a random short-lived (~10 min) ephemeral Admin session token in CacheService bound to caller email.
+ * @param {string} actorEmail
+ * @returns {string}
+ */
+function issueAdminSessionToken_(actorEmail) {
+  const cleanEmail = String(actorEmail || getActiveUserEmailOrThrow_()).toLowerCase().trim();
+  const token = 'ADM-' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  const cache = CacheService.getScriptCache();
+  cache.put(`ADMIN_SESSION_${token}`, JSON.stringify({ email: cleanEmail, issuedAt: Date.now() }), ADMIN_SESSION_TOKEN_TTL_SECONDS_);
+  return token;
+}
+
+/**
+ * Validates an ephemeral Admin session token from CacheService and verifies it is bound to the caller's email.
+ * Throws AUTH_DENIED when missing, expired, or bound to a different user.
+ * @param {string} token
+ * @param {string} [optExpectedEmail]
+ * @returns {boolean}
+ */
+function verifyAdminSessionToken_(token, optExpectedEmail) {
+  const cleanToken = String(token || '').trim();
+  const actorEmail = String(optExpectedEmail || getActiveUserEmailOrThrow_()).toLowerCase().trim();
+  if (!cleanToken) {
+    throw new Error('AUTH_DENIED: Missing Admin session token. Please unlock the Stealth Admin Gateway.');
+  }
+  const raw = CacheService.getScriptCache().get(`ADMIN_SESSION_${cleanToken}`);
+  if (!raw) {
+    throw new Error('AUTH_DENIED: Admin session token is invalid or expired. Please re-unlock the Stealth Admin Gateway.');
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {}
+  if (!parsed || String(parsed.email || '').toLowerCase().trim() !== actorEmail) {
+    throw new Error('AUTH_DENIED: Admin session token is not authorized for this user.');
+  }
+  return true;
 }
 
 /**
@@ -940,11 +1034,13 @@ function hidePastWeekRows() {
 }
 
 function menuPopulateSchedule() {
+  requireStaffAccess_();
   populateScheduleFromTemp_();
   SpreadsheetApp.getUi().alert('✅ Schedule successfully rebuilt from Temp sheet.');
 }
 
 function menuApplyValidations() {
+  requireStaffAccess_();
   applyDataValidations_();
   SpreadsheetApp.getUi().alert('✅ Data validations refreshed across Queue and Schedule (Schedule G & H cleared).');
 }
@@ -1311,6 +1407,7 @@ function restructureSheetsSchema_() {
 }
 
 function menuRestructureSheets() {
+  requireStaffAccess_();
   const res = restructureSheetsSchema_();
   SpreadsheetApp.getUi().alert(
     `✅ Sheets restructured cleanly:\n` +

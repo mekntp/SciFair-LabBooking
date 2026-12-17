@@ -1,4 +1,4 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.7a) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.8) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
@@ -83,11 +83,16 @@
   }
 
   function closeStealthModal() {
+    STEALTH_SESSION_TOKEN = '';
+    STEALTH_IMPORT_JSON_TEXT = '';
+    STEALTH_IMPORT_CATEGORY = '';
+    const pinInp = document.getElementById('stealthPinInput');
+    if (pinInp) pinInp.value = '';
     const modal = document.getElementById('stealthAdminModal');
     if (modal) modal.classList.add('hidden');
   }
 
-  let STEALTH_VERIFIED_PIN = '';
+  let STEALTH_SESSION_TOKEN = '';
   let STEALTH_IMPORT_JSON_TEXT = '';
   let STEALTH_IMPORT_CATEGORY = '';
 
@@ -114,14 +119,15 @@
         return;
       }
 
-      STEALTH_VERIFIED_PIN = pin;
+      STEALTH_SESSION_TOKEN = (res.data && res.data.adminToken) ? String(res.data.adminToken) : '';
+      document.getElementById('stealthPinInput').value = '';
       document.getElementById('stealthPinSection').classList.add('hidden');
       document.getElementById('stealthControlSection').classList.remove('hidden');
 
       const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
       document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
       document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.7a';
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.8';
       document.getElementById('stealthAdvanceDays').innerText = ("" + (data.minAdvanceDays ?? 0) + " school day(s)");
       document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
       document.getElementById('stealthQueueStats').innerText = ("" + ((data.allQueueRecords || []).length) + " total records (" + ((data.pendingQueue || []).length) + " pending)");
@@ -272,7 +278,7 @@
       let exported = 0;
       for (const cat of checked) {
         const res = await new Promise((resolve, reject) => {
-          google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminExportDataCategory(STEALTH_VERIFIED_PIN, cat);
+          google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminExportDataCategory(STEALTH_SESSION_TOKEN, cat);
         });
         if (!res || !res.ok || !res.data) {
           throw new Error((res && res.message) || ("Failed exporting " + (cat)));
@@ -325,7 +331,7 @@
         .withFailureHandler(function(err) {
           notifyGatewayMessage((err && err.message) || 'Preview error', 'Import Preview Error', 'error');
         })
-        .apiAdminPreviewImportData(STEALTH_VERIFIED_PIN, cat, jsonText);
+        .apiAdminPreviewImportData(STEALTH_SESSION_TOKEN, cat, jsonText);
     };
     reader.readAsText(fileInp.files[0]);
   }
@@ -334,7 +340,7 @@
     if (!STEALTH_IMPORT_JSON_TEXT || !STEALTH_IMPORT_CATEGORY) return;
     const commitBtn = document.getElementById('stealthImportCommitBtn');
     const runCommit = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminCommitImportData(STEALTH_VERIFIED_PIN, STEALTH_IMPORT_CATEGORY, STEALTH_IMPORT_JSON_TEXT);
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminCommitImportData(STEALTH_SESSION_TOKEN, STEALTH_IMPORT_CATEGORY, STEALTH_IMPORT_JSON_TEXT);
     });
     const exec = typeof withButtonLock === 'function' ? withButtonLock(commitBtn, 'Importing...', runCommit) : runCommit();
     exec.then(function(res) {

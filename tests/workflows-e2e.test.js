@@ -389,6 +389,7 @@ function createWorkflowEnv(overrides = {}) {
       getScriptProperties: () => ({
         getProperty: (k) => propsStore[k] || null,
         setProperty: (k, v) => { propsStore[k] = String(v); },
+        setProperties: (o) => Object.assign(propsStore, o),
         deleteProperty: (k) => { delete propsStore[k]; }
       })
     },
@@ -566,10 +567,8 @@ function createWorkflowEnv(overrides = {}) {
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
       feedback: 'All set!',
-      itemApprovals: {
-        equipment: [{ approval: 'Approved', remark: 'Ready on bench 1' }],
-        chemicals: []
-      }
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved', remark: 'Ready on bench 1' }],
+      chemicals: []
     });
     assert.strictEqual(dec.ok, true, dec.message);
     assert.strictEqual(env.sheetsData.Queue[1][11], 'APPROVED');
@@ -629,7 +628,9 @@ function createWorkflowEnv(overrides = {}) {
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
-      feedback: 'Approved after clarification'
+      feedback: 'Approved after clarification',
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }],
+      chemicals: []
     });
     assert.strictEqual(app.ok, true, app.message);
     assert.strictEqual(env.sheetsData.Queue[1][11], 'APPROVED');

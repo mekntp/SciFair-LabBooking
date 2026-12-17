@@ -274,7 +274,9 @@ function createV311Env(options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
@@ -473,7 +475,15 @@ function runV311Tests() {
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
     assert.strictEqual(sub.ok, true);
-    const dec = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Fay', feedback: '' });
+    const dec = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Fay',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     assert.strictEqual(dec.ok, true);
     assert.strictEqual(env.backendSheets.Queue._rows[1][10], 'Ms.Fay', 'Queue Supervisor column must normalize with Title');
     assert(env.gmailSent[0].to.includes('fay@mahidol.ac.th'), 'Must CC Teacher matching titled or short name');
@@ -588,7 +598,15 @@ function runV311Tests() {
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
     assert.strictEqual(sub.ok, true);
-    env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Mek', feedback: '' });
+    env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Mek',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
 
     assert.strictEqual(env.gmailSent.length, 1, 'Should send via GmailApp when alias active');
     assert.strictEqual(env.mailAppSent.length, 0);
@@ -616,7 +634,15 @@ function runV311Tests() {
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
-    fbEnv.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Mek', feedback: '' });
+    fbEnv.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      status: 'APPROVED',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Mek',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     assert.strictEqual(fbEnv.gmailSent.length, 0);
     assert.strictEqual(fbEnv.mailAppSent.length, 1);
     assert.strictEqual(fbEnv.mailAppSent[0].replyTo, 'talt.muids@mahidol.ac.th');
@@ -637,6 +663,7 @@ function runV311Tests() {
       ]
     });
 
+    env.sandbox.PropertiesService.getScriptProperties().setProperty('ENABLE_DESTRUCTIVE_OPS', 'true');
     const cleanRes = env.sandbox.apiCleanupDummyTestData();
     assert.strictEqual(cleanRes.ok, true, cleanRes.message);
     assert.strictEqual(cleanRes.data.removedQueueRows, 1);

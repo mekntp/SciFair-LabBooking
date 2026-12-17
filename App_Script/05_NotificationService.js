@@ -14,6 +14,7 @@ const PORTAL_SENDER_NAME_ = 'SciFair Lab Booking Portal';
  * to trigger OAuth consent for https://mail.google.com/ and confirm configured Gmail aliases.
  */
 function authorizeGmailAliasOnce() {
+  requireStaffAccess_();
   const aliases = GmailApp.getAliases();
   const cfg = getConfigMap_(true);
   const want = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim().toLowerCase();
@@ -455,6 +456,7 @@ function buildGChatTestCardOpts_(cfg, actorEmail, throwOnError) {
  * to trigger OAuth consent for script.external_request and send a test Card to the TALT Space.
  */
 function testTaltChatWebhookOnce() {
+  requireStaffAccess_();
   const cfg = getConfigMap_(true);
   return sendTaltGoogleChatCard_(buildGChatTestCardOpts_(cfg, '', true), cfg);
 }
@@ -743,13 +745,20 @@ function dispatchStudentClarificationEmail_(info) {
  * Includes only APPROVED (today), PENDING, and NEEDS CLARIFICATION student bookings (no Lab Classes).
  */
 function sendDailyTaltDigest() {
+  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  const cache = CacheService.getScriptCache();
+  const props = PropertiesService.getScriptProperties();
+  if (cache.get('DIGEST_LAST_SENT_DATE') === todayStr || props.getProperty('DIGEST_LAST_SENT_DATE') === todayStr) {
+    Logger.log(`[Digest] Daily digest already sent for ${todayStr}. Duplicate execution skipped.`);
+    return { ok: true, skipped: true, reason: 'ALREADY_SENT_TODAY' };
+  }
+
   const cfg = getConfigMap_();
   if (cfg.DAILY_DIGEST_ENABLED === false) {
     Logger.log('[Digest] Daily digest disabled in Config.');
     return;
   }
 
-  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
   try {
     expireStaleClarificationRows_(getBackendSS_(), todayStr);
   } catch (expErr) {
@@ -873,4 +882,15 @@ function sendDailyTaltDigest() {
     cfg,
     wrapEmailContainerHtml_(htmlBody)
   );
+
+  try {
+    cache.put('DIGEST_LAST_SENT_DATE', todayStr, 21600);
+  } catch (e) {}
+  try {
+    if (typeof props.setProperty === 'function') {
+      props.setProperty('DIGEST_LAST_SENT_DATE', todayStr);
+    } else if (typeof props.setProperties === 'function') {
+      props.setProperties({ DIGEST_LAST_SENT_DATE: todayStr }, false);
+    }
+  } catch (e) {}
 }
