@@ -215,7 +215,7 @@ function loadV335GasEnv(opts = {}) {
       }
     },
     Session: { getActiveUser: () => ({ getEmail: () => activeEmail }), getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }) },
-    CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+    CacheService: (() => { const c = opts.cacheStore || {}; return { getScriptCache: () => ({ get: k => (Object.prototype.hasOwnProperty.call(c, k) ? c[k] : null), put: (k, v) => { c[k] = String(v); }, remove: k => { delete c[k]; } }) }; })(),
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] || null, setProperty: (k, v) => { scriptProps[k] = v; }, setProperties: o => Object.assign(scriptProps, o), deleteProperty: k => { delete scriptProps[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     SpreadsheetApp: {
