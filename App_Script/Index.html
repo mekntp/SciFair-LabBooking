@@ -13,12 +13,14 @@
     <?!= include('BookingForm'); ?>
     <?!= include('MyBookings'); ?>
     <? if (typeof includeStaffUi === 'undefined' || includeStaffUi) { ?>
+    <?!= include('StaffDashboard'); ?>
     <?!= include('ApprovalQueue'); ?>
     <?!= include('ChemicalPrep'); ?>
     <?!= include('RoomBlocker'); ?>
     <?!= include('BookingLogs'); ?>
     <?!= include('ProjectsDirectory'); ?>
     <?!= include('StatsAndLogs'); ?>
+    <?!= include('AdminTemplates'); ?>
     <? } ?>
     <?!= include('Modals'); ?>
     <?!= include('Footer'); ?>
@@ -30,7 +32,9 @@
   <?!= include('Script_BookingForm'); ?>
   <? if (typeof includeStaffUi === 'undefined' || includeStaffUi) { ?>
   <?!= include('Script_StaffWorkflows'); ?>
+  <?!= include('Script_StaffDashboard'); ?>
   <?!= include('Script_ProjectsDirectory'); ?>
+  <?!= include('Script_AdminTemplates'); ?>
   <? } ?>
   <?!= include('Script_Tutorial'); ?>
 </body>

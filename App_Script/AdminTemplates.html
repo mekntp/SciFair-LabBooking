@@ -1,0 +1,62 @@
+<!-- AdminTemplates.html: Admin-Only Message Templates Registry & Edit Modal (v3.5.0) -->
+<div id="adminTemplatesTab" class="hidden">
+  <div class="chem-prep-toolbar">
+    <div>
+      <h3 style="margin:0; color:#0f3d68; font-size:16px;">✉️ Admin Message Templates</h3>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">
+        Customize Web App notices, Email subjects/bodies, and Google Chat alerts stored in <code>Backend!MessageTemplates</code>. Blank overrides safely fall back to code defaults.
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <select id="adminTemplatesChannelFilter" onchange="renderAdminMessageTemplates()" aria-label="Filter template channel" style="padding:6px 10px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; min-height:36px;">
+        <option value="ALL">All Channels</option>
+        <option value="WebApp">WebApp</option>
+        <option value="Email">Email</option>
+        <option value="Chat">Chat</option>
+      </select>
+      <button type="button" class="btn btn-secondary btn-compact" data-action="reload-admin-templates">🔄 Refresh</button>
+    </div>
+  </div>
+
+  <div id="adminTemplatesList" style="display:flex; flex-direction:column; gap:10px; margin-top:10px;"></div>
+
+  <!-- Accessible Edit Message Template Modal -->
+  <div id="adminTemplateEditModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adminTemplateModalTitle">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="adminTemplateModalTitle" style="margin:0;">✏️ Edit Message Template</h3>
+          <div id="adminTemplateModalMeta" style="font-size:12px; color:#64748b; margin-top:2px;"></div>
+        </div>
+        <button type="button" class="modal-close" data-action="close-admin-template-modal" aria-label="Close modal">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+        <input type="hidden" id="adminTemplateKeyInput">
+        <div>
+          <label for="adminTemplateTitleInput" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Title / Email Subject (max 300 chars)</label>
+          <input type="text" id="adminTemplateTitleInput" maxlength="300" style="width:100%;" oninput="updateAdminTemplateLivePreview()">
+        </div>
+        <div>
+          <label for="adminTemplateBodyInput" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Message Body (max 4000 chars)</label>
+          <textarea id="adminTemplateBodyInput" rows="5" maxlength="4000" style="width:100%;" oninput="updateAdminTemplateLivePreview()"></textarea>
+        </div>
+        <div>
+          <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">Allowed Placeholders (click to insert at cursor):</div>
+          <div id="adminTemplatePlaceholderChips" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px;">
+          <div style="font-size:11.5px; font-weight:800; color:#0f3d68; margin-bottom:4px;">👁️ Live Sample Preview</div>
+          <div id="adminTemplatePreviewTitle" style="font-size:12.5px; font-weight:700; color:#0f172a; margin-bottom:4px;"></div>
+          <div id="adminTemplatePreviewBody" style="font-size:12px; color:#334155; white-space:pre-wrap;"></div>
+        </div>
+      </div>
+      <div class="modal-footer" style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-warn" data-action="reset-admin-template">↩ Reset to Default</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary" data-action="close-admin-template-modal">Cancel</button>
+          <button type="button" class="btn btn-primary" data-action="save-admin-template">💾 Save Template</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -775,8 +775,10 @@ function syncOrRestoreDocTable_(body, opts) {
 
   if (!tbl) {
     if (items.length === 0) return;
+    let tmplDoc = null;
     try {
-      const tmplBody = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID).getTabs()[0].asDocumentTab().getBody();
+      tmplDoc = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID);
+      const tmplBody = tmplDoc.getTabs()[0].asDocumentTab().getBody();
       const tmplTbl = tmplBody.getTables().find(isTargetTbl);
       if (!tmplTbl) return;
       const tCopy = tmplTbl.copy();
@@ -791,6 +793,10 @@ function syncOrRestoreDocTable_(body, opts) {
     } catch (e) {
       Logger.log('[DocService] Table restore warning: ' + e.message);
       return;
+    } finally {
+      if (tmplDoc && typeof tmplDoc.saveAndClose === 'function') {
+        try { tmplDoc.saveAndClose(); } catch (closeErr) {}
+      }
     }
   }
   if (!tbl || tbl.getNumRows() < 1) return;

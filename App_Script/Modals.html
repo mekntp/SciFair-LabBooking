@@ -86,7 +86,10 @@
           <div id="revRoomRadios" class="radio-pill-group"></div>
         </div>
         <div>
-          <label style="margin-bottom:6px;">Assign Supervisor * <span style="font-weight:400; color:#64748b; font-size:11.5px;">(# = active in slot)</span></label>
+          <label style="margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+            <span>Assign Supervisor * <span style="font-weight:400; color:#64748b; font-size:11.5px;">(# = active in slot)</span></span>
+            <button type="button" id="btnAutoSuggestSup" class="btn btn-secondary btn-compact" data-action="auto-suggest-supervisor" style="font-size:11px; padding:2px 8px; min-height:26px;">✨ Auto-Suggest</button>
+          </label>
           <div id="revSupRadios" class="radio-pill-group"></div>
           <div id="revSupTeacherWrap" class="hidden" style="margin-top:8px;">
             <select id="revSupTeacher"></select>

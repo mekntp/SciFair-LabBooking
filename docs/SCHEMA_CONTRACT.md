@@ -67,7 +67,11 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `ChemicalPrepLog` (14 Columns A–N — Append-Only Prep Batches)
 `A: Batch ID` | `B: Prepared At` | `C: Prepared By` | `D: Chemical Name` | `E: Formula` | `F: Cabinet Type` (`Solid`/`Liquid`) | `G: Target Max Conc` | `H: Total Usage (mL)` | `I: Flask(s) Used` (`[10,100,250,500,1000]` mL split) | `J: Total Prepared (mL)` | `K: Solute / Stock Used` | `L: Remaining (mL)` | `M: Full Prep Note` | `N: Included Requests JSON`
-- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core tab requirement so un-migrated sheets still report `HEALTHY`.
+- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core tab requirement so un-migrated sheets still report `HEALTHY`. Extended non-destructively in `v3.5.0` to 18 columns (`O: Status` [`PLANNED | COMPLETED | CANCELLED`], `P: CompletedBy`, `Q: CompletedAt`, `R: UpdatedAt`).
+
+### `MessageTemplates` (7 Columns A–G — Admin-Editable Comms Overrides, `v3.5.0+`)
+`A: TemplateKey` | `B: Channel` (`WebApp` | `Email` | `Chat`) | `C: TitleOrSubject` | `D: Body` | `E: AllowedPlaceholders` | `F: UpdatedBy` | `G: UpdatedAt`
+- Auto-created non-destructively by `ensureMessageTemplatesSheet_()`. Blank or missing rows/fields fall back safely to `DEFAULT_MESSAGE_TEMPLATES_` in `00_Config.js`. Cached in `ScriptCache` (`SCIFAIR_MSG_TEMPLATES_V1`, `< 90 KB`) and invalidated on `apiSaveMessageTemplate()` and `apiAdminFlushCache()`.
 
 ### `Outbox` (11 Columns A–K — Async Resilience Queue, `v3.4.3+`)
 `A: JobId` | `B: CreatedAt` | `C: BookingId` | `D: JobType` (`DOC_CREATE` | `DOC_SYNC` | `NOTIFY_DECISION` | `NOTIFY_DIFF` | `NOTIFY_CLARIFY` | `CHAT_SUBMIT` | `CHAT_BLOCK` | `CHAT_DIFF`) | `E: DedupeKey` | `F: Status` (`PENDING` | `RUNNING` | `DONE` | `FAILED` | `DEAD`) | `G: Attempts` | `H: NextAttemptAt` | `I: LeaseUntil` | `J: LastError` | `K: DoneAt`
@@ -83,7 +87,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
-- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.4.2`) so all returning users restart major tutorial updates cleanly.
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.5.0`) so all returning users restart major tutorial updates cleanly.
 
 ---
 

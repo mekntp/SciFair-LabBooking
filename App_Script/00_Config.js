@@ -1,9 +1,9 @@
 /**
  * @file 00_Config.js
  * @purpose Master configuration engine, ScriptProperties loader, 2-tier cache, Config/Stats/TutorialStatus initializers & Sheets menu.
- * @exports ECOSYSTEM_CONFIG, getRiskTopics_, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
+ * @exports ECOSYSTEM_CONFIG, DEFAULT_MESSAGE_TEMPLATES_, getRiskTopics_, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, ensureMessageTemplatesSheet_, getMessageTemplateOverrides_, invalidateMessageTemplatesCache_, extractTemplatePlaceholders_, resolveMessageTemplate_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
  * @dependencies 02_DatabaseService.js (sanitizeFormulaCell_, setupLabInventoryColumns_, convertCleapssYearToMinGrade_)
- * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus, Backend!ChemicalPrepLog
+ * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus, Backend!ChemicalPrepLog, Backend!MessageTemplates
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.4.3',
+  APP_VERSION: 'v3.5.0',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -207,12 +207,74 @@ const ECOSYSTEM_CONFIG = {
     'Prep Batch ID', 'Prepared Timestamp', 'Prepared By', 'Chemical Name', 'Formula',
     'Cabinet Type', 'Target Max Conc', 'Total Actual Usage (mL)', 'Flask Split',
     'Total Prepared Vol (mL)', 'Solute / Stock Used', 'Remaining Vol (mL)',
-    'Prep Recipe Note', 'Included Requests JSON'
+    'Prep Recipe Note', 'Included Requests JSON',
+    'Status', 'CompletedBy', 'CompletedAt', 'UpdatedAt'
   ],
   TUTORIAL_STATUS_HEADERS: [
     'ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted',
     'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion'
-  ]
+  ],
+  MESSAGE_TEMPLATES_HEADERS: [
+    'TemplateKey', 'Channel', 'TitleOrSubject', 'Body',
+    'AllowedPlaceholders', 'UpdatedBy', 'UpdatedAt'
+  ],
+  CACHE_KEY_MSG_TEMPLATES: 'SCIFAIR_MSG_TEMPLATES_V1'
+};
+
+/**
+ * Canonical code-defined default message templates (v3.5.0).
+ * Backend!MessageTemplates overrides any non-blank TitleOrSubject / Body safely.
+ */
+const DEFAULT_MESSAGE_TEMPLATES_ = {
+  WEBAPP_NO_PROJECT_NOTICE: {
+    templateKey: 'WEBAPP_NO_PROJECT_NOTICE',
+    channel: 'WebApp',
+    titleOrSubject: 'Project Not Registered Notice',
+    body: 'Your email is not registered under any Science Fair project in the Projects directory. Please contact {{supportEmail}} if this is an error.',
+    allowedPlaceholders: ['supportEmail']
+  },
+  WEBAPP_STUDENT_HEADER_SUBTEXT: {
+    templateKey: 'WEBAPP_STUDENT_HEADER_SUBTEXT',
+    channel: 'WebApp',
+    titleOrSubject: 'Student Header Subtext',
+    body: 'Click any open slot to reserve a lab session',
+    allowedPlaceholders: ['minDays']
+  },
+  EMAIL_BOOKING_DECISION: {
+    templateKey: 'EMAIL_BOOKING_DECISION',
+    channel: 'Email',
+    titleOrSubject: '[SciFairBooking] {{status}}: {{projectName}} ({{tabTitle}})',
+    body: 'Your lab booking status is now: {{status}}',
+    allowedPlaceholders: ['status', 'projectName', 'tabTitle', 'sessionText', 'labRoom', 'supervisor', 'feedback']
+  },
+  EMAIL_BOOKING_CANCELLED_BY_STUDENT: {
+    templateKey: 'EMAIL_BOOKING_CANCELLED_BY_STUDENT',
+    channel: 'Email',
+    titleOrSubject: '[SciFairBooking] Booking Cancelled by Student: {{projectName}} ({{tabTitle}})',
+    body: 'This booking has been cancelled by student ({{actorDisplay}}) and the lab slot/inventory have been released.',
+    allowedPlaceholders: ['projectName', 'tabTitle', 'actorDisplay', 'sessionText']
+  },
+  EMAIL_CLARIFICATION_SUBMITTED: {
+    templateKey: 'EMAIL_CLARIFICATION_SUBMITTED',
+    channel: 'Email',
+    titleOrSubject: '[SciFairBooking] Clarification Submitted: {{projectName}} ({{tabTitle}})',
+    body: 'Student ({{actorDisplay}}) has submitted clarification answers for {{projectName}}.',
+    allowedPlaceholders: ['projectName', 'tabTitle', 'actorDisplay']
+  },
+  CHAT_NEW_SUBMISSION: {
+    templateKey: 'CHAT_NEW_SUBMISSION',
+    channel: 'Chat',
+    titleOrSubject: 'New Lab Booking Submitted',
+    body: '{{projectName}} ({{bookingId}}) requested {{date}} {{period}}.',
+    allowedPlaceholders: ['projectName', 'bookingId', 'date', 'period']
+  },
+  CHAT_NIGHTLY_AUDIT_ALERT: {
+    templateKey: 'CHAT_NIGHTLY_AUDIT_ALERT',
+    channel: 'Chat',
+    titleOrSubject: 'Nightly Sheet Audit Alert: {{overallStatus}}',
+    body: 'Automated nightly sheet audit detected {{overallStatus}} status at {{timestamp}}: {{issueSummary}}',
+    allowedPlaceholders: ['overallStatus', 'issueSummary', 'timestamp']
+  }
 };
 
 /**
@@ -480,7 +542,8 @@ function ensureTutorialStatusSheet_(backendSS) {
 }
 
 /**
- * Lazily creates Backend!ChemicalPrepLog with 14 canonical columns if missing.
+ * Lazily creates Backend!ChemicalPrepLog with 18 canonical columns if missing,
+ * and non-destructively right-appends any missing lifecycle columns on existing sheets.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
  * @returns {GoogleAppsScript.Spreadsheet.Sheet}
  */
@@ -504,8 +567,176 @@ function ensureChemicalPrepLogSheet_(backendSS) {
       .setFontColor('#ffffff');
     sheet.setFrozenRows(1);
     SpreadsheetApp.flush();
+    return sheet;
+  }
+  const existingCols = Math.max(sheet.getLastColumn(), 1);
+  if (existingCols < headers.length) {
+    const missing = headers.slice(existingCols);
+    sheet.getRange(1, existingCols + 1, 1, missing.length).setValues([missing])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    SpreadsheetApp.flush();
   }
   return sheet;
+}
+
+/**
+ * Lazily creates Backend!MessageTemplates with 7 canonical columns if missing.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureMessageTemplatesSheet_(backendSS) {
+  let sheet = backendSS.getSheetByName('MessageTemplates');
+  const headers = ECOSYSTEM_CONFIG.MESSAGE_TEMPLATES_HEADERS;
+  if (!sheet) {
+    sheet = backendSS.insertSheet('MessageTemplates');
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return sheet;
+}
+
+/**
+ * Extracts unique {{placeholder}} token names from a template string.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function extractTemplatePlaceholders_(text) {
+  const src = String(text || '');
+  const found = new Set();
+  const re = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    found.add(m[1]);
+  }
+  return Array.from(found);
+}
+
+/**
+ * Invalidates the ScriptCache entry for Backend!MessageTemplates.
+ */
+function invalidateMessageTemplatesCache_() {
+  try {
+    CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_MSG_TEMPLATES);
+  } catch (e) {}
+}
+
+/**
+ * Reads cached MessageTemplates overrides from ScriptCache (< 90 KB), falling back to Backend!MessageTemplates.
+ * @param {boolean} [forceRefresh]
+ * @returns {Object<string, Object>}
+ */
+function getMessageTemplateOverrides_(forceRefresh) {
+  const cache = CacheService.getScriptCache();
+  const cacheKey = ECOSYSTEM_CONFIG.CACHE_KEY_MSG_TEMPLATES;
+  if (!forceRefresh) {
+    try {
+      const cached = cache.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) {}
+  }
+
+  const map = {};
+  try {
+    const backendSS = getBackendSS_();
+    const sheet = backendSS ? backendSS.getSheetByName('MessageTemplates') : null;
+    if (sheet && sheet.getLastRow() >= 2) {
+      const rows = sheet.getDataRange().getValues().slice(1);
+      rows.forEach(r => {
+        const key = String(r[0] || '').trim();
+        if (!key) return;
+        map[key] = {
+          templateKey: key,
+          channel: String(r[1] || '').trim(),
+          titleOrSubject: String(r[2] || '').trim(),
+          body: String(r[3] || '').trim(),
+          allowedPlaceholders: String(r[4] || '').trim(),
+          updatedBy: String(r[5] || '').trim(),
+          updatedAt: r[6] instanceof Date
+            ? Utilities.formatDate(r[6], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+            : String(r[6] || '').trim()
+        };
+      });
+    }
+    const payloadStr = JSON.stringify(map);
+    if (utf8ByteLength_(payloadStr) < 90000) {
+      cache.put(cacheKey, payloadStr, 3600);
+    }
+  } catch (e) {
+    Logger.log(`[MSG_TEMPLATES] Fallback to code defaults: ${e.message}`);
+  }
+  return map;
+}
+
+/**
+ * Resolves a message template by key, merging cached Backend!MessageTemplates overrides
+ * with DEFAULT_MESSAGE_TEMPLATES_ fallback, and substituting {{placeholder}} tokens safely.
+ * @param {string} templateKey
+ * @param {Object} [vars]
+ * @param {{ escapeHtml?: boolean }} [opts]
+ * @returns {{ templateKey: string, channel: string, titleOrSubject: string, body: string, isCustomized: boolean }}
+ */
+function resolveMessageTemplate_(templateKey, vars, opts) {
+  const def = DEFAULT_MESSAGE_TEMPLATES_[templateKey];
+  if (!def) {
+    return {
+      templateKey: String(templateKey || ''),
+      channel: 'WebApp',
+      titleOrSubject: '',
+      body: '',
+      isCustomized: false
+    };
+  }
+  const overrides = getMessageTemplateOverrides_(false);
+  const ov = overrides && overrides[templateKey] ? overrides[templateKey] : null;
+  const rawTitle = (ov && ov.titleOrSubject) ? ov.titleOrSubject : def.titleOrSubject;
+  const rawBody = (ov && ov.body) ? ov.body : def.body;
+  const isCustomized = Boolean(ov && (ov.titleOrSubject || ov.body));
+  const shouldEscape = Boolean(opts && opts.escapeHtml);
+  const values = vars && typeof vars === 'object' ? vars : {};
+
+  const escapeVal = v => {
+    const s = String(v === undefined || v === null ? '' : v);
+    if (!shouldEscape) return s;
+    return s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  const renderStr = tpl => String(tpl || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, token) => {
+    if (Object.prototype.hasOwnProperty.call(values, token)) {
+      return escapeVal(values[token]);
+    }
+    return '';
+  });
+
+  return {
+    templateKey: def.templateKey,
+    channel: def.channel,
+    titleOrSubject: renderStr(rawTitle),
+    body: renderStr(rawBody),
+    isCustomized: isCustomized
+  };
 }
 
 /**

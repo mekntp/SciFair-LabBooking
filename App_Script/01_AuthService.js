@@ -1,7 +1,7 @@
 /**
  * @file 01_AuthService.js
  * @purpose Multi-domain authentication, fail-closed Web App identity, Teacher/HoD read-only Observer & Staff/Student RBAC.
- * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, resolveActorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireBookableAccess_, getMatchedProjects_
+ * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, resolveActorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireAdminAccess_, requireBookableAccess_, getMatchedProjects_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_), 02_DatabaseService.js (mapHeaders_)
  * @sheets Student!Supervisors, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -273,6 +273,20 @@ function requireStaffAccess_() {
   const roleInfo = resolveUserRoleAndSupervisors_(email);
   if (!roleInfo.isStaff) {
     throw new Error('AUTH_DENIED: Staff role (TA, LabTech, Admin) required');
+  }
+  return { email, roleInfo };
+}
+
+/**
+ * Policy gatekeeper: ensures caller is authenticated AND holds the canonical Admin role.
+ * Denies Students, Teachers, HoD, and non-Admin TA/LabTech members with AUTH_DENIED.
+ * @returns {{ email: string, roleInfo: Object }}
+ */
+function requireAdminAccess_() {
+  const email = getActiveUserEmailOrThrow_();
+  const roleInfo = resolveUserRoleAndSupervisors_(email);
+  if (String(roleInfo.role || '').trim() !== 'Admin') {
+    throw new Error('AUTH_DENIED: Admin role required');
   }
   return { email, roleInfo };
 }

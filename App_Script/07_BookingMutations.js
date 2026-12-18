@@ -1,7 +1,7 @@
 /**
  * @file 07_BookingMutations.js
  * @purpose Fail-closed write RPC handlers: Student booking/clarification/cancel/edit, Staff lab class block, approval review, log edit, and sandbox cleanup.
- * @exports assertSheetCellBudget_, assertBookingInputCaps_, normalizeBookingItemsPayload_, sanitizeStudentItems_, normalizeRiskAssessmentPayload_, applySourceBookingCarryForward_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiMassUpdateLabClassSubject, apiBulkManageBookingLogs, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch, normalizeWasteDisposalPayload_
+ * @exports assertSheetCellBudget_, assertBookingInputCaps_, normalizeBookingItemsPayload_, sanitizeStudentItems_, normalizeRiskAssessmentPayload_, applySourceBookingCarryForward_, apiSubmitStudentBooking, apiBlockLabClassSlots, apiManageLabClassBlock, apiMassUpdateLabClassSubject, apiBulkManageBookingLogs, apiProcessTaltDecision, apiUpdateBookingFromLog, apiSubmitStudentClarification, apiStudentCancelBooking, apiStudentUpdateBooking, apiCleanupDummyTestData, apiSubmitChemicalPrepBatch, apiUpdateChemicalPrepBatch, normalizeWasteDisposalPayload_
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js, 06_Router.js, 99_ProductionReset.js
  * @sheets Backend!Queue, Backend!Logs, Backend!Stats, Student!Schedule, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -2001,7 +2001,9 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
           rowNum: t.rowNum,
           chemIdx: t.chemIdx,
           bookingId: rec.bookingId,
+          projectId: rec.projectId || '',
           projectName: rec.projectName,
+          labRoom: rec.labRoom || '',
           date: rec.date,
           period: rec.period
         }));
@@ -2033,7 +2035,9 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
         bookingId: it.bookingId,
         rowNum: it.rowNum,
         chemIdx: it.chemIdx,
+        projectId: it.projectId || '',
         projectName: it.projectName,
+        labRoom: it.labRoom || '',
         date: it.date,
         period: it.period,
         reqConc: it.reqConcValue,
@@ -2056,7 +2060,11 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
         sanitizeFormulaCell_(batch.soluteUsedText),
         batch.remainingMl,
         sanitizeFormulaCell_(batch.prepNote),
-        JSON.stringify(includedRequestsJson)
+        JSON.stringify(includedRequestsJson),
+        'PLANNED',
+        '',
+        '',
+        preparedAt
       ]);
 
       recordUsageStat_(
@@ -2084,10 +2092,250 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
             soluteUsedText: batch.soluteUsedText,
             remainingMl: batch.remainingMl,
             prepNote: batch.prepNote,
-            includedRequests: includedRequestsJson
+            includedRequests: includedRequestsJson,
+            status: 'PLANNED',
+            completedBy: '',
+            completedAt: '',
+            updatedAt: preparedAt
           }
         },
         message: `Recorded preparation batch ${prepBatchId} (${batch.chemicalName}) and locked ${batch.items.length} request(s).`
+      };
+    });
+  });
+}
+
+/**
+ * Staff RPC (v3.5.0): Lifecycle management for a recorded Backend!ChemicalPrepLog batch.
+ * Supports COMPLETE (confirm prepared), EDIT (notes/quantities/prep details), and CANCEL
+ * (marks CANCELLED and cleanly unlocks linked Queue!Chemicals prepBatchId entries).
+ * Enforces optimistic concurrency via expectedStatus / expectedUpdatedAt under ScriptLock.
+ * Logs to Backend!Logs and Backend!Stats without firing student emails.
+ * @param {{ batchId: string, action: string, expectedStatus?: string, expectedUpdatedAt?: string, prepNote?: string, soluteUsedText?: string, flaskSplit?: string, totalPreparedMl?: number, totalUsageMl?: number, remainingMl?: number, reason?: string }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiUpdateChemicalPrepBatch(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid chemical prep update payload');
+    }
+    const batchId = String(payload.batchId || '').trim();
+    const action = String(payload.action || '').trim().toUpperCase();
+    if (!batchId) {
+      throw new Error('VALIDATION_ERROR: batchId is required');
+    }
+    if (!['COMPLETE', 'EDIT', 'CANCEL'].includes(action)) {
+      throw new Error('VALIDATION_ERROR: Unsupported action (must be COMPLETE, EDIT, or CANCEL)');
+    }
+
+    return withScriptLock_(15000, () => {
+      const backendSS = getBackendSS_();
+      const prepSheet = ensureChemicalPrepLogSheet_(backendSS);
+      const lastRow = prepSheet.getLastRow();
+      if (lastRow < 2) {
+        throw new Error(`NOT_FOUND: Chemical prep batch ${batchId} not found`);
+      }
+
+      const colCount = ECOSYSTEM_CONFIG.CHEMICAL_PREP_LOG_HEADERS.length;
+      const rows = prepSheet.getRange(2, 1, lastRow - 1, colCount).getValues();
+      let matchIdx = -1;
+      for (let i = 0; i < rows.length; i++) {
+        if (String(rows[i][0] || '').trim() === batchId) {
+          matchIdx = i;
+          break;
+        }
+      }
+      if (matchIdx === -1) {
+        throw new Error(`NOT_FOUND: Chemical prep batch ${batchId} not found`);
+      }
+
+      const targetSheetRow = matchIdx + 2;
+      const row = rows[matchIdx].slice();
+      const preparedAt = row[1] instanceof Date
+        ? Utilities.formatDate(row[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+        : String(row[1] || '').trim();
+      const rawCurrentStatus = String(row[14] || '').trim().toUpperCase();
+      const currentStatus = (rawCurrentStatus === 'COMPLETED' || rawCurrentStatus === 'CANCELLED' || rawCurrentStatus === 'PLANNED')
+        ? rawCurrentStatus
+        : 'PLANNED';
+      const currentUpdatedAt = row[17] instanceof Date
+        ? Utilities.formatDate(row[17], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+        : (String(row[17] || '').trim() || preparedAt);
+
+      if (payload.expectedStatus !== undefined && payload.expectedStatus !== null && String(payload.expectedStatus).trim() !== '') {
+        const expStatus = String(payload.expectedStatus).trim().toUpperCase();
+        if (expStatus !== currentStatus) {
+          throw new Error(`CONFLICT: Batch ${batchId} status changed (${currentStatus}). Please refresh and retry.`);
+        }
+      }
+      if (payload.expectedUpdatedAt !== undefined && payload.expectedUpdatedAt !== null && String(payload.expectedUpdatedAt).trim() !== '') {
+        const expUpd = String(payload.expectedUpdatedAt).trim();
+        if (expUpd !== currentUpdatedAt) {
+          throw new Error(`CONFLICT: Batch ${batchId} was updated by another staff member (${currentUpdatedAt}). Please refresh and retry.`);
+        }
+      }
+
+      if (currentStatus === 'CANCELLED') {
+        throw new Error(`VALIDATION_ERROR: Batch ${batchId} is already CANCELLED and cannot be modified`);
+      }
+
+      const nowDate = new Date();
+      const nowStr = Utilities.formatDate(nowDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+      let nextStatus = currentStatus;
+      let completedBy = String(row[15] || '').trim();
+      let completedAt = row[16] instanceof Date
+        ? Utilities.formatDate(row[16], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+        : String(row[16] || '').trim();
+      let unlockedCount = 0;
+
+      if (action === 'COMPLETE') {
+        nextStatus = 'COMPLETED';
+        completedBy = sanitizeFormulaCell_(email);
+        completedAt = nowStr;
+        if (typeof payload.prepNote === 'string' && payload.prepNote.trim() !== '') {
+          const cleanNote = payload.prepNote.trim().slice(0, 1500);
+          row[12] = sanitizeFormulaCell_(cleanNote);
+        }
+      } else if (action === 'EDIT') {
+        if (typeof payload.prepNote === 'string') {
+          row[12] = sanitizeFormulaCell_(payload.prepNote.trim().slice(0, 1500));
+        }
+        if (typeof payload.soluteUsedText === 'string' && payload.soluteUsedText.trim() !== '') {
+          row[10] = sanitizeFormulaCell_(payload.soluteUsedText.trim().slice(0, 300));
+        }
+        if (typeof payload.flaskSplit === 'string' && payload.flaskSplit.trim() !== '') {
+          row[8] = sanitizeFormulaCell_(payload.flaskSplit.trim().slice(0, 200));
+        }
+        if (payload.totalPreparedMl !== undefined && payload.totalPreparedMl !== null && payload.totalPreparedMl !== '') {
+          const val = Number(payload.totalPreparedMl);
+          if (!Number.isFinite(val) || val <= 0) {
+            throw new Error('VALIDATION_ERROR: totalPreparedMl must be a positive number');
+          }
+          row[9] = Math.round(val * 10000) / 10000;
+        }
+        if (payload.totalUsageMl !== undefined && payload.totalUsageMl !== null && payload.totalUsageMl !== '') {
+          const val = Number(payload.totalUsageMl);
+          if (!Number.isFinite(val) || val < 0) {
+            throw new Error('VALIDATION_ERROR: totalUsageMl must be a non-negative number');
+          }
+          row[7] = Math.round(val * 10000) / 10000;
+        }
+        if (payload.remainingMl !== undefined && payload.remainingMl !== null && payload.remainingMl !== '') {
+          const val = Number(payload.remainingMl);
+          if (!Number.isFinite(val) || val < 0) {
+            throw new Error('VALIDATION_ERROR: remainingMl must be a non-negative number');
+          }
+          row[11] = Math.round(val * 10000) / 10000;
+        }
+      } else if (action === 'CANCEL') {
+        nextStatus = 'CANCELLED';
+        const reason = String(payload.reason || '').trim().slice(0, 500);
+        const existingNote = String(row[12] || '').trim();
+        const cancelTag = reason ? `[CANCELLED by ${email}: ${reason}]` : `[CANCELLED by ${email}]`;
+        row[12] = sanitizeFormulaCell_(existingNote ? `${existingNote} | ${cancelTag}` : cancelTag);
+
+        const queueSheet = backendSS.getSheetByName('Queue');
+        if (queueSheet && queueSheet.getLastRow() >= 2) {
+          const qLastRow = queueSheet.getLastRow();
+          const qWidth = getQueueReadWidth_(queueSheet);
+          const qRows = queueSheet.getRange(2, 1, qLastRow - 1, qWidth).getValues();
+          for (let qIdx = 0; qIdx < qRows.length; qIdx++) {
+            const rawChems = qRows[qIdx][QUEUE_COL.IDX.CHEMICALS_JSON];
+            if (!rawChems || String(rawChems).indexOf(batchId) === -1) continue;
+            const chems = parseJsonSafe_(rawChems, []);
+            if (!Array.isArray(chems) || chems.length === 0) continue;
+            let rowModified = false;
+            const nextChems = chems.map(ch => {
+              if (ch && String(ch.prepBatchId || '').trim() === batchId) {
+                const copy = Object.assign({}, ch);
+                delete copy.prepBatchId;
+                delete copy.preparedBy;
+                delete copy.preparedAt;
+                delete copy.calcMaxEqVolMl;
+                rowModified = true;
+                unlockedCount++;
+                return copy;
+              }
+              return ch;
+            });
+            if (rowModified) {
+              queueSheet.getRange(qIdx + 2, QUEUE_COL.COL.CHEMICALS_JSON).setValue(JSON.stringify(nextChems));
+            }
+          }
+        }
+      }
+
+      row[14] = nextStatus;
+      row[15] = completedBy;
+      row[16] = completedAt;
+      row[17] = nowStr;
+
+      prepSheet.getRange(targetSheetRow, 1, 1, colCount).setValues([row]);
+      SpreadsheetApp.flush();
+
+      const chemName = String(row[3] || '').trim();
+      const actionLabel = `CHEM_PREP_${action}`;
+      const detailSummary = action === 'CANCEL'
+        ? `${batchId} (${chemName}) CANCELLED; unlocked ${unlockedCount} Queue item(s)`
+        : `${batchId} (${chemName}) -> ${nextStatus}`;
+
+      appendAuditLogRow_(backendSS, email, {
+        bookingId: batchId,
+        dateStr: nowStr.slice(0, 10),
+        period: 'ChemPrep',
+        projectName: chemName,
+        actionLabel: actionLabel,
+        labRoom: String(row[5] || ''),
+        supervisor: email,
+        feedback: detailSummary,
+        docUrl: '',
+        tabTitle: ''
+      });
+
+      recordUsageStat_(
+        actionLabel,
+        'ChemicalPrep',
+        detailSummary,
+        roleInfo.role,
+        email
+      );
+
+      return {
+        data: {
+          batchId: batchId,
+          status: nextStatus,
+          completedBy: completedBy,
+          completedAt: completedAt,
+          updatedAt: nowStr,
+          unlockedCount: unlockedCount,
+          batchRecord: {
+            rowNum: targetSheetRow,
+            batchId: batchId,
+            preparedAt: preparedAt,
+            preparedBy: String(row[2] || '').trim(),
+            chemicalName: chemName,
+            formula: String(row[4] || '').trim(),
+            cabinetType: String(row[5] || '').trim(),
+            targetMaxConc: String(row[6] || '').trim(),
+            totalUsageMl: Number(row[7]) || 0,
+            flaskSplit: String(row[8] || '').trim(),
+            totalPreparedMl: Number(row[9]) || 0,
+            soluteUsedText: String(row[10] || '').trim(),
+            remainingMl: Number(row[11]) || 0,
+            prepNote: String(row[12] || '').trim(),
+            includedRequests: parseJsonSafe_(row[13], []),
+            status: nextStatus,
+            completedBy: completedBy,
+            completedAt: completedAt,
+            updatedAt: nowStr
+          }
+        },
+        message: action === 'CANCEL'
+          ? `Cancelled batch ${batchId} and unlocked ${unlockedCount} request(s) for re-batching.`
+          : action === 'COMPLETE'
+            ? `Confirmed completion of batch ${batchId} (${chemName}).`
+            : `Updated preparation details for batch ${batchId} (${chemName}).`
       };
     });
   });

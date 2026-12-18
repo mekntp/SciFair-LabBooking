@@ -2,7 +2,7 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Branch Release:** `v3.4.3` (`chore/v3.3.5-optimize` — Phase 2 Outbox Resilience, Performance, Cleanup & Read-Only CI)  
+**Active Branch Release:** `v3.5.0` (`chore/v3.3.5-optimize` — Phase 3 Core Student & TALT Operations + Admin Message Templates)  
 **Production Baseline (`/exec`, `@5`):** `v3.2.5` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`)
 
 ---
@@ -14,7 +14,7 @@ Project 13 operates strictly self-contained inside MUIDS Google Workspace withou
 | Asset | Symbolic ScriptProperty Key | Role & Access |
 | :--- | :--- | :--- |
 | **Student View Workbook** | `STUDENT_SHEET_ID` | View-only Mahidol domain calendar (`Schedule`, `Temp`), `Projects` rosters/Doc URLs, `Supervisors` directory, and `Lab Inventory` (including CLEAPSS chemical limits G–M). |
-| **TALT Backend Workbook** | `BACKEND_SHEET_ID` | Staff-restricted `Config`, 26-col `Queue` (A–Z, including Col Y `Open Slots` & Col Z `SyncStatus`), 11-col `Outbox`, 12-col `Logs`, 14-col `ChemicalPrepLog`, `Stats` telemetry, 8-col `TutorialStatus`, and bound Apps Script host. |
+| **TALT Backend Workbook** | `BACKEND_SHEET_ID` | Staff-restricted `Config`, 26-col `Queue` (A–Z, including Col Y `Open Slots` & Col Z `SyncStatus`), 11-col `Outbox`, 12-col `Logs`, 18-col `ChemicalPrepLog`, 7-col `MessageTemplates`, `Stats` telemetry, 8-col `TutorialStatus`, and bound Apps Script host. |
 | **Master Booking Template** | `TEMPLATE_DOC_ID` | Single-tab Google Doc template cloned into team project Docs as `DDD P$, MMM-dd`. |
 | **Booking Sandbox Doc** | `TEST_DOC_ID` | Isolated `Dummy: Test` Doc used for sandbox QA (`apiCleanupDummyTestData` strictly preserves Tab 1). |
 | **Proposal Generator Sheet** | `PROPOSAL_GENERATOR_SHEET_ID` | Upstream generator creating initial project Google Docs listed in `Student!Projects`. |
@@ -34,7 +34,7 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 
 ---
 
-## 3. Core Functional Rules (`v3.4.3`)
+## 3. Core Functional Rules (`v3.5.0`)
 
 - **UI Feedback Policy (`0` Native OS Dialogs):** Native `alert()` / `confirm()` boxes are forbidden across `.html` modules. Critical validations, errors, booking cancellation, soft-cap overrides, apparatus warnings, and PIN errors use styled **`#appDialogModal`**; routine confirmations use **`showToast()`** (`>= 7500ms`, default `9000ms`, hover-pause, tap-hold, word-wrap).
 - **CLEAPSS Chemical Limits & Privacy Boundary:** Student `Lab Inventory` keeps numeric `Max Conc. Value` / `Stock Conc. Value` separate from `M` / `% w/v` / `% v/v` units. `%` is defined universally as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$). Cabinet `stockConcValue`/`stockConcUnit` are stripped for non-staff; Google Docs (`04_DocService.js`) and student views never display TALT stock-prep math. Deterministic equipment completeness warns (non-blocking) if prep or dilution glassware (`Digital Balance`, `Spatula`, `Weighing Paper` or `Pipette/Cylinder`, `Volumetric Flask`, `Beaker`, `Dropper`) is omitted.

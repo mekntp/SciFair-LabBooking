@@ -1,7 +1,7 @@
 /**
  * @file 06_Router.js
  * @purpose Web App entry point, HTML includer, shared RPC envelope executor, initial payload builder, tutorial status, stock check & internal workbook audit.
- * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData
+ * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, runNightlySelfAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData, apiGetMessageTemplates, apiSaveMessageTemplate, apiGetStaffDashboardSummary
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Projects, Student!Schedule, Student!Supervisors, Student!Lab Inventory, Backend!Config, Backend!Queue, Backend!Logs, Backend!Stats, Backend!TutorialStatus
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -194,6 +194,9 @@ function apiAdminFlushCache() {
     if (typeof invalidateLabInventoryCache_ === 'function') {
       invalidateLabInventoryCache_();
     }
+    if (typeof invalidateMessageTemplatesCache_ === 'function') {
+      invalidateMessageTemplatesCache_();
+    }
     const refreshed = getConfigMap_(true);
     getTutorialStatusMap_(true);
     recordUsageStat_('FLUSH_CACHE', 'StealthAdminGateway', 'Cache flushed & reloaded', roleInfo.role, email);
@@ -253,9 +256,12 @@ function apiAdminTestGChatWebhook() {
  * NEVER checks external databases or external APIs. Staff RBAC enforced.
  * @returns {Object} Result<T> envelope
  */
-function apiRunInternalSheetAudit() {
-  return executeRpc_(() => {
-    const { email, roleInfo } = requireStaffAccess_();
+/**
+ * Shared internal cross-sheet health audit engine strictly between Student & Backend Workbooks.
+ * Used by both apiRunInternalSheetAudit (Staff RPC) and runNightlySelfAudit (daily 03:00 trigger).
+ * @returns {{ overallStatus: string, timestamp: string, summary: Object, checks: Array<Object> }}
+ */
+function runInternalSheetAuditCore_() {
     const cfg = getConfigMap_();
     const maxCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
 
@@ -451,26 +457,102 @@ function apiRunInternalSheetAudit() {
     const errorCount = checks.filter(c => c.status === 'ERROR').length;
     const warnCount = checks.filter(c => c.status === 'WARN').length;
     const overallStatus = errorCount > 0 ? 'ISSUES' : (warnCount > 0 ? 'WARNINGS' : 'HEALTHY');
+    const severityStatus = errorCount > 0 ? 'ERROR' : (warnCount > 0 ? 'WARN' : 'HEALTHY');
     const checkedAt = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
 
-    recordUsageStat_('INTERNAL_SHEET_AUDIT', 'StealthAdminGateway', `${overallStatus} (${errorCount} err / ${warnCount} warn)`, roleInfo.role, email);
     return {
-      data: {
-        checkedAt: checkedAt,
-        status: overallStatus,
-        errorCount: errorCount,
-        warningCount: warnCount,
-        counts: {
-          projects: Object.keys(activeProjectMap).length,
-          scheduleSlots: schedRows.length,
-          queueRows: queueRows.length,
-          inventoryItems: Math.max(0, invRows.length - 1)
-        },
-        checks: checks
+      checkedAt: checkedAt,
+      status: overallStatus,
+      overallStatus: severityStatus,
+      errorCount: errorCount,
+      warningCount: warnCount,
+      counts: {
+        projects: Object.keys(activeProjectMap).length,
+        scheduleSlots: schedRows.length,
+        queueRows: queueRows.length,
+        inventoryItems: Math.max(0, invRows.length - 1)
       },
-      message: `Internal sheet audit completed (${overallStatus})`
+      checks: checks
+    };
+}
+
+/**
+ * Universal RPC: Self-contained internal cross-sheet health audit strictly between Student & Backend Workbooks.
+ * NEVER checks external databases or external APIs. Staff RBAC enforced.
+ * @returns {Object} Result<T> envelope
+ */
+function apiRunInternalSheetAudit() {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    const auditData = runInternalSheetAuditCore_();
+    recordUsageStat_('INTERNAL_SHEET_AUDIT', 'StealthAdminGateway', `${auditData.status} (${auditData.errorCount} err / ${auditData.warningCount} warn)`, roleInfo.role, email);
+    return {
+      data: auditData,
+      message: `Internal sheet audit completed (${auditData.status})`
     };
   });
+}
+
+/**
+ * Managed Daily Trigger Handler (03:00 AM, v3.5.0): Runs internal cross-sheet health audit
+ * and posts a Google Chat cardsV2 alert ONLY when overallStatus is WARN or ERROR (silent on HEALTHY).
+ * Guarded by a daily ScriptProperties marker against duplicate trigger fires.
+ * @param {{ force?: boolean }} [opts]
+ * @returns {{ ok: boolean, skipped?: boolean, overallStatus?: string, alerted: boolean }}
+ */
+function runNightlySelfAudit(opts) {
+  const force = Boolean(opts && opts.force);
+  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  const props = PropertiesService.getScriptProperties();
+  const markerKey = 'LAST_NIGHTLY_AUDIT_DATE';
+  if (!force && String(props.getProperty(markerKey) || '').trim() === todayStr) {
+    return { ok: true, skipped: true, alerted: false };
+  }
+
+  const audit = runInternalSheetAuditCore_();
+  props.setProperty(markerKey, todayStr);
+
+  const status = String(audit.overallStatus || 'HEALTHY').toUpperCase();
+  let alerted = false;
+  if (status === 'WARN' || status === 'ERROR') {
+    const flagged = (audit.checks || []).filter(c => c && (c.status === 'WARN' || c.status === 'ERROR'));
+    const issueSummary = flagged.map(c => `${c.area || c.label || c.id}: ${c.summary || c.detail || c.status}`).join(' | ') || `${status} detected`;
+    const ts = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+    const tpl = typeof resolveMessageTemplate_ === 'function'
+      ? resolveMessageTemplate_('CHAT_NIGHTLY_AUDIT_ALERT', {
+          overallStatus: status,
+          issueSummary: issueSummary,
+          timestamp: ts
+        }, { escapeHtml: false })
+      : {
+          titleOrSubject: `Nightly Sheet Audit Alert: ${status}`,
+          body: `Automated nightly sheet audit detected ${status} at ${ts}: ${issueSummary}`
+        };
+    const cfg = getConfigMap_();
+    if (typeof sendTaltGoogleChatCard_ === 'function') {
+      sendTaltGoogleChatCard_({
+        cardId: `nightly-audit-${todayStr}`,
+        title: tpl.titleOrSubject || `Nightly Sheet Audit Alert: ${status}`,
+        subtitle: `Lab Oops OS • ${ECOSYSTEM_CONFIG.APP_VERSION} • ${ts}`,
+        lines: [
+          `<b>Status:</b> ${status}`,
+          `<b>Flagged Checks:</b> ${flagged.length}`,
+          `<b>Details:</b> ${tpl.body}`
+        ]
+      }, cfg);
+      alerted = true;
+    }
+  }
+
+  try {
+    recordUsageStat_('NIGHTLY_SELF_AUDIT', 'Trigger', `Status: ${status}, Alerted: ${alerted}`, 'Admin', getTriggerActorEmail_());
+  } catch (e) {}
+
+  return {
+    ok: true,
+    overallStatus: status,
+    alerted: alerted
+  };
 }
 
 /**
@@ -686,15 +768,26 @@ function apiGetInitialAppData(opts) {
     const subjectsList = Array.isArray(cfg.LAB_CLASS_SUBJECTS) && cfg.LAB_CLASS_SUBJECTS.length ? cfg.LAB_CLASS_SUBJECTS : ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS;
     const taltRadioList = Array.isArray(cfg.TALT_RADIO_ORDER) && cfg.TALT_RADIO_ORDER.length ? cfg.TALT_RADIO_ORDER : ECOSYSTEM_CONFIG.TALT_RADIO_ORDER;
 
+    const uiMessages = typeof resolveMessageTemplate_ === 'function' ? {
+      noProjectNotice: resolveMessageTemplate_('WEBAPP_NO_PROJECT_NOTICE', {
+        supportEmail: cfg.SUPPORT_CONTACT_EMAIL || 'Science Lab staff'
+      }, { escapeHtml: false }).body,
+      studentHeaderSubtext: resolveMessageTemplate_('WEBAPP_STUDENT_HEADER_SUBTEXT', {
+        minDays: String(minAdvanceDays)
+      }, { escapeHtml: false }).body
+    } : {};
+
     const dataPayload = {
       userEmail: userEmail,
       isStaff: roleInfo.isStaff,
+      isAdmin: String(roleInfo.role || '').trim() === 'Admin',
       isTalt: roleInfo.isStaff,
       isObserver: roleInfo.isObserver,
       isStudent: roleInfo.isStudent,
       canBook: !roleInfo.isObserver,
       canReview: roleInfo.isStaff,
       userRoleLabel: roleInfo.role,
+      uiMessages: uiMessages,
       tutorialStatus: tutorialStatus,
       todayStr: todayStr,
       minAdvanceDays: minAdvanceDays,
@@ -811,22 +904,42 @@ function readChemicalPrepLogs_(backendSS) {
   const sheet = backendSS ? backendSS.getSheetByName('ChemicalPrepLog') : null;
   if (!sheet || sheet.getLastRow() < 2) return [];
   const rows = sheet.getDataRange().getValues().slice(1);
-  return rows.map(r => ({
-    batchId: String(r[0] || '').trim(),
-    preparedAt: r[1] instanceof Date ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[1] || '').trim(),
-    preparedBy: String(r[2] || '').trim(),
-    chemicalName: String(r[3] || '').trim(),
-    formula: String(r[4] || '').trim(),
-    cabinetType: String(r[5] || '').trim(),
-    targetMaxConc: String(r[6] || '').trim(),
-    totalUsageMl: Number(r[7]) || 0,
-    flaskSplit: String(r[8] || '').trim(),
-    totalPreparedMl: Number(r[9]) || 0,
-    soluteUsedText: String(r[10] || '').trim(),
-    remainingMl: Number(r[11]) || 0,
-    prepNote: String(r[12] || '').trim(),
-    includedRequests: parseJsonSafe_(r[13], [])
-  })).filter(b => b.batchId).reverse();
+  return rows.map((r, idx) => {
+    const preparedAt = r[1] instanceof Date
+      ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+      : String(r[1] || '').trim();
+    const rawStatus = String(r[14] || '').trim().toUpperCase();
+    const status = (rawStatus === 'COMPLETED' || rawStatus === 'CANCELLED' || rawStatus === 'PLANNED')
+      ? rawStatus
+      : 'PLANNED';
+    const completedAt = r[16] instanceof Date
+      ? Utilities.formatDate(r[16], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+      : String(r[16] || '').trim();
+    const updatedAt = r[17] instanceof Date
+      ? Utilities.formatDate(r[17], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm')
+      : (String(r[17] || '').trim() || preparedAt);
+    return {
+      rowNum: idx + 2,
+      batchId: String(r[0] || '').trim(),
+      preparedAt: preparedAt,
+      preparedBy: String(r[2] || '').trim(),
+      chemicalName: String(r[3] || '').trim(),
+      formula: String(r[4] || '').trim(),
+      cabinetType: String(r[5] || '').trim(),
+      targetMaxConc: String(r[6] || '').trim(),
+      totalUsageMl: Number(r[7]) || 0,
+      flaskSplit: String(r[8] || '').trim(),
+      totalPreparedMl: Number(r[9]) || 0,
+      soluteUsedText: String(r[10] || '').trim(),
+      remainingMl: Number(r[11]) || 0,
+      prepNote: String(r[12] || '').trim(),
+      includedRequests: parseJsonSafe_(r[13], []),
+      status: status,
+      completedBy: String(r[15] || '').trim(),
+      completedAt: completedAt,
+      updatedAt: updatedAt
+    };
+  }).filter(b => b.batchId).reverse();
 }
 
 /**
@@ -1294,5 +1407,180 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
         message: `Imported ${addedCount} missing record(s) into ${cat} (${evalRes.skipped.length} duplicate(s) skipped, ${evalRes.invalid.length} invalid).`
       };
     });
+  });
+}
+
+/**
+ * Admin-Only RPC (v3.5.0): Returns merged list of all registered MessageTemplates
+ * (current value, default value, isCustomized, allowedPlaceholders, updatedBy, updatedAt).
+ * @returns {Object} Result<T> envelope
+ */
+function apiGetMessageTemplates() {
+  return executeRpc_(() => {
+    requireAdminAccess_();
+    const overrides = getMessageTemplateOverrides_(true);
+    const list = Object.keys(DEFAULT_MESSAGE_TEMPLATES_).map(key => {
+      const def = DEFAULT_MESSAGE_TEMPLATES_[key];
+      const ov = overrides[key] || null;
+      const curTitle = (ov && ov.titleOrSubject) ? ov.titleOrSubject : def.titleOrSubject;
+      const curBody = (ov && ov.body) ? ov.body : def.body;
+      return {
+        templateKey: def.templateKey,
+        channel: def.channel,
+        titleOrSubject: curTitle,
+        body: curBody,
+        defaultTitleOrSubject: def.titleOrSubject,
+        defaultBody: def.body,
+        isCustomized: Boolean(ov && (ov.titleOrSubject || ov.body)),
+        allowedPlaceholders: def.allowedPlaceholders.slice(),
+        updatedBy: ov ? ov.updatedBy : '',
+        updatedAt: ov ? ov.updatedAt : ''
+      };
+    });
+    return {
+      data: { templates: list },
+      message: `Loaded ${list.length} message template(s).`
+    };
+  });
+}
+
+/**
+ * Admin-Only RPC (v3.5.0): Saves or resets a MessageTemplates override in Backend!MessageTemplates.
+ * Enforces placeholder allowlist validation, length caps, ScriptLock, cache invalidation, and audit logging.
+ * @param {{ templateKey: string, titleOrSubject?: string, body?: string, resetToDefault?: boolean }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiSaveMessageTemplate(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireAdminAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid message template payload');
+    }
+    const templateKey = String(payload.templateKey || '').trim();
+    const def = DEFAULT_MESSAGE_TEMPLATES_[templateKey];
+    if (!def) {
+      throw new Error(`VALIDATION_ERROR: Unknown templateKey "${templateKey}"`);
+    }
+
+    const resetToDefault = Boolean(payload.resetToDefault);
+    let nextTitle = '';
+    let nextBody = '';
+    if (!resetToDefault) {
+      nextTitle = String(payload.titleOrSubject || '').trim();
+      nextBody = String(payload.body || '').trim();
+      if (!nextTitle && !nextBody) {
+        throw new Error('VALIDATION_ERROR: Provide Title/Subject or Body text, or use Reset to Default');
+      }
+      if (nextTitle.length > 300) {
+        throw new Error('VALIDATION_ERROR: Title/Subject exceeds maximum length of 300 characters');
+      }
+      if (nextBody.length > 4000) {
+        throw new Error('VALIDATION_ERROR: Body exceeds maximum length of 4000 characters');
+      }
+      const allowedSet = new Set(def.allowedPlaceholders || []);
+      const usedTokens = Array.from(new Set(
+        extractTemplatePlaceholders_(nextTitle).concat(extractTemplatePlaceholders_(nextBody))
+      ));
+      const unknownTokens = usedTokens.filter(t => !allowedSet.has(t));
+      if (unknownTokens.length > 0) {
+        throw new Error(`VALIDATION_ERROR: Unknown placeholder(s): ${unknownTokens.map(t => '{{' + t + '}}').join(', ')}. Allowed: ${(def.allowedPlaceholders || []).map(t => '{{' + t + '}}').join(', ') || 'none'}`);
+      }
+    }
+
+    return withScriptLock_(15000, () => {
+      const backendSS = getBackendSS_();
+      const sheet = ensureMessageTemplatesSheet_(backendSS);
+      const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+      const lastRow = sheet.getLastRow();
+      let existingRowNum = -1;
+      if (lastRow >= 2) {
+        const keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < keys.length; i++) {
+          if (String(keys[i][0] || '').trim() === templateKey) {
+            existingRowNum = i + 2;
+            break;
+          }
+        }
+      }
+
+      const rowValues = [
+        templateKey,
+        def.channel,
+        resetToDefault ? '' : sanitizeFormulaCell_(nextTitle),
+        resetToDefault ? '' : sanitizeFormulaCell_(nextBody),
+        (def.allowedPlaceholders || []).join(', '),
+        sanitizeFormulaCell_(email),
+        nowStr
+      ];
+
+      if (existingRowNum >= 2) {
+        sheet.getRange(existingRowNum, 1, 1, rowValues.length).setValues([rowValues]);
+      } else {
+        sheet.appendRow(rowValues);
+      }
+      SpreadsheetApp.flush();
+      invalidateMessageTemplatesCache_();
+
+      const actionLabel = resetToDefault ? 'MSG_TEMPLATE_RESET' : 'MSG_TEMPLATE_SAVE';
+      appendAuditLogRow_(backendSS, email, {
+        bookingId: templateKey,
+        dateStr: nowStr.slice(0, 10),
+        period: def.channel,
+        projectName: templateKey,
+        actionLabel: actionLabel,
+        labRoom: '',
+        supervisor: email,
+        feedback: resetToDefault ? `Reset ${templateKey} to default` : `Updated ${templateKey} (${def.channel})`,
+        docUrl: '',
+        tabTitle: ''
+      });
+      recordUsageStat_(actionLabel, 'AdminTemplates', `${templateKey} (${def.channel})`, roleInfo.role, email);
+
+      return {
+        data: {
+          templateKey: templateKey,
+          channel: def.channel,
+          titleOrSubject: resetToDefault ? def.titleOrSubject : nextTitle,
+          body: resetToDefault ? def.body : nextBody,
+          isCustomized: !resetToDefault,
+          updatedBy: email,
+          updatedAt: nowStr
+        },
+        message: resetToDefault
+          ? `Reset template "${templateKey}" to default.`
+          : `Saved custom template "${templateKey}".`
+      };
+    });
+  });
+}
+
+/**
+ * Staff-Only RPC (v3.5.0): Returns read-only Applicant Summary counts by Approval state
+ * using readProjectsTable_({ includeInactive: true }) so Staff Operational Dashboard
+ * keeps project applicant metrics cleanly separated from booking-queue stats.
+ * @returns {Object} Result<T> envelope
+ */
+function apiGetStaffDashboardSummary() {
+  return executeRpc_(() => {
+    requireStaffAccess_();
+    const table = typeof readProjectsTable_ === 'function'
+      ? readProjectsTable_({ includeInactive: true })
+      : { rows: [] };
+    const rows = Array.isArray(table && table.rows) ? table.rows : [];
+    const byApproval = {};
+    rows.forEach(p => {
+      const raw = String((p && p.approval) || '').trim();
+      const label = raw || 'Unspecified';
+      byApproval[label] = (byApproval[label] || 0) + 1;
+    });
+    return {
+      data: {
+        applicantSummary: {
+          total: rows.length,
+          byApproval: byApproval
+        }
+      },
+      message: `Loaded applicant summary (${rows.length} project(s)).`
+    };
   });
 }

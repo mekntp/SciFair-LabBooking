@@ -803,12 +803,15 @@
     const navCalBtn = document.getElementById('navCalBtn');
     const navBookBtn = document.getElementById('navBookBtn');
     const navMyBookingsBtn = document.getElementById('navMyBookingsBtn');
+    const navDashboardBtn = document.getElementById('navDashboardBtn');
     const navApproveBtn = document.getElementById('navApproveBtn');
     const navChemPrepBtn = document.getElementById('navChemPrepBtn');
     const navBlockBtn = document.getElementById('navBlockBtn');
     const navLogsBtn = document.getElementById('navLogsBtn');
     const navStatsBtn = document.getElementById('navStatsBtn');
     const navProjectsBtn = document.getElementById('navProjectsBtn');
+    const navTemplatesBtn = document.getElementById('navTemplatesBtn');
+    const isAdminOnly = Boolean(showAdmin && String(APP_DATA.userRoleLabel || '').trim() === 'Admin');
 
     if (navWeekBtn && navWeekBtn.classList) navWeekBtn.classList.remove('hidden');
     if (navCalBtn) {
@@ -817,12 +820,14 @@
     }
     if (navBookBtn && navBookBtn.classList) navBookBtn.classList.toggle('hidden', isObserver);
     if (navMyBookingsBtn && navMyBookingsBtn.classList) navMyBookingsBtn.classList.toggle('hidden', isObserver || showAdmin);
+    if (navDashboardBtn && navDashboardBtn.classList) navDashboardBtn.classList.toggle('hidden', !showAdmin);
     if (navApproveBtn && navApproveBtn.classList) navApproveBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navChemPrepBtn && navChemPrepBtn.classList) navChemPrepBtn.classList.toggle('hidden', !showAdmin);
     if (navBlockBtn && navBlockBtn.classList) navBlockBtn.classList.toggle('hidden', !showAdmin);
     if (navLogsBtn && navLogsBtn.classList) navLogsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navStatsBtn && navStatsBtn.classList) navStatsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navProjectsBtn && navProjectsBtn.classList) navProjectsBtn.classList.toggle('hidden', !showAdmin);
+    if (navTemplatesBtn && navTemplatesBtn.classList) navTemplatesBtn.classList.toggle('hidden', !isAdminOnly);
 
     const projSel = document.getElementById('projectSelect');
     if (projSel && APP_DATA.projects && APP_DATA.projects.length > 0) {
@@ -872,17 +877,22 @@
     updateProjectBanner();
 
     const activeHiddenTab = (!showAdmin && (
+      (document.getElementById('staffDashboardTab') && !document.getElementById('staffDashboardTab').classList.contains('hidden')) ||
       (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden')) ||
       (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
       (document.getElementById('projectsTab') && !document.getElementById('projectsTab').classList.contains('hidden')) ||
+      (document.getElementById('adminTemplatesTab') && !document.getElementById('adminTemplatesTab').classList.contains('hidden')) ||
       (!isObserver && (
         (document.getElementById('approveTab') && !document.getElementById('approveTab').classList.contains('hidden')) ||
         (document.getElementById('logsTab') && !document.getElementById('logsTab').classList.contains('hidden')) ||
         (document.getElementById('statsTab') && !document.getElementById('statsTab').classList.contains('hidden'))
       ))
+    )) || (!isAdminOnly && (
+      document.getElementById('adminTemplatesTab') && !document.getElementById('adminTemplatesTab').classList.contains('hidden')
     )) || ((isObserver || showAdmin) && (
       document.getElementById('myBookingsTab') && !document.getElementById('myBookingsTab').classList.contains('hidden')
     )) || (isObserver && (
+      (document.getElementById('staffDashboardTab') && !document.getElementById('staffDashboardTab').classList.contains('hidden')) ||
       (document.getElementById('studentTab') && !document.getElementById('studentTab').classList.contains('hidden')) ||
       (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
       (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden'))
@@ -1101,15 +1111,17 @@
   }
 
   function switchTab(tabId, btn, opts) {
-    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab', 'projectsTab'].forEach(id => {
+    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'staffDashboardTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab', 'projectsTab', 'adminTemplatesTab'].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.classList) el.classList.add('hidden');
     });
     const target = document.getElementById(tabId);
     if (target && target.classList) target.classList.remove('hidden');
+    if (tabId === 'staffDashboardTab' && typeof loadStaffDashboard === 'function') loadStaffDashboard();
     if (tabId === 'chemPrepTab' && typeof renderChemicalPrep === 'function') renderChemicalPrep();
     if (tabId === 'taltTab' && typeof renderBookedLabClassList === 'function') renderBookedLabClassList();
     if (tabId === 'projectsTab' && typeof loadProjectsDirectory === 'function') loadProjectsDirectory();
+    if (tabId === 'adminTemplatesTab' && typeof loadAdminMessageTemplates === 'function') loadAdminMessageTemplates();
 
     document.querySelectorAll('.tab-btn').forEach(b => {
       if (b && b.classList) b.classList.remove('active');

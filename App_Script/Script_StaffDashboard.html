@@ -1,0 +1,296 @@
+<script>
+  /**
+   * @file Script_StaffDashboard.html
+   * @purpose Staff Operational Dashboard & Aggregated Waste-Collection Rollup (v3.5.0).
+   * @exports loadStaffDashboard, renderStaffDashboard, computeStaffWasteRollup, renderStaffWasteRollup, setStaffWasteRange
+   */
+  window.STAFF_DASH_APPLICANT_SUMMARY = null;
+  window.STAFF_WASTE_RANGE = 'DAILY';
+
+  function loadStaffDashboard(forceReload) {
+    if (!effectiveIsTalt() || isObserverView()) return;
+    renderStaffDashboard();
+    if (!forceReload && window.STAFF_DASH_APPLICANT_SUMMARY) {
+      renderApplicantSummaryTile();
+      return;
+    }
+    var box = document.getElementById('staffDashApplicantSummary');
+    if (box) box.textContent = 'Loading applicant summary...';
+    callServer('apiGetStaffDashboardSummary')
+      .then(function(res) {
+        if (res && res.ok && res.data && res.data.applicantSummary) {
+          window.STAFF_DASH_APPLICANT_SUMMARY = res.data.applicantSummary;
+          renderApplicantSummaryTile();
+        } else if (box) {
+          box.textContent = (res && res.message) || 'Unable to load applicant summary.';
+        }
+      })
+      .catch(function(err) {
+        if (box) box.textContent = (err && err.message) || 'Error loading applicant summary.';
+      });
+  }
+
+  function renderApplicantSummaryTile() {
+    var box = document.getElementById('staffDashApplicantSummary');
+    if (!box) return;
+    var summary = window.STAFF_DASH_APPLICANT_SUMMARY;
+    if (!summary) {
+      box.textContent = 'Click Refresh to load applicant summary.';
+      return;
+    }
+    var byApp = summary.byApproval || {};
+    var pills = [
+      '<span class="status-pill-btn">Total Projects: <b>' + Number(summary.total || 0) + '<\/b><\/span>'
+    ];
+    Object.keys(byApp).sort().forEach(function(label) {
+      pills.push('<span class="status-pill-btn">' + escapeHtml(label) + ': <b>' + Number(byApp[label] || 0) + '<\/b><\/span>');
+    });
+    box.innerHTML = pills.join(' ');
+  }
+
+  function computePendingAgeLabel(rec, todayStr) {
+    var ts = String(rec.timestamp || '').slice(0, 10);
+    if (!ts || !todayStr) return 'Pending';
+    var d1 = new Date(ts + 'T00:00:00');
+    var d2 = new Date(todayStr + 'T00:00:00');
+    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return 'Pending';
+    var days = Math.max(0, Math.round((d2.getTime() - d1.getTime()) / 86400000));
+    return days === 0 ? 'Today' : (days + 'd old');
+  }
+
+  function renderStaffDashboard() {
+    if (!effectiveIsTalt() || isObserverView()) return;
+    var todayStr = String((APP_DATA && APP_DATA.todayStr) || '');
+    var dateBadge = document.getElementById('staffDashDateBadge');
+    if (dateBadge) dateBadge.textContent = todayStr ? ('Today: ' + formatFrontendDate(todayStr)) : 'Today';
+
+    var allRecs = Array.isArray(APP_DATA && APP_DATA.allQueueRecords) ? APP_DATA.allQueueRecords : [];
+    var todayBookings = allRecs.filter(function(r) {
+      return r && r.date === todayStr && !String(r.bookingId || '').startsWith('BLK-') &&
+        r.status !== 'REJECTED' && r.status !== 'CANCELLED' && r.status !== 'EXPIRED';
+    }).sort(function(a, b) { return String(a.period || '').localeCompare(String(b.period || '')); });
+
+    var todayBlocks = allRecs.filter(function(r) {
+      return r && r.date === todayStr && String(r.bookingId || '').startsWith('BLK-');
+    }).sort(function(a, b) { return String(a.period || '').localeCompare(String(b.period || '')); });
+
+    var pendingList = allRecs.filter(function(r) {
+      return r && r.status === 'PENDING' && !String(r.bookingId || '').startsWith('BLK-');
+    });
+
+    var clarifyList = allRecs.filter(function(r) {
+      return r && r.status === 'NEEDS CLARIFICATION' && !String(r.bookingId || '').startsWith('BLK-');
+    });
+
+    var unbatchedChems = 0;
+    allRecs.forEach(function(r) {
+      if (!r || r.status !== 'APPROVED' || String(r.bookingId || '').startsWith('BLK-')) return;
+      (Array.isArray(r.chemicals) ? r.chemicals : []).forEach(function(ch) {
+        if (ch && isClientLabRequest(ch.fromLab) && ch.approval === 'Approved' && !ch.prepBatchId) {
+          var meta = typeof findClientChemMeta === 'function' ? findClientChemMeta(ch.name) : null;
+          if (meta && meta.maxConcValue != null && meta.maxConcUnit) unbatchedChems++;
+        }
+      });
+    });
+    var plannedBatches = (APP_DATA.chemicalPrepLogs || []).filter(function(b) {
+      return b && String(b.status || 'PLANNED').toUpperCase() === 'PLANNED';
+    }).length;
+
+    var kpiEl = document.getElementById('staffDashKpiStrip');
+    if (kpiEl) {
+      kpiEl.innerHTML =
+        '<div class="review-section-card" style="padding:10px;"><div style="font-size:11px; color:#64748b;">Today\'s Sessions<\/div><div style="font-size:20px; font-weight:800; color:#0f3d68;">' + todayBookings.length + '<\/div><\/div>' +
+        '<div class="review-section-card" style="padding:10px;"><div style="font-size:11px; color:#64748b;">Pending Approvals<\/div><div style="font-size:20px; font-weight:800; color:#b45309;">' + pendingList.length + '<\/div><\/div>' +
+        '<div class="review-section-card" style="padding:10px;"><div style="font-size:11px; color:#64748b;">Awaiting Clarification<\/div><div style="font-size:20px; font-weight:800; color:#7c3aed;">' + clarifyList.length + '<\/div><\/div>' +
+        '<div class="review-section-card" style="padding:10px;"><div style="font-size:11px; color:#64748b;">Chem Prep Tasks<\/div><div style="font-size:20px; font-weight:800; color:#0369a1;">' + unbatchedChems + ' unbatched / ' + plannedBatches + ' planned<\/div><\/div>' +
+        '<div class="review-section-card" style="padding:10px;"><div style="font-size:11px; color:#64748b;">Today\'s BLK- Classes<\/div><div style="font-size:20px; font-weight:800; color:#475569;">' + todayBlocks.length + '<\/div><\/div>';
+    }
+
+    var todayEl = document.getElementById('staffDashTodayBookings');
+    if (todayEl) {
+      if (todayBookings.length === 0) {
+        todayEl.innerHTML = '<div style="font-size:12px; color:#64748b;">No student lab bookings scheduled for today.<\/div>';
+      } else {
+        todayEl.innerHTML = '<ul style="margin:0; padding-left:16px; font-size:12.5px;">' + todayBookings.map(function(r) {
+          return ('<li style="margin-bottom:4px;"><b>' + escapeHtml(r.period) + '<\/b> &bull; ' + escapeHtml(r.labRoom || 'Room TBD') + ' &mdash; ' + escapeHtml(r.projectName) + ' <span class="status-tag ' + getStatusTagClass(r.status) + '">' + escapeHtml(r.status) + '<\/span><\/li>');
+        }).join('') + '<\/ul>';
+      }
+    }
+
+    var pendEl = document.getElementById('staffDashPendingApprovals');
+    if (pendEl) {
+      if (pendingList.length === 0) {
+        pendEl.innerHTML = '<div style="font-size:12px; color:#166534;">All caught up! Zero pending approvals.<\/div>';
+      } else {
+        pendEl.innerHTML = '<ul style="margin:0; padding-left:16px; font-size:12.5px;">' + pendingList.slice(0, 8).map(function(r) {
+          var age = computePendingAgeLabel(r, todayStr);
+          return ('<li style="margin-bottom:4px;"><b>' + escapeHtml(r.projectName) + '<\/b> (' + escapeHtml(formatFrontendDate(r.date)) + ' ' + escapeHtml(r.period) + ') &mdash; <span class="badge-chip">' + escapeHtml(age) + '<\/span><\/li>');
+        }).join('') + '<\/ul>';
+      }
+    }
+
+    var clarEl = document.getElementById('staffDashClarifications');
+    if (clarEl) {
+      if (clarifyList.length === 0) {
+        clarEl.innerHTML = '<div style="font-size:12px; color:#64748b;">No bookings awaiting student clarification.<\/div>';
+      } else {
+        clarEl.innerHTML = '<ul style="margin:0; padding-left:16px; font-size:12.5px;">' + clarifyList.slice(0, 8).map(function(r) {
+          return ('<li style="margin-bottom:4px;"><b>' + escapeHtml(r.projectName) + '<\/b> (' + escapeHtml(formatFrontendDate(r.date)) + ' ' + escapeHtml(r.period) + ') &bull; ' + escapeHtml(r.bookingId) + '<\/li>');
+        }).join('') + '<\/ul>';
+      }
+    }
+
+    var chemBlkEl = document.getElementById('staffDashChemAndBlocks');
+    if (chemBlkEl) {
+      var blkHtml = todayBlocks.length === 0
+        ? '<div style="font-size:12px; color:#64748b;">No BLK- Lab Class blocks scheduled today.<\/div>'
+        : ('<ul style="margin:4px 0 0 16px; font-size:12px;">' + todayBlocks.map(function(b) {
+            return ('<li><b>' + escapeHtml(b.period) + '<\/b> &bull; ' + escapeHtml(b.labRoom || '-') + ' &mdash; ' + escapeHtml(b.projectName || b.bookingId) + '<\/li>');
+          }).join('') + '<\/ul>');
+      chemBlkEl.innerHTML =
+        '<div style="font-size:12.5px; margin-bottom:8px;"><b>Chemical Prep:<\/b> ' + unbatchedChems + ' unbatched approved request(s), ' + plannedBatches + ' planned batch(es).<\/div>' +
+        '<div style="font-size:12.5px;"><b>Today\'s Lab Class Blocks (' + todayBlocks.length + '):<\/b>' + blkHtml + '<\/div>';
+    }
+
+    renderApplicantSummaryTile();
+    renderStaffWasteRollup();
+  }
+
+  function parseWasteItemsForRollup(rawWaste) {
+    if (!rawWaste) return [];
+    if (Array.isArray(rawWaste)) return rawWaste;
+    if (typeof rawWaste === 'string') {
+      var trimmed = rawWaste.trim();
+      if (!trimmed || trimmed === '-' || trimmed.toLowerCase() === 'none') return [];
+      if (trimmed.charAt(0) === '[') {
+        try {
+          var parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) return parsed;
+        } catch (e) {}
+      }
+      return [{ waste: trimmed, treatment: '', disposal: '' }];
+    }
+    return [];
+  }
+
+  function computeStaffWasteRollup(records, todayStr, rangeMode) {
+    var mode = String(rangeMode || 'DAILY').toUpperCase();
+    var startDate = todayStr || '';
+    var endDate = startDate;
+    if (mode === 'WEEKLY' && startDate) {
+      var dt = new Date(startDate + 'T00:00:00');
+      if (!isNaN(dt.getTime())) {
+        dt.setDate(dt.getDate() + 6);
+        endDate = dt.toISOString().slice(0, 10);
+      }
+    }
+    var grouped = {};
+    (Array.isArray(records) ? records : []).forEach(function(rec) {
+      if (!rec || String(rec.bookingId || '').startsWith('BLK-')) return;
+      if (rec.status !== 'APPROVED' && rec.status !== 'PENDING') return;
+      if (startDate && rec.date) {
+        if (mode === 'DAILY' && rec.date !== startDate) return;
+        if (mode === 'WEEKLY' && (rec.date < startDate || rec.date > endDate)) return;
+      }
+      var items = parseWasteItemsForRollup(rec.wasteDisposal);
+      items.forEach(function(it) {
+        var wasteName = String((it && (it.waste || it.name || it.type)) || '').trim();
+        if (!wasteName || wasteName === '-') return;
+        var treatment = String((it && (it.treatment || it.neutralization)) || '').trim();
+        var disposal = String((it && (it.disposal || it.category || it.stream)) || 'General Lab Waste').trim() || 'General Lab Waste';
+        var room = String(rec.labRoom || 'Room TBD').trim() || 'Room TBD';
+        var key = [rec.date || '', room, disposal.toLowerCase(), wasteName.toLowerCase()].join('|');
+        if (!grouped[key]) {
+          grouped[key] = {
+            date: rec.date || '',
+            room: room,
+            stream: disposal,
+            waste: wasteName,
+            treatment: treatment,
+            count: 0,
+            bookings: []
+          };
+        }
+        grouped[key].count++;
+        grouped[key].bookings.push(rec.projectId || rec.bookingId || rec.projectName);
+      });
+    });
+    return Object.values(grouped).sort(function(a, b) {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      if (a.room !== b.room) return a.room.localeCompare(b.room);
+      return a.stream.localeCompare(b.stream);
+    });
+  }
+
+  function setStaffWasteRange(rangeMode) {
+    window.STAFF_WASTE_RANGE = String(rangeMode || 'DAILY').toUpperCase();
+    var dBtn = document.getElementById('wasteRangeDailyBtn');
+    var wBtn = document.getElementById('wasteRangeWeeklyBtn');
+    if (dBtn) dBtn.className = window.STAFF_WASTE_RANGE === 'DAILY' ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact';
+    if (wBtn) wBtn.className = window.STAFF_WASTE_RANGE === 'WEEKLY' ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact';
+    renderStaffWasteRollup();
+  }
+
+  function renderStaffWasteRollup() {
+    var box = document.getElementById('staffDashWasteRollup');
+    if (!box) return;
+    var todayStr = String((APP_DATA && APP_DATA.todayStr) || '');
+    var rows = computeStaffWasteRollup(APP_DATA && APP_DATA.allQueueRecords, todayStr, window.STAFF_WASTE_RANGE);
+    if (rows.length === 0) {
+      box.innerHTML = '<div style="font-size:12px; color:#64748b;">No waste disposal streams recorded for the selected ' + escapeHtml(window.STAFF_WASTE_RANGE.toLowerCase()) + ' window.<\/div>';
+      return;
+    }
+    var trHtml = rows.map(function(r) {
+      return (
+        '<tr>' +
+          '<td style="white-space:nowrap;">' + escapeHtml(formatFrontendDate(r.date)) + '<\/td>' +
+          '<td style="white-space:nowrap;"><b>' + escapeHtml(r.room) + '<\/b><\/td>' +
+          '<td><span class="badge-chip">' + escapeHtml(r.stream) + '<\/span><\/td>' +
+          '<td>' + escapeHtml(r.waste) + (r.treatment ? (' <span style="color:#64748b; font-size:11px;">(Treatment: ' + escapeHtml(r.treatment) + ')<\/span>') : '') + '<\/td>' +
+          '<td><b>' + r.count + '<\/b> (' + escapeHtml(r.bookings.join(', ')) + ')<\/td>' +
+        '<\/tr>'
+      );
+    }).join('');
+    box.innerHTML =
+      '<div class="table-responsive"><table style="width:100%; font-size:12px;">' +
+      '<thead><tr><th>Date<\/th><th>Room<\/th><th>Waste Stream / Disposal<\/th><th>Waste Material<\/th><th>Groups<\/th><\/tr><\/thead>' +
+      '<tbody>' + trHtml + '<\/tbody><\/table><\/div>';
+  }
+
+  function bindStaffDashboardDelegation() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    if (typeof window !== 'undefined' && window.__STAFF_DASHBOARD_BOUND__) return;
+    if (typeof window !== 'undefined') window.__STAFF_DASHBOARD_BOUND__ = true;
+
+    document.addEventListener('click', function(ev) {
+      var cur = ev && ev.target;
+      while (cur) {
+        var act = (cur.getAttribute && cur.getAttribute('data-action')) || (cur.dataset && cur.dataset.action) || '';
+        if (act) {
+          if (act === 'refresh-staff-dashboard') {
+            loadStaffDashboard(true);
+          } else if (act === 'dash-jump-tab') {
+            var tabId = (cur.getAttribute && cur.getAttribute('data-tab')) || (cur.dataset && cur.dataset.tab) || '';
+            var btnMap = {
+              calTab: 'navCalBtn',
+              approveTab: 'navApproveBtn',
+              logsTab: 'navLogsBtn',
+              chemPrepTab: 'navChemPrepBtn',
+              projectsTab: 'navProjectsBtn'
+            };
+            if (tabId && typeof switchTab === 'function') {
+              switchTab(tabId, document.getElementById(btnMap[tabId] || ''));
+            }
+          } else if (act === 'set-waste-range') {
+            var rng = (cur.getAttribute && cur.getAttribute('data-range')) || (cur.dataset && cur.dataset.range) || 'DAILY';
+            setStaffWasteRange(rng);
+          }
+          return;
+        }
+        cur = cur.parentElement || null;
+      }
+    });
+  }
+
+  bindStaffDashboardDelegation();
+</script>

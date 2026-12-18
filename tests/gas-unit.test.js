@@ -21,7 +21,8 @@ const suites = [
   'v340-hardening.test.js',
   'f15-projects-directory.test.js',
   'v342-queue-foundation.test.js',
-  'v343-outbox-perf.test.js'
+  'v343-outbox-perf.test.js',
+  'v350-ops-features.test.js'
 ];
 
 const failures = [];

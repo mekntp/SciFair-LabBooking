@@ -56,6 +56,7 @@
       <span>My Bookings</span>
       <span id="myClarifyBadgePill" class="tab-clarify-pill hidden">0 Clarify</span>
     </button>
+    <button class="tab-btn hidden" id="navDashboardBtn" onclick="switchTab('staffDashboardTab', this)">Dashboard</button>
     <button class="tab-btn hidden" id="navApproveBtn" onclick="switchTab('approveTab', this)">Approval Queue (<span id="pendingCountBadge">0</span>)</button>
     <button class="tab-btn hidden" id="navChemPrepBtn" onclick="switchTab('chemPrepTab', this)">Chemical Prep (<span id="chemPrepCountBadge">0</span>)</button>
     <button class="tab-btn hidden" id="navBlockBtn" onclick="switchTab('taltTab', this)">Block Out Lab Class</button>
@@ -65,6 +66,7 @@
     </button>
     <button class="tab-btn hidden" id="navStatsBtn" onclick="switchTab('statsTab', this)">Stats</button>
     <button class="tab-btn hidden" id="navProjectsBtn" onclick="switchTab('projectsTab', this)">All Projects</button>
+    <button class="tab-btn hidden" id="navTemplatesBtn" onclick="switchTab('adminTemplatesTab', this)">Message Templates</button>
   </div>
 
   <div id="activeProjectPillWrap" class="project-pill-wrap hidden">

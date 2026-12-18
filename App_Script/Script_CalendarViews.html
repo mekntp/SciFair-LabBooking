@@ -955,6 +955,69 @@
     renderMyBookings();
   }
 
+  function buildBookingProgressTrackerHtml(r) {
+    const st = String(r.status || 'PENDING').trim().toUpperCase();
+    const isRejected = st === 'REJECTED';
+    const isExpired = st === 'EXPIRED';
+    const isCancelled = st === 'CANCELLED';
+    const isClarify = st === 'NEEDS CLARIFICATION';
+    const isApproved = st === 'APPROVED';
+
+    const steps = [
+      { label: 'Submitted', state: 'done' },
+      { label: 'Under Review', state: st === 'PENDING' ? 'active' : 'done' },
+      {
+        label: 'Clarification',
+        state: isClarify ? 'active-warn' : (isApproved ? 'done' : 'idle')
+      },
+      {
+        label: isRejected ? 'Rejected' : (isExpired ? 'Expired' : (isCancelled ? 'Cancelled' : 'Approved')),
+        state: isApproved ? 'done' : ((isRejected || isExpired || isCancelled) ? 'active-err' : 'idle')
+      }
+    ];
+
+    const stepHtml = steps.map(function(s, idx) {
+      const bg = s.state === 'done' ? '#dcfce7'
+        : s.state === 'active' ? '#dbeafe'
+        : s.state === 'active-warn' ? '#fef3c7'
+        : s.state === 'active-err' ? '#fee2e2' : '#f1f5f9';
+      const fg = s.state === 'done' ? '#166534'
+        : s.state === 'active' ? '#1e40af'
+        : s.state === 'active-warn' ? '#92400e'
+        : s.state === 'active-err' ? '#991b1b' : '#64748b';
+      const icon = s.state === 'done' ? '\u2713 ' : (s.state === 'active' || s.state === 'active-warn' ? '\u25cf ' : '');
+      const arrow = idx < steps.length - 1 ? '<span style="color:#94a3b8; font-size:11px;">&rarr;<\/span>' : '';
+      return ('<span style="display:inline-flex; align-items:center; gap:3px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; background:' + bg + '; color:' + fg + ';">' + icon + escapeHtml(s.label) + '<\/span>' + arrow);
+    }).join(' ');
+
+    const nextAction = isClarify
+      ? 'Reply to lab clarification'
+      : isApproved
+        ? ('Ready for lab session in ' + (r.labRoom || 'assigned lab room'))
+        : isRejected
+          ? 'Review staff feedback and submit a revised booking if needed'
+          : isExpired
+            ? 'Booking expired \u2014 use Book Again to reserve a new slot'
+            : isCancelled
+              ? 'Booking cancelled \u2014 use Book Again if needed'
+              : 'Awaiting TALT review';
+
+    const calloutBg = isClarify ? '#fffbeb' : isApproved ? '#f0fdf4' : (isRejected || isExpired || isCancelled) ? '#fef2f2' : '#eff6ff';
+    const calloutBorder = isClarify ? '#f59e0b' : isApproved ? '#16a34a' : (isRejected || isExpired || isCancelled) ? '#dc2626' : '#2563eb';
+    const fbText = String(r.feedback || r.taltFeedback || '').trim();
+    const fbHtml = fbText
+      ? ('<div style="font-size:11.5px; color:#334155; margin-top:4px;"><strong>Latest Staff Feedback:<\/strong> ' + escapeHtml(fbText) + '<\/div>')
+      : '';
+
+    return (
+      '<div class="booking-progress-tracker" style="margin-top:6px; padding:6px 8px; background:' + calloutBg + '; border-left:3px solid ' + calloutBorder + '; border-radius:6px;">' +
+        '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-bottom:4px;">' + stepHtml + '<\/div>' +
+        '<div style="font-size:11.5px; color:#0f172a;"><strong>Next Action:<\/strong> ' + escapeHtml(nextAction) + '<\/div>' +
+        fbHtml +
+      '<\/div>'
+    );
+  }
+
   function renderMyBookings() {
     const tbody = document.getElementById('myBookingsBody');
     const pill = document.getElementById('myClarifyBadgePill');
@@ -1008,7 +1071,8 @@
         : r.status === 'REJECTED' ? 'badge-rejected' : 'badge-pending';
       const btnText = r.status === 'NEEDS CLARIFICATION' ? 'Answer Clarify' : 'View Details';
       const btnCls = r.status === 'NEEDS CLARIFICATION' ? 'btn btn-warn' : 'btn btn-secondary';
-      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "<\/td>\n        <td>" + (escapeHtml(r.projectName)) + "<\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-badge " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + "\" style=\"padding:5px 10px; min-height:32px; font-size:12px;\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary\" style=\"padding:5px 9px; min-height:32px; font-size:12px;\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>");
+      const trackerHtml = buildBookingProgressTrackerHtml(r);
+      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "<\/td>\n        <td><strong>" + (escapeHtml(r.projectName)) + "<\/strong>" + (trackerHtml) + "<\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-badge " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + "\" style=\"padding:5px 10px; min-height:32px; font-size:12px;\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary\" style=\"padding:5px 9px; min-height:32px; font-size:12px;\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>");
     }).join('');
   }
 </script>

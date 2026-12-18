@@ -415,7 +415,7 @@ function runV340HardeningTests() {
     assert.deepStrictEqual(env.deletedTriggers, ['onBackendEdit', 'sendDailyTaltDigest'], 'Must delete ONLY managed triggers');
     assert(!env.deletedTriggers.includes('customExternalSyncJob'));
     assert(!env.deletedTriggers.includes('nightlyBackupToVault'));
-    assert.deepStrictEqual(env.createdTriggers, ['onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest', 'drainOutbox', 'reconcileOrphanDocTabs']);
+    assert.deepStrictEqual(env.createdTriggers, ['onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest', 'drainOutbox', 'reconcileOrphanDocTabs', 'runNightlySelfAudit']);
 
     // Manual edit of Queue row 3 (t.bookAlpha) to APPROVED while room/supervisor blank & item still Pending -> reverted under lock!
     env.lockEvents.length = 0;

@@ -292,6 +292,78 @@
     }
   }
 
+  function suggestBestSupervisorForSlot(dateStr, period, excludeRowNum) {
+    const taltList = (APP_DATA && Array.isArray(APP_DATA.taltRadioList)) ? APP_DATA.taltRadioList : [];
+    if (taltList.length === 0) return null;
+    const occ = computeSlotOccupancyCounts(dateStr, period, excludeRowNum);
+    const dailyLoads = {};
+    (APP_DATA.allQueueRecords || []).forEach(function(rec) {
+      if (!rec || rec.date !== dateStr) return;
+      if (excludeRowNum && Number(rec.rowNum) === Number(excludeRowNum)) return;
+      if (rec.status === 'REJECTED' || rec.status === 'CANCELLED' || rec.status === 'EXPIRED') return;
+      const supRaw = String(rec.supervisor || '').trim();
+      if (!supRaw) return;
+      const supDisp = String(getSupervisorDisplayName(supRaw) || supRaw).toLowerCase();
+      dailyLoads[supDisp] = (dailyLoads[supDisp] || 0) + 1;
+      dailyLoads[supRaw.toLowerCase()] = (dailyLoads[supRaw.toLowerCase()] || 0) + 1;
+    });
+
+    const candidates = [];
+    taltList.forEach(function(tName, idx) {
+      const supVal = getSupervisorDisplayName(tName) || tName;
+      const k1 = supVal.toLowerCase();
+      const k2 = String(tName || '').toLowerCase();
+      const slotCount = (occ.supCounts && (occ.supCounts[k1] || occ.supCounts[k2])) || 0;
+      const blkConflict = (occ.labClassSupMap && (occ.labClassSupMap[k1] || occ.labClassSupMap[k2])) || '';
+      if (slotCount > 0 || blkConflict) return;
+      const dayLoad = Math.max(dailyLoads[k1] || 0, dailyLoads[k2] || 0);
+      candidates.push({
+        name: tName,
+        displayName: supVal,
+        dailyLoad: dayLoad,
+        orderIdx: idx
+      });
+    });
+
+    candidates.sort(function(a, b) {
+      if (a.dailyLoad !== b.dailyLoad) return a.dailyLoad - b.dailyLoad;
+      return a.orderIdx - b.orderIdx;
+    });
+
+    if (candidates.length === 0) return null;
+    return {
+      supervisor: candidates[0].name,
+      displayName: candidates[0].displayName,
+      dailyLoad: candidates[0].dailyLoad,
+      rankedCandidates: candidates
+    };
+  }
+
+  function applyAutoSuggestSupervisor() {
+    const rowEl = document.getElementById('revRowNum');
+    const rowNum = rowEl ? Number(rowEl.value) : 0;
+    const item = (APP_DATA.pendingQueue || []).find(function(x) { return Number(x.rowNum) === rowNum; }) ||
+      (APP_DATA.allQueueRecords || []).find(function(x) { return Number(x.rowNum) === rowNum; });
+    if (!item) return;
+    const suggestion = suggestBestSupervisorForSlot(item.date, item.period, rowNum);
+    if (!suggestion) {
+      showToast('All TALT supervisors have a conflict in this slot. Consider assigning a Teacher.', 'warn', 6000);
+      return;
+    }
+    const radios = document.querySelectorAll('#revSupRadios input[name="revSupRadio"]');
+    let matched = false;
+    Array.from(radios).forEach(function(r) {
+      if (String(r.value || '').trim().toLowerCase() === String(suggestion.displayName || '').trim().toLowerCase()) {
+        r.checked = true;
+        matched = true;
+      }
+    });
+    if (matched) {
+      onReviewSupRadioChange(suggestion.displayName);
+      showToast(('Auto-suggested ' + suggestion.displayName + ' (' + suggestion.dailyLoad + ' session(s) today, conflict-free)'), 'success', 5000);
+    }
+  }
+
   function openReviewBookingModal(rowNum) {
     if (isObserverView()) {
       openObserverQueueDetail(rowNum);
@@ -2072,6 +2144,8 @@
 
     const showPendingEl = document.getElementById('chemPrepShowPendingCheck');
     const showPending = Boolean(showPendingEl && showPendingEl.checked);
+    const statusFilterEl = document.getElementById('chemPrepStatusFilter');
+    const statusFilter = statusFilterEl ? String(statusFilterEl.value || 'ACTIVE').toUpperCase() : 'ACTIVE';
     const searchEl = document.getElementById('chemPrepSearchInput');
     const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
 
@@ -2126,6 +2200,7 @@
           chemIdx: chemIdx,
           itemKey: itemKey,
           bookingId: rec.bookingId,
+          projectId: rec.projectId || '',
           projectName: rec.projectName,
           grade: rec.grade,
           date: rec.date,
@@ -2159,6 +2234,11 @@
 
     (APP_DATA.chemicalPrepLogs || []).forEach(log => {
       if (!log || !log.chemicalName) return;
+      const st = String(log.status || 'PLANNED').toUpperCase();
+      if (statusFilter === 'ACTIVE' && st === 'CANCELLED') return;
+      if (statusFilter === 'PLANNED' && st !== 'PLANNED') return;
+      if (statusFilter === 'COMPLETED' && st !== 'COMPLETED') return;
+      if (statusFilter === 'CANCELLED' && st !== 'CANCELLED') return;
       const g = ensureGroup(log.chemicalName, null);
       g.lockedBatches.push(log);
     });
@@ -2189,12 +2269,15 @@
 
     if (summaryEl) {
       const activeChems = Object.values(groupsMap).filter(g => g.activeItems.length > 0).length;
-      const lockedTotal = (APP_DATA.chemicalPrepLogs || []).length;
+      const allLogs = APP_DATA.chemicalPrepLogs || [];
+      const plannedCount = allLogs.filter(b => String(b.status || 'PLANNED').toUpperCase() === 'PLANNED').length;
+      const completedCount = allLogs.filter(b => String(b.status || '').toUpperCase() === 'COMPLETED').length;
       summaryEl.innerHTML =
         ("<span class=\"status-pill-btn\">\ud83e\uddea Chemicals to Prepare: <b>" + (activeChems) + "<\/b><\/span>") +
         ("<span class=\"status-pill-btn\">\u2705 Approved Unprepped Requests: <b>" + (totalActiveRequests) + "<\/b><\/span>") +
-        ("<span class=\"status-pill-btn\">\u23f3 Pending Requests (Unapproved): <b>" + (totalPendingRequests) + "<\/b><\/span>") +
-        ("<span class=\"status-pill-btn\">\ud83d\udd12 Logged Prep Batches: <b>" + (lockedTotal) + "<\/b><\/span>");
+        ("<span class=\"status-pill-btn\">\u23f3 Pending Forecast: <b>" + (totalPendingRequests) + "<\/b><\/span>") +
+        ("<span class=\"status-pill-btn\">\ud83d\udccb Planned Batches: <b>" + (plannedCount) + "<\/b><\/span>") +
+        ("<span class=\"status-pill-btn\">\u2713 Completed Batches: <b>" + (completedCount) + "<\/b><\/span>");
     }
 
     if (allGroups.length === 0) {
@@ -2203,6 +2286,47 @@
     }
 
     container.innerHTML = allGroups.map((g, gIdx) => renderSingleChemPrepCardHtml(g, gIdx)).join('');
+  }
+
+  function enrichChemSplitRequest(rq) {
+    const rec = (APP_DATA.allQueueRecords || []).find(r =>
+      (rq.bookingId && r.bookingId === rq.bookingId) || (rq.rowNum && Number(r.rowNum) === Number(rq.rowNum))
+    );
+    const labRoom = String(rq.labRoom || (rec && rec.labRoom) || 'Room TBD').trim() || 'Room TBD';
+    const projectId = String(rq.projectId || (rec && rec.projectId) || rq.bookingId || '-').trim();
+    const projectName = String(rq.projectName || (rec && rec.projectName) || '-').trim();
+    const volVal = rq.reqVolMl !== undefined ? rq.reqVolMl : (rq.qty !== undefined ? rq.qty : 0);
+    const unitVal = String(rq.unit || 'mL').trim();
+    const concStr = rq.reqConc ? ("" + (rq.reqConc) + " " + (rq.reqUnit || '')).trim() : String(rq.concentration || '').trim();
+    return {
+      bookingId: String(rq.bookingId || (rec && rec.bookingId) || ''),
+      rowNum: Number(rq.rowNum || (rec && rec.rowNum) || 0),
+      projectId: projectId,
+      projectName: projectName,
+      labRoom: labRoom,
+      date: String(rq.date || (rec && rec.date) || ''),
+      period: String(rq.period || (rec && rec.period) || ''),
+      volVal: volVal,
+      unitVal: unitVal,
+      concStr: concStr,
+      maxEqVolMl: Number(rq.maxEqVolMl) || 0
+    };
+  }
+
+  function buildChemSplitBreakdownHtml(rawItems, titleLabel) {
+    const items = (Array.isArray(rawItems) ? rawItems : []).map(enrichChemSplitRequest);
+    if (items.length === 0) return '';
+    const roomCounts = {};
+    items.forEach(it => {
+      const rm = it.labRoom || 'Room TBD';
+      roomCounts[rm] = (roomCounts[rm] || 0) + 1;
+    });
+    const roomSummaryPills = Object.keys(roomCounts).sort().map(rm => {
+      const cnt = roomCounts[rm];
+      return ("<span class=\"badge-chip\" style=\"background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;\">" + (escapeHtml(rm)) + ": " + (cnt) + " group" + (cnt === 1 ? '' : 's') + "<\/span>");
+    }).join(' ');
+    const rowsHtml = items.map(it => ("\n        <tr>\n          <td style=\"font-weight:700; white-space:nowrap;\"><button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(it.bookingId || '')) + "\" data-rownum=\"" + (Number(it.rowNum || 0)) + "\">" + (escapeHtml(it.projectId)) + "<\/button><\/td>\n          <td>" + (escapeHtml(it.projectName)) + " <span style=\"color:#64748b; font-size:11px;\">(" + (escapeHtml(formatFrontendDate(it.date))) + " " + (escapeHtml(it.period)) + ")<\/span><\/td>\n          <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(it.labRoom)) + "<\/b><\/td>\n          <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(String(it.volVal))) + " " + (escapeHtml(it.unitVal)) + "<\/b>" + (it.concStr ? (" @ " + (escapeHtml(it.concStr))) : '') + "<\/td>\n          <td style=\"white-space:nowrap; color:#0369a1; font-weight:700;\">" + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL stock<\/td>\n        <\/tr>\n      ")).join('');
+    return ("\n      <div class=\"chem-split-breakdown\" style=\"margin-top:8px; padding:8px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;\">\n        <div style=\"display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;\">\n          <span style=\"font-size:12px; font-weight:800; color:#0f3d68;\">\ud83d\udce6 " + (escapeHtml(titleLabel || 'Split & Distribution Breakdown')) + " (" + (items.length) + " group" + (items.length === 1 ? '' : 's') + ")<\/span>\n          <div style=\"display:flex; gap:6px; flex-wrap:wrap;\">" + (roomSummaryPills) + "<\/div>\n        <\/div>\n        <div class=\"table-responsive\">\n          <table style=\"width:100%; font-size:12px;\">\n            <thead><tr><th>Project ID<\/th><th>Project / Slot<\/th><th>Floor / Lab Room<\/th><th>Required Portion<\/th><th>Stock Eq.<\/th><\/tr><\/thead>\n            <tbody>" + (rowsHtml) + "<\/tbody>\n          <\/table>\n        <\/div>\n      <\/div>\n    ");
   }
 
   function renderSingleChemPrepCardHtml(g, gIdx) {
@@ -2226,11 +2350,26 @@
 
     let lockedHtml = '';
     if (g.lockedBatches.length > 0) {
-      lockedHtml = ("<div class=\"chem-prep-block-title\">Prepared &amp; Locked Batches (" + (g.lockedBatches.length) + ")<\/div>") +
+      lockedHtml = ("<div class=\"chem-prep-block-title\">Logged Preparation Batches (" + (g.lockedBatches.length) + ")<\/div>") +
         g.lockedBatches.map(b => {
+          const bStatus = String(b.status || 'PLANNED').toUpperCase();
+          const statusTagClass = bStatus === 'COMPLETED' ? 'st-APPROVED' : (bStatus === 'CANCELLED' ? 'st-REJECTED' : 'st-PENDING');
+          const statusIcon = bStatus === 'COMPLETED' ? '\u2713 ' : (bStatus === 'CANCELLED' ? '\ud83d\udeab ' : '\ud83d\udccb ');
           const reqs = Array.isArray(b.includedRequests) ? b.includedRequests : [];
-          const reqRows = reqs.map(rq => ("\n            <li class=\"chem-prep-item-row locked\">\n              <div class=\"chem-prep-item-left\">\n                <input type=\"checkbox\" checked disabled title=\"Locked in " + (escapeHtml(b.batchId)) + "\">\n                <div>\n                  <button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(rq.bookingId)) + "\" data-rownum=\"" + (Number(rq.rowNum || 0)) + "\">" + (escapeHtml(rq.bookingId)) + " &bull; " + (escapeHtml(rq.projectName || '-')) + "<\/button>\n                  <span style=\"color:#64748b; font-size:11.5px;\">(" + (escapeHtml(formatFrontendDate(rq.date || ''))) + " " + (escapeHtml(rq.period || '')) + ")<\/span>\n                <\/div>\n              <\/div>\n              <div style=\"font-size:12px;\">\n                Requested <b>" + (escapeHtml(String(rq.reqVolMl || 0))) + "mL<\/b> of <b>" + (escapeHtml(String(rq.reqConc || ''))) + (escapeHtml(rq.reqUnit || '')) + "<\/b>\n                &rarr; <b>" + (escapeHtml(formatCompactClientNum(rq.maxEqVolMl || 0))) + "mL<\/b> max conc\n              <\/div>\n            <\/li>\n          ")).join('');
-          return ("\n            <div class=\"chem-prep-locked-batch\">\n              <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px;\">\n                <div><span class=\"status-tag st-APPROVED\">\u2713 " + (escapeHtml(b.batchId)) + "<\/span> <b>" + (escapeHtml(b.soluteUsedText || '')) + "<\/b> in <b>" + (escapeHtml(b.flaskSplit || '')) + "<\/b><\/div>\n                <div style=\"color:#64748b;\">Prepared " + (escapeHtml(b.preparedAt || '')) + " by " + (escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')) + "<\/div>\n              <\/div>\n              <div style=\"font-size:11.5px; color:#334155; margin-bottom:6px;\">" + (escapeHtml(b.prepNote || '')) + "<\/div>\n              <ul class=\"chem-prep-list\">" + (reqRows) + "<\/ul>\n            <\/div>\n          ");
+          const splitHtml = buildChemSplitBreakdownHtml(reqs, 'Split & Distribution Breakdown');
+          const completedMeta = (bStatus === 'COMPLETED' && (b.completedBy || b.completedAt))
+            ? (" &bull; Completed " + (escapeHtml(b.completedAt || '')) + " by " + (escapeHtml(getSupervisorDisplayName(b.completedBy || '') || b.completedBy || '')))
+            : '';
+          const actionBtns = bStatus === 'CANCELLED'
+            ? ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" data-action=\"print-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\ud83d\udda8\ufe0f Print Split<\/button>")
+            : ((bStatus === 'PLANNED'
+                ? ("<button type=\"button\" class=\"btn btn-primary btn-compact\" data-action=\"complete-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\u2713 Confirm Completed<\/button> ")
+                : '') +
+              ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" data-action=\"edit-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\u270f\ufe0f Edit<\/button> ") +
+              ("<button type=\"button\" class=\"btn btn-danger btn-compact\" data-action=\"cancel-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\ud83d\udeab Cancel &amp; Unlock<\/button> ") +
+              ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" data-action=\"print-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\ud83d\udda8\ufe0f Print Split<\/button>"));
+
+          return ("\n            <div class=\"chem-prep-locked-batch\" style=\"" + (bStatus === 'CANCELLED' ? 'opacity:0.68;' : '') + "\">\n              <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px; align-items:center;\">\n                <div><span class=\"status-tag " + (statusTagClass) + "\">" + (statusIcon) + (escapeHtml(bStatus)) + " &bull; " + (escapeHtml(b.batchId)) + "<\/span> <b>" + (escapeHtml(b.soluteUsedText || '')) + "<\/b> in <b>" + (escapeHtml(b.flaskSplit || '')) + "<\/b><\/div>\n                <div style=\"color:#64748b;\">Logged " + (escapeHtml(b.preparedAt || '')) + " by " + (escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')) + (completedMeta) + "<\/div>\n              <\/div>\n              <div style=\"font-size:11.5px; color:#334155; margin-bottom:6px;\">" + (escapeHtml(b.prepNote || '')) + "<\/div>\n              <div style=\"display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;\">" + (actionBtns) + "<\/div>\n              " + (splitHtml) + "\n            <\/div>\n          ");
         }).join('');
     }
 
@@ -2245,16 +2384,17 @@
         const splitExtra = batchCalc.perFlaskBreakdown.length > 1
           ? ("<div style=\"margin-top:4px; font-size:12px;\"><b>Per-Flask Breakdown:<\/b> " + (escapeHtml(batchCalc.perFlaskBreakdown.join('  +  '))) + "<\/div>")
           : '';
-        recipeBoxHtml = ("\n          <div class=\"chem-prep-recipe-box\">\n            <div style=\"display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;\">\n              <div><b>Prepared Solution Target:<\/b> " + (escapeHtml(batchCalc.flaskSplitLabel)) + " flask" + (batchCalc.flasks.length > 1 ? 's' : '') + " (= " + (escapeHtml(batchCalc.maxConcLabel)) + " " + (escapeHtml(batchCalc.formula)) + ")<\/div>\n              <div><b>Total Actual Usage:<\/b> " + (escapeHtml(formatCompactClientNum(batchCalc.totalUsageMl))) + " mL &nbsp;|&nbsp; <b>Remaining:<\/b> " + (escapeHtml(formatCompactClientNum(batchCalc.remainingMl))) + " mL<\/div>\n            <\/div>\n            <div style=\"margin-top:4px;\"><b>TALT Measure:<\/b> <span style=\"font-size:13.5px; font-weight:800; color:#0f3d68;\">" + (escapeHtml(batchCalc.soluteUsedText)) + "<\/span><\/div>\n            " + (splitExtra) + "\n            <div style=\"margin-top:4px; font-size:11.5px; color:#334155;\"><i>Note: " + (escapeHtml(batchCalc.prepNote)) + "<\/i><\/div>\n          <\/div>\n        ");
+        const previewSplitHtml = buildChemSplitBreakdownHtml(selectedActive, 'Planned Split & Distribution Preview');
+        recipeBoxHtml = ("\n          <div class=\"chem-prep-recipe-box\">\n            <div style=\"display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;\">\n              <div><b>Prepared Solution Target:<\/b> " + (escapeHtml(batchCalc.flaskSplitLabel)) + " flask" + (batchCalc.flasks.length > 1 ? 's' : '') + " (= " + (escapeHtml(batchCalc.maxConcLabel)) + " " + (escapeHtml(batchCalc.formula)) + ")<\/div>\n              <div><b>Total Actual Usage:<\/b> " + (escapeHtml(formatCompactClientNum(batchCalc.totalUsageMl))) + " mL &nbsp;|&nbsp; <b>Remaining:<\/b> " + (escapeHtml(formatCompactClientNum(batchCalc.remainingMl))) + " mL<\/div>\n            <\/div>\n            <div style=\"margin-top:4px;\"><b>TALT Measure:<\/b> <span style=\"font-size:13.5px; font-weight:800; color:#0f3d68;\">" + (escapeHtml(batchCalc.soluteUsedText)) + "<\/span><\/div>\n            " + (splitExtra) + "\n            <div style=\"margin-top:4px; font-size:11.5px; color:#334155;\"><i>Note: " + (escapeHtml(batchCalc.prepNote)) + "<\/i><\/div>\n            " + (previewSplitHtml) + "\n          <\/div>\n        ");
       }
 
       const activeRowsHtml = g.activeItems.map(it => {
         const checkedAttr = selSet.has(it.itemKey) ? 'checked' : '';
-        return ("\n          <li class=\"chem-prep-item-row\">\n            <div class=\"chem-prep-item-left\">\n              <input type=\"checkbox\" class=\"chem-prep-check\" " + (checkedAttr) + " data-action=\"toggle-chem-prep-item\" data-group-idx=\"" + (Number(gIdx)) + "\" data-item-key=\"" + (escapeHtml(it.itemKey)) + "\">\n              <div>\n                <button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(it.bookingId)) + "\" data-rownum=\"" + (Number(it.rowNum || 0)) + "\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n                <div style=\"font-size:11.5px; color:#64748b;\">" + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ") &bull; " + (escapeHtml(it.labRoom || 'Room TBD')) + "<\/div>\n              <\/div>\n            <\/div>\n            <div style=\"text-align:right; font-size:12px;\">\n              <div>Requested: <b>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + "<\/b> @ <b>" + (escapeHtml(it.concentration)) + "<\/b><\/div>\n              <div style=\"color:#0369a1; font-weight:700;\">Usage: " + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL of " + (escapeHtml(String(meta.maxConcValue))) + (escapeHtml(meta.maxConcUnit)) + "<\/div>\n            <\/div>\n          <\/li>\n        ");
+        return ("\n          <li class=\"chem-prep-item-row\">\n            <div class=\"chem-prep-item-left\">\n              <input type=\"checkbox\" class=\"chem-prep-check\" " + (checkedAttr) + " data-action=\"toggle-chem-prep-item\" data-group-idx=\"" + (Number(gIdx)) + "\" data-item-key=\"" + (escapeHtml(it.itemKey)) + "\">\n              <div>\n                <button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(it.bookingId)) + "\" data-rownum=\"" + (Number(it.rowNum || 0)) + "\">" + (escapeHtml(it.projectId || it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n                <div style=\"font-size:11.5px; color:#64748b;\">" + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ") &bull; " + (escapeHtml(it.labRoom || 'Room TBD')) + "<\/div>\n              <\/div>\n            <\/div>\n            <div style=\"text-align:right; font-size:12px;\">\n              <div>Requested: <b>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + "<\/b> @ <b>" + (escapeHtml(it.concentration)) + "<\/b><\/div>\n              <div style=\"color:#0369a1; font-weight:700;\">Usage: " + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL of " + (escapeHtml(String(meta.maxConcValue))) + (escapeHtml(meta.maxConcUnit)) + "<\/div>\n            <\/div>\n          <\/li>\n        ");
       }).join('');
 
       const canLock = Boolean(batchCalc && batchCalc.ok && selectedActive.length > 0);
-      activeHtml = ("\n        <div class=\"chem-prep-block-title\">New Unprepared Approved Requests (" + (g.activeItems.length) + ")<\/div>\n        " + (recipeBoxHtml) + "\n        <ul class=\"chem-prep-list\">" + (activeRowsHtml) + "<\/ul>\n        <div class=\"chem-prep-card-footer\">\n          <span style=\"font-size:12px; color:#475569;\">Checked requests will be locked with batch ID &amp; logged to <code>Backend!ChemicalPrepLog<\/code>.<\/span>\n          <button type=\"button\" class=\"btn btn-primary\" " + (canLock ? '' : 'disabled') + " onclick=\"submitChemicalPrepBatchFor(" + (gIdx) + ")\">\u2713 Mark Prepared &amp; Lock Selected (" + (selectedActive.length) + ")<\/button>\n        <\/div>\n      ");
+      activeHtml = ("\n        <div class=\"chem-prep-block-title\">New Unprepared Approved Requests (" + (g.activeItems.length) + ")<\/div>\n        " + (recipeBoxHtml) + "\n        <ul class=\"chem-prep-list\">" + (activeRowsHtml) + "<\/ul>\n        <div class=\"chem-prep-card-footer\">\n          <span style=\"font-size:12px; color:#475569;\">Checked requests will be locked with batch ID &amp; logged to <code>Backend!ChemicalPrepLog<\/code>.<\/span>\n          <button type=\"button\" class=\"btn btn-primary\" " + (canLock ? '' : 'disabled') + " data-action=\"submit-chem-prep-batch\" data-group-idx=\"" + (Number(gIdx)) + "\">\u2713 Create Prep Batch &amp; Lock Selected (" + (selectedActive.length) + ")<\/button>\n        <\/div>\n      ");
     }
 
     let pendingHtml = '';
@@ -2345,6 +2485,151 @@
           showAlertModal('Server Error', (err && err.message) || 'Failed to submit prep batch.', 'error');
         });
     });
+  }
+
+  function findChemPrepBatchById(batchId) {
+    return (APP_DATA.chemicalPrepLogs || []).find(b => b && b.batchId === batchId) || null;
+  }
+
+  function confirmCompleteChemPrepBatch(batchId) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const b = findChemPrepBatchById(batchId);
+    if (!b) return;
+    showConfirmModal(
+      'Confirm Chemical Prep Completion',
+      ("Mark batch " + (b.batchId) + " (" + (b.chemicalName) + " \u2014 " + (b.flaskSplit) + ") as COMPLETED?"),
+      { isConfirm: true, tone: 'info', okText: 'Confirm Completed' }
+    ).then(ok => {
+      if (!ok) return;
+      showGlobalSpinner('Updating Prep Batch...', ("Confirming completion of " + (b.batchId) + "..."));
+      callServer('apiUpdateChemicalPrepBatch', {
+        batchId: b.batchId,
+        action: 'COMPLETE',
+        expectedStatus: b.status || 'PLANNED',
+        expectedUpdatedAt: b.updatedAt || b.preparedAt || ''
+      }).then(res => {
+        hideGlobalSpinner();
+        if (res && res.ok) {
+          showToast(res.message || 'Batch marked COMPLETED.', 'success', 6000);
+          loadInitialData();
+        } else {
+          showAlertModal('Update Failed', (res && res.message) || 'Could not confirm batch completion.', 'error');
+        }
+      }).catch(err => {
+        hideGlobalSpinner();
+        showAlertModal('Server Error', (err && err.message) || 'Failed to update batch.', 'error');
+      });
+    });
+  }
+
+  function openChemPrepEditModal(batchId) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const b = findChemPrepBatchById(batchId);
+    if (!b) return;
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const subEl = document.getElementById('chemPrepEditSub');
+    if (subEl) subEl.textContent = ("" + (b.batchId) + " \u2022 " + (b.chemicalName) + " (" + (b.targetMaxConc || '-') + ")");
+    setVal('chemPrepEditBatchId', b.batchId);
+    setVal('chemPrepEditExpectedUpdatedAt', b.updatedAt || b.preparedAt || '');
+    setVal('chemPrepEditExpectedStatus', b.status || 'PLANNED');
+    setVal('chemPrepEditSolute', b.soluteUsedText || '');
+    setVal('chemPrepEditFlaskSplit', b.flaskSplit || '');
+    setVal('chemPrepEditTotalPrepared', b.totalPreparedMl != null ? String(b.totalPreparedMl) : '');
+    setVal('chemPrepEditTotalUsage', b.totalUsageMl != null ? String(b.totalUsageMl) : '');
+    setVal('chemPrepEditRemaining', b.remainingMl != null ? String(b.remainingMl) : '');
+    setVal('chemPrepEditNote', b.prepNote || '');
+    const modal = document.getElementById('chemPrepEditModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeChemPrepEditModal() {
+    const modal = document.getElementById('chemPrepEditModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function saveChemPrepEditModal() {
+    const getVal = id => { const el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+    const batchId = getVal('chemPrepEditBatchId');
+    if (!batchId) return;
+    showGlobalSpinner('Saving Batch Changes...', ("Updating " + (batchId) + "..."));
+    callServer('apiUpdateChemicalPrepBatch', {
+      batchId: batchId,
+      action: 'EDIT',
+      expectedStatus: getVal('chemPrepEditExpectedStatus'),
+      expectedUpdatedAt: getVal('chemPrepEditExpectedUpdatedAt'),
+      soluteUsedText: getVal('chemPrepEditSolute'),
+      flaskSplit: getVal('chemPrepEditFlaskSplit'),
+      totalPreparedMl: getVal('chemPrepEditTotalPrepared'),
+      totalUsageMl: getVal('chemPrepEditTotalUsage'),
+      remainingMl: getVal('chemPrepEditRemaining'),
+      prepNote: getVal('chemPrepEditNote')
+    }).then(res => {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        closeChemPrepEditModal();
+        showToast(res.message || 'Batch updated.', 'success', 6000);
+        loadInitialData();
+      } else {
+        showAlertModal('Save Failed', (res && res.message) || 'Could not save batch edits.', 'error');
+      }
+    }).catch(err => {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', (err && err.message) || 'Failed to save batch edits.', 'error');
+    });
+  }
+
+  function cancelChemPrepBatch(batchId) {
+    if (isObserverView() || !effectiveIsTalt()) return;
+    const b = findChemPrepBatchById(batchId);
+    if (!b) return;
+    showConfirmModal(
+      'Cancel Prep Batch & Unlock Requests',
+      ("Cancel batch " + (b.batchId) + " (" + (b.chemicalName) + ")? Linked chemical requests in Queue will be unlocked so they can be re-batched."),
+      { isConfirm: true, tone: 'warn', okText: 'Cancel Batch & Unlock' }
+    ).then(ok => {
+      if (!ok) return;
+      showGlobalSpinner('Cancelling Prep Batch...', ("Unlocking linked requests for " + (b.batchId) + "..."));
+      callServer('apiUpdateChemicalPrepBatch', {
+        batchId: b.batchId,
+        action: 'CANCEL',
+        expectedStatus: b.status || 'PLANNED',
+        expectedUpdatedAt: b.updatedAt || b.preparedAt || ''
+      }).then(res => {
+        hideGlobalSpinner();
+        if (res && res.ok) {
+          showToast(res.message || 'Batch cancelled and requests unlocked.', 'success', 7000);
+          loadInitialData();
+        } else {
+          showAlertModal('Cancel Failed', (res && res.message) || 'Could not cancel batch.', 'error');
+        }
+      }).catch(err => {
+        hideGlobalSpinner();
+        showAlertModal('Server Error', (err && err.message) || 'Failed to cancel batch.', 'error');
+      });
+    });
+  }
+
+  function buildChemBatchPrintHtml(b) {
+    const reqs = Array.isArray(b.includedRequests) ? b.includedRequests : [];
+    const splitHtml = buildChemSplitBreakdownHtml(reqs, 'Per-Group Split & Room Distribution');
+    return ("\n      <div style=\"border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:14px; page-break-inside:avoid;\">\n        <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #e2e8f0; padding-bottom:6px; margin-bottom:8px;\">\n          <div><strong style=\"font-size:15px;\">" + (escapeHtml(b.chemicalName)) + (b.formula ? (" (" + (escapeHtml(b.formula)) + ")") : '') + "<\/strong> &mdash; <code>" + (escapeHtml(b.batchId)) + "<\/code> [" + (escapeHtml(String(b.status || 'PLANNED').toUpperCase())) + "]<\/div>\n          <div style=\"font-size:12px; color:#475569;\">Target: <b>" + (escapeHtml(b.targetMaxConc || '-')) + "<\/b> &bull; Flask: <b>" + (escapeHtml(b.flaskSplit || '-')) + "<\/b><\/div>\n        <\/div>\n        <div style=\"font-size:12.5px; margin-bottom:6px;\"><b>Solute / Stock Measure:<\/b> " + (escapeHtml(b.soluteUsedText || '-')) + " &nbsp;|&nbsp; <b>Actual Usage:<\/b> " + (escapeHtml(formatCompactClientNum(b.totalUsageMl))) + " mL &nbsp;|&nbsp; <b>Remaining:<\/b> " + (escapeHtml(formatCompactClientNum(b.remainingMl))) + " mL<\/div>\n        " + (b.prepNote ? ("<div style=\"font-size:12px; color:#334155; margin-bottom:6px;\"><b>Note:<\/b> " + (escapeHtml(b.prepNote)) + "<\/div>") : '') + "\n        " + (splitHtml) + "\n      <\/div>\n    ");
+  }
+
+  function printChemPrepBatchSplitSheet(batchId) {
+    const b = findChemPrepBatchById(batchId);
+    if (!b || typeof openPrintHtmlWindow !== 'function') return;
+    openPrintHtmlWindow(("Chemical Prep Split \u2014 " + (b.batchId) + " (" + (b.chemicalName) + ")"), buildChemBatchPrintHtml(b), false);
+  }
+
+  function printAllChemPrepSplitSheets() {
+    if (typeof openPrintHtmlWindow !== 'function') return;
+    const activeLogs = (APP_DATA.chemicalPrepLogs || []).filter(b => b && String(b.status || 'PLANNED').toUpperCase() !== 'CANCELLED');
+    if (activeLogs.length === 0) {
+      showAlertModal('No Active Batches', 'There are no active chemical prep batches to print.', 'info');
+      return;
+    }
+    const body = activeLogs.map(buildChemBatchPrintHtml).join('');
+    openPrintHtmlWindow(("Chemical Prep Split Sheets (" + (activeLogs.length) + " Batches)"), body, false);
   }
 
   function openChemPrepReceiptModalById(bookingId, fallbackRowNum) {
@@ -2464,6 +2749,29 @@
       } else if (action === 'retry-booking-sync') {
         const bId = readDataAttr(el, 'data-booking-id', 'bookingId');
         if (bId) retryBookingSync(bId, el);
+      } else if (action === 'submit-chem-prep-batch') {
+        const gIdx = Number(readDataAttr(el, 'data-group-idx', 'groupIdx'));
+        if (Number.isInteger(gIdx) && gIdx >= 0) submitChemicalPrepBatchFor(gIdx);
+      } else if (action === 'complete-chem-prep-batch') {
+        const batchId = readDataAttr(el, 'data-batch-id', 'batchId');
+        if (batchId) confirmCompleteChemPrepBatch(batchId);
+      } else if (action === 'edit-chem-prep-batch') {
+        const batchId = readDataAttr(el, 'data-batch-id', 'batchId');
+        if (batchId) openChemPrepEditModal(batchId);
+      } else if (action === 'close-chem-prep-edit') {
+        closeChemPrepEditModal();
+      } else if (action === 'save-chem-prep-edit') {
+        saveChemPrepEditModal();
+      } else if (action === 'cancel-chem-prep-batch') {
+        const batchId = readDataAttr(el, 'data-batch-id', 'batchId');
+        if (batchId) cancelChemPrepBatch(batchId);
+      } else if (action === 'print-chem-prep-batch') {
+        const batchId = readDataAttr(el, 'data-batch-id', 'batchId');
+        if (batchId) printChemPrepBatchSplitSheet(batchId);
+      } else if (action === 'print-all-chem-prep-batches') {
+        printAllChemPrepSplitSheets();
+      } else if (action === 'auto-suggest-supervisor') {
+        applyAutoSuggestSupervisor();
       }
     });
 

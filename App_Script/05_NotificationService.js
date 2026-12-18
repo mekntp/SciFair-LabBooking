@@ -623,16 +623,40 @@ function dispatchBookingDecisionNotification_(info) {
       clarItems.map(it => `<li><strong>${escapeEmailHtml_(it.label)}:</strong> ${escapeEmailHtml_(it.question)}</li>`).join('') + `</ul>`
     : '';
 
-  const subject = info.cancelledByStudent
-    ? `[SciFairBooking] Booking Cancelled by Student: ${info.projectName} (${tabTitle})`
-    : `[SciFairBooking] ${info.status}: ${info.projectName} (${tabTitle})`;
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
-  const statusIntroText = info.cancelledByStudent
-    ? `This booking has been cancelled by student (${actorDisplay}) and the lab slot/inventory have been released.`
-    : `Your lab booking status is now: ${info.status}`;
-  const statusIntroHtml = info.cancelledByStudent
-    ? `This booking was <strong>CANCELLED</strong> by student (${escapeEmailHtml_(actorDisplay)}) and the slot/inventory have been released.`
-    : `Your lab booking status is now: <strong>${escapeEmailHtml_(info.status)}</strong>`;
+  const tplVars = {
+    status: info.status || '',
+    projectName: info.projectName || '',
+    tabTitle: tabTitle || '',
+    actorDisplay: actorDisplay || '',
+    sessionText: sessionText,
+    labRoom: info.labRoom || 'Pending Assignment',
+    supervisor: supervisorDisplay || 'Pending Assignment',
+    feedback: info.feedback || 'None'
+  };
+  const tplKey = info.cancelledByStudent ? 'EMAIL_BOOKING_CANCELLED_BY_STUDENT' : 'EMAIL_BOOKING_DECISION';
+  const resolvedPlain = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_(tplKey, tplVars, { escapeHtml: false })
+    : null;
+  const resolvedHtml = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_(tplKey, tplVars, { escapeHtml: true })
+    : null;
+
+  const subject = (resolvedPlain && resolvedPlain.titleOrSubject)
+    ? resolvedPlain.titleOrSubject
+    : (info.cancelledByStudent
+      ? `[SciFairBooking] Booking Cancelled by Student: ${info.projectName} (${tabTitle})`
+      : `[SciFairBooking] ${info.status}: ${info.projectName} (${tabTitle})`);
+  const statusIntroText = (resolvedPlain && resolvedPlain.body)
+    ? resolvedPlain.body
+    : (info.cancelledByStudent
+      ? `This booking has been cancelled by student (${actorDisplay}) and the lab slot/inventory have been released.`
+      : `Your lab booking status is now: ${info.status}`);
+  const statusIntroHtml = (resolvedHtml && resolvedHtml.isCustomized && resolvedHtml.body)
+    ? resolvedHtml.body
+    : (info.cancelledByStudent
+      ? `This booking was <strong>CANCELLED</strong> by student (${escapeEmailHtml_(actorDisplay)}) and the slot/inventory have been released.`
+      : `Your lab booking status is now: <strong>${escapeEmailHtml_(info.status)}</strong>`);
 
   const itemsPlainBlock = buildEmailItemsPlainText_(info.equipment, info.chemicals);
   const itemsHtmlBlock = buildEmailItemsTableHtml_(info.equipment, info.chemicals);

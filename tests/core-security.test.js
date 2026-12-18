@@ -500,9 +500,10 @@ function runCoreSecurityTests() {
       'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus', 'apiGetProjectsDirectory',
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock',
       'apiMassUpdateLabClassSubject', 'apiBulkManageBookingLogs', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
-      'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiCleanupDummyTestData',
+      'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiUpdateChemicalPrepBatch', 'apiCleanupDummyTestData',
       'apiAdminExportDataCategory', 'apiAdminPreviewImportData', 'apiAdminCommitImportData',
-      'apiKickOutbox', 'apiRetryBookingSync'
+      'apiKickOutbox', 'apiRetryBookingSync',
+      'apiGetMessageTemplates', 'apiSaveMessageTemplate', 'apiGetStaffDashboardSummary'
     ]);
     const staffMenuOpsAllowlist = new Set([
       'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
@@ -514,7 +515,7 @@ function runCoreSecurityTests() {
     ]);
     const triggerAllowlist = new Set([
       'onOpen', 'onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest',
-      'drainOutbox', 'reconcileOrphanDocTabs'
+      'drainOutbox', 'reconcileOrphanDocTabs', 'runNightlySelfAudit'
     ]);
 
     const files = fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.js'));
@@ -542,6 +543,9 @@ function runCoreSecurityTests() {
         } else if (triggerAllowlist.has(fn)) {
           if (fn === 'sendDailyTaltDigest' && !bodySnippet.includes('DIGEST_LAST_SENT_DATE')) {
             missingGuards.push(`${f}:${fn} missing DIGEST_LAST_SENT_DATE once-per-day guard`);
+          }
+          if (fn === 'runNightlySelfAudit' && !bodySnippet.includes('LAST_NIGHTLY_AUDIT_DATE')) {
+            missingGuards.push(`${f}:${fn} missing LAST_NIGHTLY_AUDIT_DATE once-per-day guard`);
           }
         } else {
           unexpected.push(`${f}:${fn}`);

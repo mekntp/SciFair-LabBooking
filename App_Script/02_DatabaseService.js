@@ -1290,7 +1290,8 @@ const MANAGED_TRIGGER_HANDLERS_ = Object.freeze([
   'hidePastWeekRows',
   'sendDailyTaltDigest',
   'drainOutbox',
-  'reconcileOrphanDocTabs'
+  'reconcileOrphanDocTabs',
+  'runNightlySelfAudit'
 ]);
 
 function setupTriggers_() {
@@ -1309,6 +1310,7 @@ function setupTriggers_() {
   ScriptApp.newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(6).nearMinute(45).create();
   ScriptApp.newTrigger('drainOutbox').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('reconcileOrphanDocTabs').timeBased().everyDays(1).atHour(2).create();
+  ScriptApp.newTrigger('runNightlySelfAudit').timeBased().everyDays(1).atHour(3).create();
 }
 
 /**

@@ -281,7 +281,7 @@ function runV331Tests() {
     assert.strictEqual(studentSheets['Lab Inventory']._rows[2][6], '-', 'Must backfill empty Formula with -');
     assert.strictEqual(studentSheets['Lab Inventory']._rows[2][12], '-', 'Must backfill empty Min Grade with -');
     assert.ok(backendSheets['ChemicalPrepLog'], 'Must create Backend!ChemicalPrepLog');
-    assert.strictEqual(backendSheets['ChemicalPrepLog']._rows[0].length, 14, 'ChemicalPrepLog must have 14 headers');
+    assert.strictEqual(backendSheets['ChemicalPrepLog']._rows[0].length, 18, 'ChemicalPrepLog must have 18 headers (14 base + 4 v3.5.0 lifecycle cols)');
 
     const second = sandbox.setupLabInventoryColumns_();
     assert.strictEqual(second.addedColumns.length, 0, 'Second run must be idempotent');

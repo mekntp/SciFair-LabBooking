@@ -1,6 +1,13 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.4.3`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.5.0`.
+
+---
+
+## 2026-12-18 — `v3.5.0`: Phase 3 Core Student & TALT Operations + Admin Message Templates
+- **Chemical Prep Lifecycle & Per-Group Split Breakdown:** Non-destructively extended `Backend!ChemicalPrepLog` with 4 lifecycle columns (`Status`, `CompletedBy`, `CompletedAt`, `UpdatedAt`), added `apiUpdateChemicalPrepBatch()` (`COMPLETE` / `EDIT` / `CANCEL` under `withScriptLock_()` + optimistic concurrency), cleanly unlocking `prepBatchId` on `Queue!Chemicals` when cancelled. Added room-grouped Split & Distribution Breakdown tables in UI and printable split sheets.
+- **Admin Message Templates Registry & Modal:** Added `Backend!MessageTemplates` (7 cols) with `DEFAULT_MESSAGE_TEMPLATES_` fallback, `< 90 KB` `ScriptCache`, strict `requireAdminAccess_()` (`role === 'Admin'`), allowlist `{{placeholder}}` validation, and an Admin-only modal inside `includeStaffUi`. Persisted the pattern to global `lab-oops-standards/SKILL.md` (§21).
+- **Booking Tracker, Staff Operational Dashboard, Nightly Audit & Auto-Suggest:** Added read-only progress stepper + Next Action callout in *My Bookings*; lazy-loaded `staffDashboardTab` with isolated Applicant Summary (`apiGetStaffDashboardSummary()` via `readProjectsTable_({ includeInactive: true })`) and Daily/Weekly Waste Collection Rollup; daily 03:00 AM `runNightlySelfAudit()` trigger (silent on `HEALTHY`, Chat `cardsV2` alert on `WARN`/`ERROR`); Review Modal **✨ Auto-Suggest** supervisor ranker; and `M2-01` `try/finally { tmplDoc.saveAndClose(); }` in `04_DocService.js`.
 
 ---
 

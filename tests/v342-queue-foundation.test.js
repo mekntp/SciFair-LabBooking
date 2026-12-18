@@ -282,7 +282,7 @@ test('TC-V342-M1A', 'QUEUE_COL derives from BACKEND_QUEUE_HEADERS_ (26 cols A–
   const env = createV342Env();
   const { BACKEND_QUEUE_HEADERS_, QUEUE_COL, ECOSYSTEM_CONFIG } = env.sandbox;
 
-  assert(/^v3\.4\.\d+/.test(ECOSYSTEM_CONFIG.APP_VERSION), `APP_VERSION must be v3.4.x, got ${ECOSYSTEM_CONFIG.APP_VERSION}`);
+  assert(/^v3\.(?:4|5|[6-9])\.\d+/.test(ECOSYSTEM_CONFIG.APP_VERSION), `APP_VERSION must be v3.4+, got ${ECOSYSTEM_CONFIG.APP_VERSION}`);
   assert.strictEqual(BACKEND_QUEUE_HEADERS_.length, 26, 'BACKEND_QUEUE_HEADERS_ must have 26 columns (A–Z)');
   assert.strictEqual(QUEUE_COL.WIDTH, BACKEND_QUEUE_HEADERS_.length, 'QUEUE_COL.WIDTH must equal BACKEND_QUEUE_HEADERS_.length');
   assert.strictEqual(QUEUE_COL.IDX.BOOKING_ID, 0);
