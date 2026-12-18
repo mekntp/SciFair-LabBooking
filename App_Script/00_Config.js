@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.4.0',
+  APP_VERSION: 'v3.4.1',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -641,6 +641,9 @@ function menuFlushAndSync() {
   requireStaffAccess_();
   CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
   CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+  if (typeof clearProjectsDirectoryCache_ === 'function') {
+    clearProjectsDirectoryCache_();
+  }
   getConfigMap_(true);
   getTutorialStatusMap_(true);
   SpreadsheetApp.getUi().alert('⚡ RAM Cache flushed. Fresh configuration loaded from Config & TutorialStatus sheets.');

@@ -779,6 +779,7 @@
     const navBlockBtn = document.getElementById('navBlockBtn');
     const navLogsBtn = document.getElementById('navLogsBtn');
     const navStatsBtn = document.getElementById('navStatsBtn');
+    const navProjectsBtn = document.getElementById('navProjectsBtn');
 
     if (navWeekBtn && navWeekBtn.classList) navWeekBtn.classList.remove('hidden');
     if (navCalBtn) {
@@ -792,6 +793,7 @@
     if (navBlockBtn && navBlockBtn.classList) navBlockBtn.classList.toggle('hidden', !showAdmin);
     if (navLogsBtn && navLogsBtn.classList) navLogsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navStatsBtn && navStatsBtn.classList) navStatsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
+    if (navProjectsBtn && navProjectsBtn.classList) navProjectsBtn.classList.toggle('hidden', !showAdmin);
 
     const projSel = document.getElementById('projectSelect');
     if (projSel && APP_DATA.projects && APP_DATA.projects.length > 0) {
@@ -843,6 +845,7 @@
     const activeHiddenTab = (!showAdmin && (
       (document.getElementById('taltTab') && !document.getElementById('taltTab').classList.contains('hidden')) ||
       (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
+      (document.getElementById('projectsTab') && !document.getElementById('projectsTab').classList.contains('hidden')) ||
       (!isObserver && (
         (document.getElementById('approveTab') && !document.getElementById('approveTab').classList.contains('hidden')) ||
         (document.getElementById('logsTab') && !document.getElementById('logsTab').classList.contains('hidden')) ||
@@ -1067,7 +1070,7 @@
   }
 
   function switchTab(tabId, btn, opts) {
-    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab'].forEach(id => {
+    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab', 'projectsTab'].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.classList) el.classList.add('hidden');
     });
@@ -1075,6 +1078,7 @@
     if (target && target.classList) target.classList.remove('hidden');
     if (tabId === 'chemPrepTab' && typeof renderChemicalPrep === 'function') renderChemicalPrep();
     if (tabId === 'taltTab' && typeof renderBookedLabClassList === 'function') renderBookedLabClassList();
+    if (tabId === 'projectsTab' && typeof loadProjectsDirectory === 'function') loadProjectsDirectory();
 
     document.querySelectorAll('.tab-btn').forEach(b => {
       if (b && b.classList) b.classList.remove('active');

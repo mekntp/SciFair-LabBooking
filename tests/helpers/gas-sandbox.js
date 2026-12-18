@@ -77,7 +77,8 @@ function makeSheet(name, initialRows = []) {
     appendRow: (row) => { rows.push([...row]); return sheet; },
     hideRows: (rIdx) => { sheet._hiddenRows.push(rIdx); },
     getDataRange: () => ({
-      getValues: () => rows.map(r => [...r])
+      getValues: () => rows.map(r => [...r]),
+      getDisplayValues: () => rows.map(r => r.map(v => (v == null ? '' : String(v))))
     }),
     getRange: (rowOrA1, col, numRows, numCols) => {
       if (typeof rowOrA1 === 'string') {

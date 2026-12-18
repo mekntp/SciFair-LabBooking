@@ -36,6 +36,7 @@ function loadV335GasEnv(opts = {}) {
       deleteRow: (rowNum) => { rows.splice(rowNum - 1, 1); },
       getDataRange: () => ({
         getValues: () => rows.map(r => r.slice()),
+        getDisplayValues: () => rows.map(r => r.map(v => v == null ? '' : String(v))),
         getRichTextValues: () => rows.map(r => r.map(() => ({ getLinkUrl: () => '' }))),
         clearContent: () => { rows.length = 0; }
       }),
@@ -52,6 +53,19 @@ function loadV335GasEnv(opts = {}) {
             const row = rows[r - 1 + i] || [];
             const slice = [];
             for (let j = 0; j < nc; j++) slice.push(row[c - 1 + j] !== undefined ? row[c - 1 + j] : '');
+            out.push(slice);
+          }
+          return out;
+        },
+        getDisplayValues: () => {
+          const out = [];
+          for (let i = 0; i < nr; i++) {
+            const row = rows[r - 1 + i] || [];
+            const slice = [];
+            for (let j = 0; j < nc; j++) {
+              const v = row[c - 1 + j];
+              slice.push(v == null ? '' : String(v));
+            }
             out.push(slice);
           }
           return out;
@@ -243,7 +257,7 @@ function loadV335GasEnv(opts = {}) {
   };
 
   vm.createContext(sandbox);
-  ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js', '07_BookingMutations.js']
+  ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js', '07_BookingMutations.js', '08_ProjectsDirectory.js']
     .forEach(f => vm.runInContext(fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8'), sandbox, { filename: f }));
 
   return { sandbox, studentSheets, backendSheets, sentEmails, sentChats, riskTable, eqTable };
@@ -938,7 +952,8 @@ function runV335Tests() {
         assert.strictEqual(/<(?:!doctype|!--|html|head|body|style|script|textarea|title|meta|base)\b/i.test(codeOnly), false, `${f} must escape structural/RCDATA opening tags inside <script>`);
       }
     }
-    assert.strictEqual(scriptBlocksChecked, 6, 'All 6 <script> blocks (Footer + 5 Script_*) must be validated');
+    const expectedScriptBlocks = 1 + htmlFiles.filter(f => f.startsWith('Script_')).length;
+    assert.strictEqual(scriptBlocksChecked, expectedScriptBlocks, `All ${expectedScriptBlocks} <script> blocks (Footer + Script_*) must be validated`);
 
     // Verify 06_Router.js include() bypasses createTemplateFromFile for Script_* while keeping it for Header/Footer
     const env = loadV335GasEnv();

@@ -266,50 +266,26 @@ function requireBookableAccess_() {
  */
 function getMatchedProjects_(userEmail, isStaff) {
   const cleanEmail = String(userEmail || '').toLowerCase().trim();
-  const studentSS = getStudentSS_();
-  const projSheet = studentSS.getSheetByName('Projects');
-  if (!projSheet) return [];
-
-  const projData = projSheet.getDataRange().getValues();
-  if (projData.length < 2) return [];
-
-  const col = mapHeaders_(projData[0], {
-    projectId: ['project id'],
-    projectName: ['project name'],
-    members: ['members', 'member'],
-    section: ['section'],
-    teacher: ['science teacher', 'teacher', 'advisor'],
-    approval: ['approval'],
-    subject: ['subject'],
-    emails: ['email address', 'email'],
-    docUrl: ['google doc url', 'doc url', 'doc link', 'document url', 'document link', 'doc', 'url', 'link']
-  });
+  const table = readProjectsTable_({ includeInactive: false });
+  if (!table || !table.rows || table.rows.length === 0) return [];
 
   const matchedProjects = [];
-
-  for (let i = 1; i < projData.length; i++) {
-    const projectId = String(projData[i][col.projectId] || '').trim();
-    if (!projectId) continue;
-
-    const emailList = String(projData[i][col.emails] || '').split(',').map(e => e.toLowerCase().trim()).filter(Boolean);
-    const approvalVal = String(projData[i][col.approval] || '').toLowerCase().trim();
-
-    if (approvalVal === 'rejected' || approvalVal === 'cancelled') continue;
-
-    if (emailList.includes(cleanEmail) || isStaff) {
-      const gradeMatch = projectId.match(/^(G\d+)/i);
+  for (let i = 0; i < table.rows.length; i++) {
+    const row = table.rows[i];
+    if ((row.emailList && row.emailList.includes(cleanEmail)) || isStaff) {
+      const gradeMatch = row.projectId.match(/^(G\d+)/i);
       const grade = gradeMatch ? gradeMatch[1].toUpperCase() : 'G10';
-      const membersStr = `${projData[i][col.members]} (${projData[i][col.section]})`;
+      const membersStr = `${row.members} (${row.section})`;
 
       matchedProjects.push({
-        projectId: projectId,
-        name: String(projData[i][col.projectName] || '').trim(),
+        projectId: row.projectId,
+        name: row.projectName,
         grade: grade,
         members: membersStr,
-        teacher: String(projData[i][col.teacher] || '').trim(),
-        subject: String(projData[i][col.subject] || '').trim(),
-        emails: String(projData[i][col.emails] || '').trim(),
-        docUrl: String(projData[i][col.docUrl] || '').trim(),
+        teacher: row.teacher,
+        subject: row.subject,
+        emails: row.emails,
+        docUrl: row.docUrl,
         allowedLunch: ECOSYSTEM_CONFIG.GRADE_LUNCH_MAP[grade] || 'P4'
       });
     }

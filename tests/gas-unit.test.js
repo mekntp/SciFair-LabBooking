@@ -70,3 +70,4 @@ assert.deepStrictEqual(unexpectedExtraScopes, [], `Unexpected extra OAuth scopes
 console.log('PASS: TC-OAUTH-009 All Workspace services match exact least-privilege OAuth scopes in appsscript.json (no extra scopes)');
 require(path.resolve(__dirname, 'v331-features.test.js'));
 require(path.resolve(__dirname, 'v340-hardening.test.js'));
+require(path.resolve(__dirname, 'f15-projects-directory.test.js'));

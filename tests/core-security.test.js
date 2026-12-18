@@ -493,7 +493,7 @@ function runCoreSecurityTests() {
     const webRpcAllowlist = new Set([
       'doGet', 'include',
       'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminTestGChatWebhook', 'apiRunInternalSheetAudit',
-      'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus',
+      'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus', 'apiGetProjectsDirectory',
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock',
       'apiMassUpdateLabClassSubject', 'apiBulkManageBookingLogs', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
       'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiCleanupDummyTestData',

@@ -12,7 +12,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - Data validation applies ONLY to `F2:F` (`OPEN`, `PARTIAL / PENDING`, `BOOKED`, `UNAVAILABLE (Lab Class)`); cols `G:H` stay unvalidated; zero Tab URLs stored here.
 
 ### `Projects` (9 Columns — Header-Mapped)
-`Project ID` | `Project Name` | `Members (Nickname)` | `Section` | `Science Teacher` | `Approval` | `Subject` | `Email Addresses` | `Google Doc URL`
+`Project ID` | `Project Name` | `Members (Nickname)` *(alias: `Members`)* | `Section` | `Science Teacher` | `Approval` | `Subject` | `Email Addresses` *(alias: `Email Address`)* | `Google Docs URL` *(alias: `Google Doc URL`)*
 - Server-authoritative source of grade (`G10`/`G11`/`G12`), lunch period (`P6`/`P4`/`P5`), member access list, and target Doc ID.
 
 ### `Supervisors` (4 Columns — Header-Mapped)

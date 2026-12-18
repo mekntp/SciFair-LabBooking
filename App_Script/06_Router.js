@@ -39,6 +39,8 @@ function sanitizeClientError_(err, includeDetailForStaff) {
     raw.startsWith('STALE_ROW_RELOAD') ||
     raw.startsWith('VALIDATION_ERROR') ||
     raw.startsWith('SCHEMA_HEADER_MISMATCH') ||
+    raw.startsWith('PROJECTS_SHEET_MISSING') ||
+    raw.startsWith('PROJECTS_HEADER_MISMATCH') ||
     raw.startsWith('CONFIG_MISSING_PROP') ||
     raw.startsWith('ต้องจอง') ||
     raw.startsWith('สต็อกไม่เพียงพอ') ||
@@ -78,7 +80,13 @@ function executeRpc_(fn, includeStaffErrorDetail) {
     const safeMsg = sanitizeClientError_(err, isStaffCaller);
     const code = safeMsg.startsWith('AUTH_DENIED')
       ? 'AUTH_DENIED'
-      : (safeMsg.startsWith('RATE_LIMITED') ? 'RATE_LIMITED' : 'INTERNAL_ERROR');
+      : (safeMsg.startsWith('RATE_LIMITED')
+        ? 'RATE_LIMITED'
+        : (safeMsg.startsWith('PROJECTS_SHEET_MISSING')
+          ? 'PROJECTS_SHEET_MISSING'
+          : (safeMsg.startsWith('PROJECTS_HEADER_MISMATCH')
+            ? 'PROJECTS_HEADER_MISMATCH'
+            : 'INTERNAL_ERROR')));
     return { ok: false, success: false, code: code, message: safeMsg };
   }
 }
@@ -169,6 +177,9 @@ function apiAdminFlushCache() {
     const { email, roleInfo } = requireStaffAccess_();
     CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
     CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+    if (typeof clearProjectsDirectoryCache_ === 'function') {
+      clearProjectsDirectoryCache_();
+    }
     const refreshed = getConfigMap_(true);
     getTutorialStatusMap_(true);
     recordUsageStat_('FLUSH_CACHE', 'StealthAdminGateway', 'Cache flushed & reloaded', roleInfo.role, email);
