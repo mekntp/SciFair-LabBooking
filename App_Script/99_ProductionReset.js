@@ -64,9 +64,9 @@ function cleanupDummyTestArtifacts_() {
       const qValues = queueSheet.getDataRange().getValues();
       for (let i = 1; i < qValues.length; i++) {
         const r = qValues[i];
-        const bId = String(r[0] || '').trim();
-        const projLabel = String(r[4] || '').trim();
-        const docUrl = String(r[14] || '').trim();
+        const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+        const projLabel = String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim();
+        const docUrl = String(r[QUEUE_COL.IDX.BOOKING_TAB_URL] || '').trim();
         const parsed = extractDocAndTabIdFromUrl_(docUrl);
         const isExactDummyLabel = projLabel.toLowerCase() === 'dummy: test';
         const isDummyEntry = !bId.startsWith('BLK-') &&
@@ -77,8 +77,8 @@ function cleanupDummyTestArtifacts_() {
         if (bId) removedBookingIds.add(bId);
         if (docUrl) storedTabUrls.push(docUrl);
 
-        const dateStr = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
-        const period = String(r[3] || '').trim();
+        const dateStr = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+        const period = String(r[QUEUE_COL.IDX.PERIOD] || '').trim();
         if (dateStr && period) {
           affectedSlots.set(`${dateStr}|${period}`, { dateStr, period });
         }
@@ -185,25 +185,25 @@ function resetProductionDatabase() {
 
     if (queueSheet && queueSheet.getLastRow() > 1) {
       const qValues = queueSheet.getDataRange().getValues();
-      const qWidth = Math.max(1, qValues[0].length);
+      const qWidth = Math.max(QUEUE_COL.WIDTH, qValues[0].length);
       for (let i = 1; i < qValues.length; i++) {
         const row = qValues[i];
-        const bId = String(row[0] || '').trim();
-        const status = String(row[11] || '').trim();
+        const bId = String(row[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+        const status = String(row[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
         const isActiveLabBlock = status === 'UNAVAILABLE (Lab Class)' || (bId.startsWith('BLK-') && status !== 'REJECTED');
         if (isActiveLabBlock) {
           const normalized = new Array(qWidth).fill('');
           for (let c = 0; c < Math.min(qWidth, row.length); c++) normalized[c] = row[c];
           preservedBlocks.push(normalized);
           if (bId) preservedBlockIds.add(bId);
-          const dateStr = formatCellDateIso_(row[2]);
-          const period = String(row[3] || '').trim();
+          const dateStr = formatCellDateIso_(row[QUEUE_COL.IDX.DATE]);
+          const period = String(row[QUEUE_COL.IDX.PERIOD] || '').trim();
           if (dateStr && period) {
             preservedBlockSlots.set(`${dateStr}|${period}`, { dateStr, period });
           }
         } else {
           clearedQueue++;
-          const docUrl = String(row[14] || '').trim();
+          const docUrl = String(row[QUEUE_COL.IDX.BOOKING_TAB_URL] || '').trim();
           if (docUrl) dummyTabUrls.push(docUrl);
         }
       }

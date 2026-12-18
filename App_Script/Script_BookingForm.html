@@ -1160,7 +1160,7 @@
     showToast(("Copied items & procedure from " + (source.bookingId || 'previous booking') + ". Select a new Date & Period to submit."), 'info', 9000);
   }
 
-  function showBookingResultModal(bookingId, tabTitle, docUrl, hasFernNote) {
+  function showBookingResultModal(bookingId, tabTitle, docUrl, hasFernNote, syncStatus) {
     const safeUrl = safeDocUrl(docUrl);
     const titleEl = document.getElementById('resultModalTitle');
     const bodyEl = document.getElementById('resultModalBody');
@@ -1169,7 +1169,7 @@
       const fernBanner = hasFernNote
         ? "<div style=\"margin-top:10px; padding:8px 10px; background:#fef3c7; border-left:4px solid #d97706; border-radius:6px; font-size:12.5px; color:#92400e;\"><strong>\u26a0\ufe0f Availability Check:<\/strong> Includes Autoclave / Incubator \u2014 please check availability with <b>Ms. Fern<\/b>.<\/div>"
         : '';
-      bodyEl.innerHTML = ("\n        <p style=\"margin-top:0;\">Your booking request has been queued as <strong>PENDING<\/strong> and added to your Project Google Doc.<\/p>\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(bookingId, docUrl)) + "<\/span><\/div>\n        " + (tabTitle ? ("<div class=\"detail-row\"><strong>Doc Tab Title:<\/strong><span>" + (escapeHtml(tabTitle)) + "<\/span><\/div>") : '') + "\n        " + (fernBanner) + "\n      ");
+      bodyEl.innerHTML = ("\n        <p style=\"margin-top:0;\">Your booking request has been queued as <strong>PENDING<\/strong> and added to your Project Google Doc.<\/p>\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(bookingId, docUrl, syncStatus)) + "<\/span><\/div>\n        " + (tabTitle ? ("<div class=\"detail-row\"><strong>Doc Tab Title:<\/strong><span>" + (escapeHtml(tabTitle)) + "<\/span><\/div>") : '') + "\n        " + (fernBanner) + "\n      ");
     }
     const linkBtn = document.getElementById('resultDocLinkBtn');
     if (linkBtn) {
@@ -1572,6 +1572,7 @@
         resetBookingRequestId();
         const bookingId = (res.data && res.data.bookingId) || res.bookingId;
         const docUrl = (res.data && res.data.docUrl) || res.docUrl;
+        const syncStatus = (res.data && res.data.syncStatus) || '';
         const tabTitle = (res.data && res.data.tabTitle) || '';
         clearFormDraft(true);
         document.getElementById('procedureField').value = '';
@@ -1585,7 +1586,7 @@
         addChemRow();
         syncAutoclaveIncubatorFernBanner();
         validateAllChemRowsInForm();
-        showBookingResultModal(bookingId, tabTitle, docUrl, hasClientAutoclaveOrIncubator(payload.equipment, payload.chemicals));
+        showBookingResultModal(bookingId, tabTitle, docUrl, hasClientAutoclaveOrIncubator(payload.equipment, payload.chemicals), syncStatus);
         showToast(("Booking " + (bookingId) + " submitted and added to your Google Doc."), 'success', 9500);
         loadInitialData();
       } else {

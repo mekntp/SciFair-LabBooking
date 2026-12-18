@@ -71,3 +71,4 @@ console.log('PASS: TC-OAUTH-009 All Workspace services match exact least-privile
 require(path.resolve(__dirname, 'v331-features.test.js'));
 require(path.resolve(__dirname, 'v340-hardening.test.js'));
 require(path.resolve(__dirname, 'f15-projects-directory.test.js'));
+require(path.resolve(__dirname, 'v342-queue-foundation.test.js'));

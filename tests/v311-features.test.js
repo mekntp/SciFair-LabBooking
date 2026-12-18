@@ -573,14 +573,15 @@ function runV311Tests() {
     assert.strictEqual(legacyEnv.backendSheets.Logs._rows[1][11], 'Thu P6, Nov-26');
     assert.strictEqual(legacyEnv.studentSheets.Schedule._rows[0].length, 9, 'Student!Schedule must NOT gain any Tab URL column');
 
-    // New student booking stores Doc tabId as Booking ID while Lab Class keeps BLK- ID
+    // New student booking generates canonical BK-yyyyMMdd-xxxxxx Booking ID (decoupled from Doc tabId in v3.4.2) while Lab Class keeps BLK- ID
     const subRes = legacyEnv.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-27', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [], procedure: 'Test', wasteDisposal: 'None'
     });
     assert.strictEqual(subRes.ok, true);
-    assert(subRes.data.bookingId.startsWith('t.tab'), 'Student Booking ID must be created Google Doc tabId');
+    assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(subRes.data.bookingId), 'Student Booking ID must match BK-yyyyMMdd-xxxxxx');
+    assert(subRes.data.tabId && subRes.data.tabId.startsWith('t.tab'), 'Created Google Doc tabId must be preserved separately');
     assert.strictEqual(legacyEnv.backendSheets.Queue._rows[2][0], subRes.data.bookingId);
     assert.strictEqual(legacyEnv.backendSheets.Queue._rows[2][16], 'Fri P6, Nov-27');
 

@@ -294,7 +294,7 @@ function apiRunInternalSheetAudit() {
     });
 
     const queueRows = (queueSheet && queueSheet.getLastRow() > 1)
-      ? queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, Math.max(21, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 21)).getValues()
+      ? queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, getQueueReadWidth_(queueSheet)).getValues()
       : [];
 
     const orphanQueueProjects = [];
@@ -481,8 +481,7 @@ function apiGetInitialAppData() {
         Logger.log('[Router] Stale clarification expire warning: ' + expErr.message);
       }
     }
-    const lastQueueCol = queueSheet && queueSheet.getLastColumn ? queueSheet.getLastColumn() : 24;
-    const queueReadCols = Math.max(24, lastQueueCol);
+    const queueReadCols = getQueueReadWidth_(queueSheet);
     const queueData = (queueSheet && queueSheet.getLastRow() > 0)
       ? queueSheet.getRange(1, 1, queueSheet.getLastRow(), queueReadCols).getValues().slice(1)
       : [];
@@ -545,7 +544,8 @@ function apiGetInitialAppData() {
             notes: rec.notes,
             clarificationLog: rec.clarificationLog,
             riskAssessment: rec.riskAssessment,
-            sourceBookingId: rec.sourceBookingId
+            sourceBookingId: rec.sourceBookingId,
+            syncStatus: rec.syncStatus
           };
         } else {
           publicItem = {
@@ -747,7 +747,7 @@ function serializeAdminExportCategory_(category) {
   if (cat === 'student_bookings' || cat === 'lab_classes') {
     const qSheet = backendSS.getSheetByName('Queue');
     if (qSheet && qSheet.getLastRow() >= 2) {
-      const width = Math.max(25, qSheet.getLastColumn ? qSheet.getLastColumn() : 25);
+      const width = getQueueReadWidth_(qSheet);
       const rows = qSheet.getRange(2, 1, qSheet.getLastRow() - 1, width).getValues();
       records = rows
         .map((r, i) => parseQueueRow_(r, i + 2))
@@ -1037,33 +1037,34 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
           evalRes.toAdd.forEach(({ record: rec }) => {
             const d = formatCellDateIso_(rec.date);
             const p = String(rec.period || '').trim();
-            qSheet.appendRow([
-              String(rec.bookingId || '').trim(),
-              rec.timestamp || new Date(),
-              d,
-              p,
-              sanitizeFormulaCell_(String(rec.projectName || '')),
-              String(rec.grade || (cat === 'lab_classes' ? 'CLASS' : 'G10')).trim(),
-              sanitizeFormulaCell_(String(rec.members || '')),
-              sanitizeFormulaCell_(String(rec.memberEmails || '')),
-              sanitizeFormulaCell_(String(rec.teacher || '')),
-              String(rec.labRoom || '').trim(),
-              String(rec.supervisor || '').trim(),
-              String(rec.status || (cat === 'lab_classes' ? 'UNAVAILABLE (Lab Class)' : 'PENDING')).trim(),
-              JSON.stringify(Array.isArray(rec.equipment) ? rec.equipment : []),
-              JSON.stringify(Array.isArray(rec.chemicals) ? rec.chemicals : []),
-              String(rec.docUrl || '').trim(),
-              sanitizeFormulaCell_(String(rec.feedback || '')),
-              String(rec.tabTitle || '').trim(),
-              sanitizeFormulaCell_(String(rec.procedure || '')),
-              sanitizeFormulaCell_(String(rec.wasteDisposal || '')),
-              sanitizeFormulaCell_(String(rec.notes || '')),
-              JSON.stringify(Array.isArray(rec.clarificationLog) ? rec.clarificationLog : []),
-              sanitizeFormulaCell_(String(rec.subject || '')),
-              JSON.stringify(Array.isArray(rec.riskAssessment) ? rec.riskAssessment : []),
-              String(rec.sourceBookingId || '').trim(),
-              (rec.openSlots !== null && rec.openSlots !== undefined && Number(rec.openSlots) > 0) ? Number(rec.openSlots) : ''
-            ]);
+            qSheet.appendRow(buildQueueRowValues_({
+              bookingId: String(rec.bookingId || '').trim(),
+              timestamp: rec.timestamp || new Date(),
+              date: d,
+              period: p,
+              projectName: sanitizeFormulaCell_(String(rec.projectName || '')),
+              grade: String(rec.grade || (cat === 'lab_classes' ? 'CLASS' : 'G10')).trim(),
+              members: sanitizeFormulaCell_(String(rec.members || '')),
+              memberEmails: sanitizeFormulaCell_(String(rec.memberEmails || '')),
+              teacher: sanitizeFormulaCell_(String(rec.teacher || '')),
+              labRoom: String(rec.labRoom || '').trim(),
+              supervisor: String(rec.supervisor || '').trim(),
+              status: String(rec.status || (cat === 'lab_classes' ? 'UNAVAILABLE (Lab Class)' : 'PENDING')).trim(),
+              equipmentJson: JSON.stringify(Array.isArray(rec.equipment) ? rec.equipment : []),
+              chemicalsJson: JSON.stringify(Array.isArray(rec.chemicals) ? rec.chemicals : []),
+              docUrl: String(rec.docUrl || '').trim(),
+              feedback: sanitizeFormulaCell_(String(rec.feedback || '')),
+              tabTitle: String(rec.tabTitle || '').trim(),
+              procedure: sanitizeFormulaCell_(String(rec.procedure || '')),
+              wasteDisposal: sanitizeFormulaCell_(String(rec.wasteDisposal || '')),
+              notes: sanitizeFormulaCell_(String(rec.notes || '')),
+              clarificationLogJson: JSON.stringify(Array.isArray(rec.clarificationLog) ? rec.clarificationLog : []),
+              subject: sanitizeFormulaCell_(String(rec.subject || '')),
+              riskAssessmentJson: JSON.stringify(Array.isArray(rec.riskAssessment) ? rec.riskAssessment : []),
+              sourceBookingId: String(rec.sourceBookingId || '').trim(),
+              openSlots: (rec.openSlots !== null && rec.openSlots !== undefined && Number(rec.openSlots) > 0) ? Number(rec.openSlots) : '',
+              syncStatus: String(rec.syncStatus || '').trim()
+            }));
             addedCount++;
             rebuildPairs.add(`${d}|${p}`);
           });

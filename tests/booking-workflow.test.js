@@ -413,8 +413,9 @@ function runBookingWorkflowTests() {
         notes: b.notes
       });
       assert.strictEqual(res.ok, true, `${b.caseId} failed: ${res.message}`);
-      assert(res.data.bookingId.startsWith('t.'), `Expected Google Doc tabId bookingId, got ${res.data.bookingId}`);
-      assert.strictEqual(res.data.bookingId, res.data.tabId);
+      assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(res.data.bookingId), `Expected canonical BK-yyyyMMdd-xxxxxx bookingId, got ${res.data.bookingId}`);
+      assert.notStrictEqual(res.data.bookingId, res.data.tabId, 'Booking ID must be decoupled from Google Docs tabId');
+      assert(res.data.tabId && res.data.tabId.startsWith('t.'), `Expected Google Doc tabId, got ${res.data.tabId}`);
       assert(res.data.docUrl.includes(mockData.project.docId), 'Deep link must target Dummy Test Doc');
       assert(res.data.docUrl.includes(`?tab=${res.data.tabId}`), 'Deep link must include new tab ID');
       submittedIds.push(res.data.bookingId);

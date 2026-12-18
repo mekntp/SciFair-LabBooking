@@ -810,9 +810,10 @@ function sendDailyTaltDigest() {
   const pendingOtherDays = [];
 
   queueData.forEach(r => {
-    const bId = String(r[0] || '').trim();
-    const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
-    const status = String(r[11] || '').trim();
+    const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+    const rawDate = r[QUEUE_COL.IDX.DATE];
+    const rDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawDate || '').trim();
+    const status = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
     if (bId.startsWith('BLK-') || status === 'UNAVAILABLE (Lab Class)') return;
 
     if (rDate === todayStr && status === 'APPROVED') {
@@ -840,15 +841,16 @@ function sendDailyTaltDigest() {
     todayBookings.forEach(b => {
       let eq = 'None';
       let ch = 'None';
-      try { eq = JSON.parse(b[12] || '[]').map(e => `${e.name} (${e.qty})`).join(', ') || 'None'; } catch (e) {}
-      try { ch = JSON.parse(b[13] || '[]').map(c => `${c.name} (${c.qty}${c.unit || ''})`).join(', ') || 'None'; } catch (e) {}
-      const supMatch = findSupervisorDirectoryEntry_(b[10], directory);
-      const supLabel = supMatch ? supMatch.displayName : (b[10] || 'TBD');
-      const lineText = `• [${b[3]}] ${b[4]} | Room: ${b[9] || 'TBD'} | Supervisor: ${supLabel}`;
+      try { eq = JSON.parse(b[QUEUE_COL.IDX.EQUIPMENT_JSON] || '[]').map(e => `${e.name} (${e.qty})`).join(', ') || 'None'; } catch (e) {}
+      try { ch = JSON.parse(b[QUEUE_COL.IDX.CHEMICALS_JSON] || '[]').map(c => `${c.name} (${c.qty}${c.unit || ''})`).join(', ') || 'None'; } catch (e) {}
+      const supRaw = b[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR];
+      const supMatch = findSupervisorDirectoryEntry_(supRaw, directory);
+      const supLabel = supMatch ? supMatch.displayName : (supRaw || 'TBD');
+      const lineText = `• [${b[QUEUE_COL.IDX.PERIOD]}] ${b[QUEUE_COL.IDX.PROJECT_NAME]} | Room: ${b[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'} | Supervisor: ${supLabel}`;
       const subText = `Equipment: ${eq} | Chemicals: ${ch}`;
 
       plainBody += `${lineText}\n  ${subText}\n`;
-      const cardLink = buildPortalBookingLink_(portalUrl, b[0]) || b[14];
+      const cardLink = buildPortalBookingLink_(portalUrl, b[QUEUE_COL.IDX.BOOKING_ID]) || b[QUEUE_COL.IDX.BOOKING_TAB_URL];
       htmlBody += `<div style="margin:6px 0 10px 8px;">` +
         `<div>${wrapHtmlLink_(cardLink, lineText)}</div>` +
         `<div style="margin-left:14px;color:#475569;font-size:13px;">${escapeEmailHtml_(subText)}</div>` +
@@ -864,10 +866,11 @@ function sendDailyTaltDigest() {
     htmlBody += `<p style="margin:4px 0 12px 12px;color:#64748b;">• All booking requests are up to date!</p>`;
   } else {
     pendingOtherDays.forEach(p => {
-      const pDate = p[2] instanceof Date ? Utilities.formatDate(p[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(p[2] || '').trim();
-      const pendingLine = `• ${formatBookingDisplayDate_(pDate)} [${p[3]}] — ${p[4]} (${p[11]})`;
+      const rawPDate = p[QUEUE_COL.IDX.DATE];
+      const pDate = rawPDate instanceof Date ? Utilities.formatDate(rawPDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawPDate || '').trim();
+      const pendingLine = `• ${formatBookingDisplayDate_(pDate)} [${p[QUEUE_COL.IDX.PERIOD]}] — ${p[QUEUE_COL.IDX.PROJECT_NAME]} (${p[QUEUE_COL.IDX.APPROVAL_STATUS]})`;
       plainBody += `${pendingLine}\n`;
-      const pendingCardLink = buildPortalBookingLink_(portalUrl, p[0]) || p[14];
+      const pendingCardLink = buildPortalBookingLink_(portalUrl, p[QUEUE_COL.IDX.BOOKING_ID]) || p[QUEUE_COL.IDX.BOOKING_TAB_URL];
       htmlBody += `<div style="margin:4px 0 6px 8px;">${wrapHtmlLink_(pendingCardLink, pendingLine)}</div>`;
     });
   }

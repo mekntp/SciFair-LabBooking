@@ -839,8 +839,9 @@ function makeClientVm() {
 
   test('TC-V320-04', '21-col Queue R-U + 2-col Doc Clarification table + closed-loop apiSubmitStudentClarification()', () => {
     const envStu = loadGasEnv({ activeUserEmail: 'student1@student.mahidol.edu' });
-    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 25);
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 26);
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[24], 'Open Slots');
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[25], 'SyncStatus');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[17], 'Procedure');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[20], 'Clarification Log JSON');
 

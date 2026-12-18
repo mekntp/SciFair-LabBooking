@@ -787,15 +787,15 @@ function getAvailableStockForSlot_(dateStr, period, excludeRowNum) {
     queueData.forEach((row, idx) => {
       const rowNum = idx + 2;
       if (excludeRowNum && rowNum === Number(excludeRowNum)) return;
-      const rowDate = formatCellDateIso_(row[2]);
-      const rowPeriod = String(row[3]).trim();
+      const rowDate = formatCellDateIso_(row[QUEUE_COL.IDX.DATE]);
+      const rowPeriod = String(row[QUEUE_COL.IDX.PERIOD]).trim();
       const rowBasePeriod = rowPeriod.startsWith('P8') ? 'P8' : rowPeriod;
-      const status = String(row[11]).trim();
+      const status = String(row[QUEUE_COL.IDX.APPROVAL_STATUS]).trim();
 
       if (rowDate === dateStr && rowBasePeriod === basePeriod && holdStatuses.includes(status)) {
         try {
-          deductSlotItemsFromMap_(stockMap, row[12]);
-          deductSlotItemsFromMap_(stockMap, row[13]);
+          deductSlotItemsFromMap_(stockMap, row[QUEUE_COL.IDX.EQUIPMENT_JSON]);
+          deductSlotItemsFromMap_(stockMap, row[QUEUE_COL.IDX.CHEMICALS_JSON]);
         } catch (e) {}
       }
     });

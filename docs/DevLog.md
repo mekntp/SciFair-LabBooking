@@ -1,6 +1,13 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.3.7a`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.4.2`.
+
+---
+
+## 2026-12-18 — `v3.4.2`: Phase 1.5 Queue Schema Foundation (`QUEUE_COL`, `SyncStatus` & Decoupled `BK-` IDs)
+- **Single-Source `QUEUE_COL` Enum & 26-Column (`A–Z`) Parity:** Appended Column `Z` (`SyncStatus`) to `BACKEND_QUEUE_HEADERS_` and derived `QUEUE_COL` (`IDX`, `COL`, `HEADER`, `WIDTH`) plus `getQueueReadWidth_()`, `getQueueCell_()`, and `buildQueueRowValues_()` directly from `BACKEND_QUEUE_HEADERS_`. Replaced all scattered magic column numbers (`getRange(row, 12)`, `r[11]`, `Math.max(21|24|25, ...)`) across `02_DatabaseService.js`, `03_InventoryService.js`, `05_NotificationService.js`, `06_Router.js`, `07_BookingMutations.js`, and `99_ProductionReset.js`, and aligned both `apiSubmitStudentBooking()` and `apiBlockLabClassSlots()` to write exact 26-column rows.
+- **Decoupling `BK-yyyyMMdd-xxxxxx` from Google Docs `tabId`:** Prepared for Phase 2's asynchronous `Backend!Outbox` by generating collision-checked `BK-yyyyMMdd-xxxxxx` IDs (`Asia/Bangkok` date + 6 uppercase alphanumeric chars) before Docs tab creation (`generateBookingId_()`), while keeping `BLK-*` unchanged and preserving 100% compatibility with historical `t.*` rows. Added `resolveDocTabId_(docUrl, bookingId)` in `04_DocService.js` so every Doc update/sync extracts `tabId` from the stored `docUrl` (`?tab=t.xxxx`) and only falls back to `bookingId` when `?tab=` is absent and `bookingId` matches legacy `^t.`.
+- **Sync Status Tracking & Client Badge Readiness:** Recorded `SyncStatus = 'DOC:OK'` after synchronous Doc creation/sync and `'DOC:FAILED'` on non-fatal Doc sync warnings (leaving `''` for `BLK-` and untouched legacy rows). Updated `renderBookingIdBadge()` and Slot Detail Doc link renderers to show non-clickable `"Doc pending"` / `"Doc sync failed"` pills cleanly while keeping legacy valid-URL rows identical to `v3.4.1`.
 
 ---
 

@@ -1,7 +1,7 @@
 /**
  * @file 04_DocService.js
  * @purpose Google Docs Tabs API automation, table parsing, 2-column clarification sync, NamedRange sync & silent Drive sharing.
- * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, syncBookingDocTab_, applyReviewFieldsToBody_, updateBookingTabReviewFields_, updateBookingTabClarificationTable_, grantSilentDocEditors_
+ * @exports formatBookingTabTitle_, formatBookingDisplayDate_, extractDocAndTabIdFromUrl_, resolveDocTabId_, deleteDocTabsByUrls_, appendBookingTabToProjectDoc_, syncBookingDocTab_, applyReviewFieldsToBody_, updateBookingTabReviewFields_, updateBookingTabClarificationTable_, grantSilentDocEditors_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG), 01_AuthService.js, 02_DatabaseService.js
  * @sheets Student!Projects (Google Doc targets)
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -76,6 +76,29 @@ function extractDocAndTabIdFromUrl_(docUrl) {
 }
 
 /**
+ * Resolves Google Doc ID and tabId strictly from docUrl (?tab=t.xxxx),
+ * falling back to bookingId ONLY when docUrl lacks a tab parameter and bookingId is a legacy t.* ID.
+ * Never assumes BK-yyyyMMdd-xxxxxx booking IDs equal a Google Docs tabId.
+ * @param {string} docUrl
+ * @param {string} [bookingId]
+ * @returns {{ docId: string, tabId: string }}
+ */
+function resolveDocTabId_(docUrl, bookingId) {
+  const parsed = extractDocAndTabIdFromUrl_(docUrl);
+  let resolvedTabId = parsed.tabId || '';
+  if (!resolvedTabId && bookingId) {
+    const bId = String(bookingId).trim();
+    if (/^t\.[A-Za-z0-9._-]+$/.test(bId)) {
+      resolvedTabId = bId;
+    }
+  }
+  return {
+    docId: parsed.docId,
+    tabId: resolvedTabId
+  };
+}
+
+/**
  * Deletes previously created booking tabs in the designated sandbox Doc using stored Booking Tab URLs,
  * strictly preserving Tab 1 (the initial Proposal Info tab) so at least 1 tab always remains.
  * @param {Array<string>} tabUrls
@@ -126,10 +149,11 @@ function deleteDocTabsByUrls_(tabUrls, allowedDocId) {
 }
 
 /**
- * Appends a new standardized booking tab "DDD P$, MMM-dd" from the single-tab Master Template
- * and uses the created Google Doc tabId as canonical Booking ID.
+ * Appends a new standardized booking tab "DDD P$, MMM-dd" from the single-tab Master Template.
+ * Preserves the caller-supplied canonical Booking ID (BK-yyyyMMdd-xxxxxx) while keeping tabId
+ * decoupled in the returned docUrl (?tab=t.xxxx) and tabId field.
  * Writes plain-text Approval & Remark columns for record keeping (no Docs dropdown chips).
- * @param {string} bookingIdFallback
+ * @param {string} bookingId
  * @param {Object} payload
  * @returns {{ bookingId: string, docUrl: string, tabTitle: string, tabId: string }}
  */
@@ -147,7 +171,7 @@ function resolveUniqueTabTitle_(projectDoc, baseTitle) {
   return `${cleanBase} (${suffix})`;
 }
 
-function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
+function appendBookingTabToProjectDoc_(bookingId, payload) {
   const parsedDoc = extractDocAndTabIdFromUrl_(payload.docUrl);
   if (!parsedDoc.docId) {
     throw new Error('โครงงานนี้ยังไม่มีลิงก์ Google Doc ที่ถูกต้องในชีต Projects กรุณาติดต่อเจ้าหน้าที่แล็บ');
@@ -167,7 +191,7 @@ function appendBookingTabToProjectDoc_(bookingIdFallback, payload) {
     throw new Error('Failed to create Google Doc tab via Docs API');
   }
 
-  const canonicalBookingId = String(tabId || bookingIdFallback || '').trim();
+  const canonicalBookingId = String(bookingId || tabId || '').trim();
 
   let refreshedDoc = null;
   let newTab = null;
@@ -779,11 +803,12 @@ function syncOrRestoreDocTable_(body, opts) {
 /**
  * Single-pass Google Doc tab updater: opens the project Doc once, applies any requested
  * review fields, sorted Equipment/Chemicals tables, and/or Clarification table updates, and saves once.
+ * Resolves tabId strictly from docUrl (?tab=t.xxxx), falling back to opts.bookingId only for legacy ^t. IDs.
  * @param {string} docUrl
- * @param {{ reviewUpdates?: Object, equipment?: Array<Object>, chemicals?: Array<Object>, clarRounds?: Array<Object>, requireTabId?: boolean }} opts
+ * @param {{ bookingId?: string, reviewUpdates?: Object, equipment?: Array<Object>, chemicals?: Array<Object>, clarRounds?: Array<Object>, requireTabId?: boolean }} opts
  */
 function syncBookingDocTab_(docUrl, opts) {
-  const parsed = extractDocAndTabIdFromUrl_(docUrl);
+  const parsed = resolveDocTabId_(docUrl, opts && opts.bookingId);
   if (!parsed.docId) return;
   if (opts && opts.requireTabId && !parsed.tabId) return;
 
@@ -848,8 +873,8 @@ function syncBookingDocTab_(docUrl, opts) {
  * @param {string} docUrl
  * @param {Array<Object>} clarRounds
  */
-function updateBookingTabClarificationTable_(docUrl, clarRounds) {
-  syncBookingDocTab_(docUrl, { clarRounds: clarRounds, requireTabId: true });
+function updateBookingTabClarificationTable_(docUrl, clarRounds, bookingId) {
+  syncBookingDocTab_(docUrl, { bookingId: bookingId, clarRounds: clarRounds, requireTabId: true });
 }
 
 /**
@@ -936,8 +961,8 @@ function applyReviewFieldsToBody_(docTab, body, updates) {
  * @param {string} docUrl
  * @param {Object} updates
  */
-function updateBookingTabReviewFields_(docUrl, updates) {
-  syncBookingDocTab_(docUrl, { reviewUpdates: updates });
+function updateBookingTabReviewFields_(docUrl, updates, bookingId) {
+  syncBookingDocTab_(docUrl, { bookingId: bookingId, reviewUpdates: updates });
 }
 
 function replaceNamedRangeText_(docTab, rangeName, newValue) {

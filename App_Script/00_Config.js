@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.4.1',
+  APP_VERSION: 'v3.4.2',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -154,7 +154,8 @@ const ECOSYSTEM_CONFIG = {
 
   // Canonical Status Sets
   QUEUE_STATUSES: ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION', 'REJECTED', 'EXPIRED', 'UNAVAILABLE (Lab Class)'],
-  SCHED_STATUSES: ['OPEN', 'PARTIAL / PENDING', 'BOOKED', 'UNAVAILABLE (Lab Class)'],
+  QUEUE_SYNC_STATUSES: ['DOC:PENDING', 'DOC:OK', 'DOC:FAILED', ''],
+  SCHED_STATUSES: ['OPEN', 'PARTIAL / PENDING', 'PARTIAL / SETUP', 'BOOKED', 'UNAVAILABLE (Lab Class)'],
 
   // Lab Oops OS Canonical RBAC Roles (TALT is strictly an organizational team name, not a role string)
   // HoD resolves to Teacher clearance while appearing in the Teacher/HoD dropdown & CC notifications

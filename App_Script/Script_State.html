@@ -238,13 +238,25 @@
     return false;
   }
 
-  function renderBookingIdBadge(bookingId, docUrl) {
+  function renderBookingIdBadge(bookingId, docUrl, syncStatus) {
     const idText = String(bookingId || '').trim() || '-';
     const safeUrl = safeDocUrl(docUrl);
-    if (safeUrl !== '#' && !idText.startsWith('BLK-')) {
-      return ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" class=\"booking-id-badge\" title=\"Open Booking Tab in Google Docs\">" + (escapeHtml(idText)) + " &#x2197;<\/a>");
+    const isBlk = idText.startsWith('BLK-');
+    const normSync = String(syncStatus || '').trim().toUpperCase();
+    if (isBlk || idText === '-') {
+      return ("<span class=\"booking-id-badge booking-id-muted\">" + (escapeHtml(idText)) + "<\/span>");
     }
-    return ("<span class=\"booking-id-badge booking-id-muted\">" + (escapeHtml(idText)) + "<\/span>");
+    if (normSync === 'DOC:FAILED') {
+      const failPill = "<span class=\"booking-id-badge\" style=\"background:#fef2f2; color:#b91c1c; border:1px solid #fecaca;\" title=\"Google Doc sync failed\">Doc sync failed<\/span>";
+      if (safeUrl !== '#') {
+        return ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" class=\"booking-id-badge\" title=\"Open Booking Tab in Google Docs\">" + (escapeHtml(idText)) + " &#x2197;<\/a> " + failPill);
+      }
+      return ("<span class=\"booking-id-badge booking-id-muted\">" + (escapeHtml(idText)) + "<\/span> " + failPill);
+    }
+    if (normSync === 'DOC:PENDING' || safeUrl === '#') {
+      return ("<span class=\"booking-id-badge booking-id-muted\">" + (escapeHtml(idText)) + "<\/span> <span class=\"booking-id-badge\" style=\"background:#fffbeb; color:#92400e; border:1px solid #fde68a;\" title=\"Google Doc tab is being prepared\">Doc pending<\/span>");
+    }
+    return ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" class=\"booking-id-badge\" title=\"Open Booking Tab in Google Docs\">" + (escapeHtml(idText)) + " &#x2197;<\/a>");
   }
 
   function showGlobalSpinner(title, sub) {

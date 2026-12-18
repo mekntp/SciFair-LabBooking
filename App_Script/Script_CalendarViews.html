@@ -425,9 +425,20 @@
     if (titleEl) titleEl.innerText = ("" + (booking.period) + " \u2014 " + (booking.projectName));
     const safeUrl = safeDocUrl(booking.docUrl);
     const isBlk = String(booking.bookingId || '').startsWith('BLK-');
-    const docLinkHtml = (booking.docUrl && safeUrl !== '#')
-      ? ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" style=\"color:#0f3d68; font-weight:700;\">Open Booking Tab in Google Docs &rarr;<\/a>")
-      : (isBlk ? 'N/A (Curriculum Lab Class)' : '');
+    const normSync = String(booking.syncStatus || '').trim().toUpperCase();
+    let docLinkHtml = '';
+    if (isBlk) {
+      docLinkHtml = 'N/A (Curriculum Lab Class)';
+    } else if (normSync === 'DOC:FAILED') {
+      const linkPart = (booking.docUrl && safeUrl !== '#')
+        ? ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" style=\"color:#0f3d68; font-weight:700; margin-right:6px;\">Open Booking Tab in Google Docs &rarr;<\/a>")
+        : '';
+      docLinkHtml = linkPart + "<span class=\"booking-id-badge\" style=\"background:#fef2f2; color:#b91c1c; border:1px solid #fecaca;\">Doc sync failed<\/span>";
+    } else if (normSync === 'DOC:PENDING' || !booking.docUrl || safeUrl === '#') {
+      docLinkHtml = "<span class=\"booking-id-badge\" style=\"background:#fffbeb; color:#92400e; border:1px solid #fde68a;\">Doc pending<\/span>";
+    } else {
+      docLinkHtml = ("<a href=\"" + (safeUrl) + "\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"return openDocSmart(event, this)\" style=\"color:#0f3d68; font-weight:700;\">Open Booking Tab in Google Docs &rarr;<\/a>");
+    }
     const supDisplay = booking.supervisor ? getSupervisorDisplayName(booking.supervisor) : '';
     const isObserver = isObserverView();
     const isOwner = !isObserver && (APP_DATA.projects || []).some(p =>
@@ -523,7 +534,7 @@
 
     const bodyEl = document.getElementById('modalBodyContent');
     if (bodyEl) {
-      bodyEl.innerHTML = ("\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(booking.bookingId, booking.docUrl)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Date &amp; Period:<\/strong><span>" + (escapeHtml(formatFrontendDate(booking.date))) + " \u2014 " + (escapeHtml(booking.period)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Status:<\/strong><span>" + (escapeHtml(booking.status)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Assigned Lab Room:<\/strong><span>" + (escapeHtml(booking.labRoom || 'Pending Staff Assignment')) + "<\/span><\/div>" + (supervisorRowHtml) + (membersRowHtml) + (teacherRowHtml) + (feedbackSectionHtml) + "\n        " + (clarifyBoxHtml) + "\n        " + (recordedFormHtml) + "\n        " + (actionButtonsHtml) + "\n      ");
+      bodyEl.innerHTML = ("\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(booking.bookingId, booking.docUrl, booking.syncStatus)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Date &amp; Period:<\/strong><span>" + (escapeHtml(formatFrontendDate(booking.date))) + " \u2014 " + (escapeHtml(booking.period)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Status:<\/strong><span>" + (escapeHtml(booking.status)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Assigned Lab Room:<\/strong><span>" + (escapeHtml(booking.labRoom || 'Pending Staff Assignment')) + "<\/span><\/div>" + (supervisorRowHtml) + (membersRowHtml) + (teacherRowHtml) + (feedbackSectionHtml) + "\n        " + (clarifyBoxHtml) + "\n        " + (recordedFormHtml) + "\n        " + (actionButtonsHtml) + "\n      ");
     }
     const modal = document.getElementById('slotDetailModal');
     if (modal && modal.classList) modal.classList.remove('hidden');
@@ -996,7 +1007,7 @@
         : r.status === 'REJECTED' ? 'badge-rejected' : 'badge-pending';
       const btnText = r.status === 'NEEDS CLARIFICATION' ? 'Answer Clarify' : 'View Details';
       const btnCls = r.status === 'NEEDS CLARIFICATION' ? 'btn btn-warn' : 'btn btn-secondary';
-      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl)) + "<\/td>\n        <td>" + (escapeHtml(r.projectName)) + "<\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-badge " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + "\" style=\"padding:5px 10px; min-height:32px; font-size:12px;\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary\" style=\"padding:5px 9px; min-height:32px; font-size:12px;\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>");
+      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "<\/td>\n        <td>" + (escapeHtml(r.projectName)) + "<\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-badge " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + "\" style=\"padding:5px 10px; min-height:32px; font-size:12px;\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary\" style=\"padding:5px 9px; min-height:32px; font-size:12px;\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>");
     }).join('');
   }
 </script>

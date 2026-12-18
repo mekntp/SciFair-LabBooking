@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, MANAGED_TRIGGER_HANDLERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, computeBookingRevision_, assertBookingConcurrency_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, validateManualQueueStatusEdit_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, QUEUE_COL, BACKEND_LOGS_HEADERS_, MANAGED_TRIGGER_HANDLERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, getQueueReadWidth_, getQueueCell_, buildQueueRowValues_, generateBookingId_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, computeBookingRevision_, assertBookingConcurrency_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, validateManualQueueStatusEdit_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -12,8 +12,58 @@ const BACKEND_QUEUE_HEADERS_ = [
   'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status',
   'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab',
   'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON',
-  'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots'
+  'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots', 'SyncStatus'
 ];
+
+const QUEUE_COL_SPEC_ = [
+  ['BOOKING_ID', 'Booking ID'],
+  ['TIMESTAMP', 'Timestamp'],
+  ['DATE', 'Date'],
+  ['PERIOD', 'Period'],
+  ['PROJECT_NAME', 'Project Name'],
+  ['GRADE', 'Grade'],
+  ['MEMBERS', 'Members'],
+  ['MEMBER_EMAILS', 'Member Emails'],
+  ['SCIENCE_TEACHER', 'Science Teacher'],
+  ['LAB_ROOM', 'Lab Room'],
+  ['ASSIGNED_SUPERVISOR', 'Assigned Supervisor'],
+  ['APPROVAL_STATUS', 'Approval Status'],
+  ['EQUIPMENT_JSON', 'Equipment JSON'],
+  ['CHEMICALS_JSON', 'Chemicals JSON'],
+  ['BOOKING_TAB_URL', 'Booking Tab URL'],
+  ['FEEDBACK', 'Feedback'],
+  ['BOOKING_TAB', 'Booking Tab'],
+  ['PROCEDURE', 'Procedure'],
+  ['WASTE_DISPOSAL', 'Waste Disposal'],
+  ['STUDENT_NOTES', 'Student Notes'],
+  ['CLARIFICATION_LOG_JSON', 'Clarification Log JSON'],
+  ['SUBJECT', 'Subject'],
+  ['RISK_ASSESSMENT_JSON', 'Risk Assessment JSON'],
+  ['SOURCE_BOOKING_ID', 'Source Booking ID'],
+  ['OPEN_SLOTS', 'Open Slots'],
+  ['SYNC_STATUS', 'SyncStatus']
+];
+
+const QUEUE_COL = (function () {
+  const IDX = {};
+  const COL = {};
+  const HEADER = {};
+  QUEUE_COL_SPEC_.forEach(([key, header]) => {
+    const idx = BACKEND_QUEUE_HEADERS_.indexOf(header);
+    if (idx === -1) {
+      throw new Error('QUEUE_COL_INIT_ERROR: Missing header "' + header + '" in BACKEND_QUEUE_HEADERS_');
+    }
+    IDX[key] = idx;
+    COL[key] = idx + 1;
+    HEADER[key] = header;
+  });
+  return Object.freeze({
+    IDX: Object.freeze(IDX),
+    COL: Object.freeze(COL),
+    HEADER: Object.freeze(HEADER),
+    WIDTH: BACKEND_QUEUE_HEADERS_.length
+  });
+})();
 
 const BACKEND_LOGS_HEADERS_ = [
   'Log Timestamp', 'Reviewer Email', 'Booking ID', 'Date', 'Period', 'Project Name',
@@ -124,7 +174,7 @@ function mapOptionalHeaders_(headerRow, optionalSpecs) {
 }
 
 /**
- * Resolves Backend!Queue and ensures canonical 21-column headers before mutations.
+ * Resolves Backend!Queue and ensures canonical 26-column (A–Z) headers before mutations.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
  * @returns {GoogleAppsScript.Spreadsheet.Sheet}
  */
@@ -134,6 +184,97 @@ function getValidatedQueueSheet_(optBackendSS) {
   if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
   ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
   return queueSheet;
+}
+
+/**
+ * Computes canonical read width for Backend!Queue (at least QUEUE_COL.WIDTH = 26).
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
+ * @returns {number}
+ */
+function getQueueReadWidth_(queueSheet) {
+  const lastCol = (queueSheet && typeof queueSheet.getLastColumn === 'function') ? queueSheet.getLastColumn() : 0;
+  return Math.max(QUEUE_COL.WIDTH, lastCol || QUEUE_COL.WIDTH);
+}
+
+/**
+ * Safely reads a named column from a raw Backend!Queue row array.
+ * @param {Array} row
+ * @param {string} colKey
+ * @returns {*}
+ */
+function getQueueCell_(row, colKey) {
+  const idx = QUEUE_COL.IDX[colKey];
+  return (Array.isArray(row) && idx !== undefined) ? row[idx] : '';
+}
+
+/**
+ * Builds a canonical 26-column (QUEUE_COL.WIDTH) Backend!Queue row array from named fields.
+ * @param {Object} fields
+ * @returns {Array}
+ */
+function buildQueueRowValues_(fields) {
+  const f = fields || {};
+  const row = new Array(QUEUE_COL.WIDTH).fill('');
+  const setVal = (key, val) => {
+    const idx = QUEUE_COL.IDX[key];
+    if (idx !== undefined && val !== undefined && val !== null) row[idx] = val;
+  };
+  setVal('BOOKING_ID', f.bookingId);
+  setVal('TIMESTAMP', f.timestamp !== undefined ? f.timestamp : new Date());
+  setVal('DATE', f.date);
+  setVal('PERIOD', f.period);
+  setVal('PROJECT_NAME', f.projectName);
+  setVal('GRADE', f.grade);
+  setVal('MEMBERS', f.members);
+  setVal('MEMBER_EMAILS', f.memberEmails);
+  setVal('SCIENCE_TEACHER', f.teacher);
+  setVal('LAB_ROOM', f.labRoom);
+  setVal('ASSIGNED_SUPERVISOR', f.supervisor);
+  setVal('APPROVAL_STATUS', f.status);
+  setVal('EQUIPMENT_JSON', f.equipmentJson !== undefined ? f.equipmentJson : '[]');
+  setVal('CHEMICALS_JSON', f.chemicalsJson !== undefined ? f.chemicalsJson : '[]');
+  setVal('BOOKING_TAB_URL', f.docUrl);
+  setVal('FEEDBACK', f.feedback);
+  setVal('BOOKING_TAB', f.tabTitle);
+  setVal('PROCEDURE', f.procedure);
+  setVal('WASTE_DISPOSAL', f.wasteDisposal);
+  setVal('STUDENT_NOTES', f.notes);
+  setVal('CLARIFICATION_LOG_JSON', f.clarificationLogJson !== undefined ? f.clarificationLogJson : '[]');
+  setVal('SUBJECT', f.subject);
+  setVal('RISK_ASSESSMENT_JSON', f.riskAssessmentJson !== undefined ? f.riskAssessmentJson : '[]');
+  setVal('SOURCE_BOOKING_ID', f.sourceBookingId);
+  setVal('OPEN_SLOTS', f.openSlots);
+  setVal('SYNC_STATUS', f.syncStatus);
+  return row;
+}
+
+/**
+ * Generates a collision-checked canonical student Booking ID: BK-yyyyMMdd-xxxxxx
+ * (Asia/Bangkok date + 6 uppercase alphanumeric chars). Never rewrites legacy t.* IDs.
+ * @param {Set<string>|Array<string>} [existingIdsSet]
+ * @returns {string}
+ */
+function generateBookingId_(existingIdsSet) {
+  const existing = existingIdsSet instanceof Set
+    ? existingIdsSet
+    : new Set(Array.isArray(existingIdsSet) ? existingIdsSet.map(v => String(v || '').trim()) : []);
+  const rawDatePart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd');
+  const datePart = String(rawDatePart || '').replace(/[^0-9]/g, '').slice(0, 8);
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let suffix = '';
+    for (let i = 0; i < 6; i++) {
+      suffix += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+    }
+    const candidate = `BK-${datePart}-${suffix}`;
+    if (!existing.has(candidate)) {
+      existing.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `BK-${datePart}-${Utilities.getUuid().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
+  existing.add(fallback);
+  return fallback;
 }
 
 /**
@@ -250,7 +391,7 @@ function assertBookingConcurrency_(existingRec, payload) {
 
 /**
  * Resolves and verifies a Backend!Queue row by stable bookingId (never trusting rowNum alone),
- * ensures canonical headers, parses the 25-column record, and enforces project ownership unless Staff bypass is granted.
+ * ensures canonical headers, parses the 26-column (A–Z) record, and enforces project ownership unless Staff bypass is granted.
  * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
  * @param {number|null} row
  * @param {Array<Object>} matchedProjects
@@ -268,7 +409,7 @@ function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass
   }
 
   const lastRow = queueSheet.getLastRow();
-  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
+  const rowWidth = getQueueReadWidth_(queueSheet);
   const hasExplicitRow = row !== null && row !== undefined && row !== '' && Number(row) !== 0;
 
   let rec = null;
@@ -292,7 +433,7 @@ function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass
     const allRows = queueSheet.getRange(2, 1, lastRow - 1, rowWidth).getValues();
     let foundIdx = -1;
     for (let i = 0; i < allRows.length; i++) {
-      if (String(allRows[i][0] || '').trim() === wantId) {
+      if (String(allRows[i][QUEUE_COL.IDX.BOOKING_ID] || '').trim() === wantId) {
         if (foundIdx !== -1) {
           throw new Error(`STALE_ROW_RELOAD: Duplicate bookingId ${wantId} found in Queue. Please reload.`);
         }
@@ -342,12 +483,12 @@ function getEffectiveRoomCap_(queueRows, dateStr, period, labRoom, defaultMaxCap
   let effectiveCap = baseCap;
 
   (queueRows || []).forEach(r => {
-    const rDate = formatCellDateIso_(r[2]);
-    const rPeriod = String(r[3] || '').trim();
+    const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+    const rPeriod = String(r[QUEUE_COL.IDX.PERIOD] || '').trim();
     const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
-    const rRoom = String(r[9] || '').trim();
-    const rStatus = String(r[11] || '').trim();
-    const rId = String(r[0] || '').trim();
+    const rRoom = String(r[QUEUE_COL.IDX.LAB_ROOM] || '').trim();
+    const rStatus = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
+    const rId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
     if (rDate !== dateStr || rBase !== basePeriod || rRoom !== labRoom) return;
     if (rStatus === 'REJECTED' || rStatus === 'EXPIRED') return;
     if (!(rId.startsWith('BLK-') || rStatus === 'UNAVAILABLE (Lab Class)')) return;
@@ -355,7 +496,7 @@ function getEffectiveRoomCap_(queueRows, dateStr, period, labRoom, defaultMaxCap
     if (basePeriod !== 'P8') {
       effectiveCap = 0;
     } else {
-      const ov = parseOpenSlotsValue_(r[24]);
+      const ov = parseOpenSlotsValue_(r[QUEUE_COL.IDX.OPEN_SLOTS]);
       const slotCap = ov !== null ? Math.min(baseCap, ov) : 0;
       effectiveCap = Math.min(effectiveCap, slotCap);
     }
@@ -378,10 +519,10 @@ function countApprovedRoomBookings_(queueRows, dateStr, period, labRoom, exclude
     const rowNum = idx + 2;
     if (excludeRowNum && rowNum === excludeRowNum) return;
     if (
-      formatCellDateIso_(r[2]) === dateStr &&
-      String(r[3] || '').trim() === period &&
-      String(r[9] || '').trim() === labRoom &&
-      String(r[11] || '').trim() === 'APPROVED'
+      formatCellDateIso_(r[QUEUE_COL.IDX.DATE]) === dateStr &&
+      String(r[QUEUE_COL.IDX.PERIOD] || '').trim() === period &&
+      String(r[QUEUE_COL.IDX.LAB_ROOM] || '').trim() === labRoom &&
+      String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim() === 'APPROVED'
     ) {
       count++;
     }
@@ -487,10 +628,10 @@ function rebuildScheduleSlotRow_(dateStr, period) {
   const basePeriod = period.startsWith('P8') ? 'P8' : period;
 
   const matchingEntries = queueData.filter(r => {
-    const d = formatCellDateIso_(r[2]);
-    const p = String(r[3]).trim();
+    const d = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+    const p = String(r[QUEUE_COL.IDX.PERIOD]).trim();
     const pBase = p.startsWith('P8') ? 'P8' : p;
-    const st = String(r[11]).trim();
+    const st = String(r[QUEUE_COL.IDX.APPROVAL_STATUS]).trim();
     return d === dateStr && pBase === basePeriod && st !== 'REJECTED' && st !== 'EXPIRED';
   });
 
@@ -504,21 +645,21 @@ function rebuildScheduleSlotRow_(dateStr, period) {
       if (matchingEntries.length === 0) {
         schedSheet.getRange(i + 1, 5, 1, 5).setValues([['', 'OPEN', '', '', '']]);
       } else {
-        const titles = matchingEntries.map((m, idx) => `${idx + 1}. ${m[4]} [${m[11]}]`).join('\n');
-        const sups = matchingEntries.map((m, idx) => `${idx + 1}. ${m[10] || 'TBD'}`).join('\n');
-        const rooms = matchingEntries.map((m, idx) => `${idx + 1}. ${m[9] || 'TBD'}`).join('\n');
-        const remarks = matchingEntries.map((m, idx) => m[15] ? `${idx + 1}. ${m[15]}` : '').filter(Boolean).join('\n');
+        const titles = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.PROJECT_NAME]} [${m[QUEUE_COL.IDX.APPROVAL_STATUS]}]`).join('\n');
+        const sups = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR] || 'TBD'}`).join('\n');
+        const rooms = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'}`).join('\n');
+        const remarks = matchingEntries.map((m, idx) => m[QUEUE_COL.IDX.FEEDBACK] ? `${idx + 1}. ${m[QUEUE_COL.IDX.FEEDBACK]}` : '').filter(Boolean).join('\n');
 
-        const hasPending = matchingEntries.some(m => m[11] === 'PENDING' || m[11] === 'NEEDS CLARIFICATION');
+        const hasPending = matchingEntries.some(m => m[QUEUE_COL.IDX.APPROVAL_STATUS] === 'PENDING' || m[QUEUE_COL.IDX.APPROVAL_STATUS] === 'NEEDS CLARIFICATION');
         const hasFullBlockedClass = matchingEntries.some(m => {
-          if (m[11] !== 'UNAVAILABLE (Lab Class)') return false;
+          if (m[QUEUE_COL.IDX.APPROVAL_STATUS] !== 'UNAVAILABLE (Lab Class)') return false;
           if (basePeriod !== 'P8') return true;
-          const ov = parseOpenSlotsValue_(m[24]);
+          const ov = parseOpenSlotsValue_(m[QUEUE_COL.IDX.OPEN_SLOTS]);
           return !(ov !== null && ov > 0);
         });
         const hasPartialP8Setup = basePeriod === 'P8' && matchingEntries.some(m => {
-          if (m[11] !== 'UNAVAILABLE (Lab Class)') return false;
-          const ov = parseOpenSlotsValue_(m[24]);
+          if (m[QUEUE_COL.IDX.APPROVAL_STATUS] !== 'UNAVAILABLE (Lab Class)') return false;
+          const ov = parseOpenSlotsValue_(m[QUEUE_COL.IDX.OPEN_SLOTS]);
           return ov !== null && ov > 0;
         });
         const summaryStatus = hasFullBlockedClass
@@ -544,12 +685,12 @@ function updateSupervisorDropdownForRow_(queueSheet, targetRow, dateStr, period,
   const conflictedNorms = new Set();
 
   allQueue.forEach(r => {
-    const rDate = formatCellDateIso_(r[2]);
-    const rPeriod = String(r[3]).trim();
+    const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+    const rPeriod = String(r[QUEUE_COL.IDX.PERIOD]).trim();
     const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
-    const rRoom = String(r[9]).trim();
-    const rSup = String(r[10]).trim();
-    const rStatus = String(r[11]).trim();
+    const rRoom = String(r[QUEUE_COL.IDX.LAB_ROOM]).trim();
+    const rSup = String(r[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR]).trim();
+    const rStatus = String(r[QUEUE_COL.IDX.APPROVAL_STATUS]).trim();
 
     if (rDate === dateStr && rBase === basePeriod && rSup && rRoom && rRoom !== selectedRoom && ['APPROVED', 'PENDING', 'NEEDS CLARIFICATION'].includes(rStatus)) {
       conflictedNorms.add(rSup.toLowerCase());
@@ -568,7 +709,7 @@ function updateSupervisorDropdownForRow_(queueSheet, targetRow, dateStr, period,
     return true;
   });
   const rule = SpreadsheetApp.newDataValidation().requireValueInList(validList, true).build();
-  queueSheet.getRange(targetRow, 11).setDataValidation(rule);
+  queueSheet.getRange(targetRow, QUEUE_COL.COL.ASSIGNED_SUPERVISOR).setDataValidation(rule);
 }
 
 /**
@@ -733,14 +874,14 @@ function findTaltSlotConflicts_(queueRows, dateStr, period, supervisorLabel, exc
   (queueRows || []).forEach((r, idx) => {
     const rNum = idx + 2;
     if (excludeRowNum && rNum === Number(excludeRowNum)) return;
-    const rDate = formatCellDateIso_(r[2]);
-    const rPeriod = String(r[3] || '').trim();
+    const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+    const rPeriod = String(r[QUEUE_COL.IDX.PERIOD] || '').trim();
     const rBase = rPeriod.startsWith('P8') ? 'P8' : rPeriod;
-    const rStatus = String(r[11] || '').trim();
+    const rStatus = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
     if (rDate !== dateStr || rBase !== basePeriod) return;
     if (['REJECTED', 'EXPIRED'].includes(rStatus)) return;
 
-    const rSup = String(r[10] || '').trim();
+    const rSup = String(r[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR] || '').trim();
     if (!rSup || rSup.toLowerCase() === 'staff') return;
     const rEntry = findSupervisorDirectoryEntry_(rSup, directory);
     const matches = targetTokens.has(rSup.toLowerCase()) ||
@@ -751,17 +892,17 @@ function findTaltSlotConflicts_(queueRows, dateStr, period, supervisorLabel, exc
       ));
     if (!matches) return;
 
-    const bId = String(r[0] || '').trim();
+    const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
     const info = {
       rowNum: rNum,
       bookingId: bId,
-      projectName: String(r[4] || '').trim(),
-      labRoom: String(r[9] || '').trim(),
+      projectName: String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim(),
+      labRoom: String(r[QUEUE_COL.IDX.LAB_ROOM] || '').trim(),
       status: rStatus,
       supervisor: rEntry ? rEntry.displayName : rSup
     };
     if (bId.startsWith('BLK-') || rStatus === 'UNAVAILABLE (Lab Class)') {
-      const openOv = rBase === 'P8' ? parseOpenSlotsValue_(r[24]) : null;
+      const openOv = rBase === 'P8' ? parseOpenSlotsValue_(r[QUEUE_COL.IDX.OPEN_SLOTS]) : null;
       if (openOv !== null && openOv > 0) return;
       labClassConflicts.push(info);
     } else {
@@ -773,18 +914,18 @@ function findTaltSlotConflicts_(queueRows, dateStr, period, supervisorLabel, exc
 }
 
 /**
- * Normalizes a 24-column Backend!Queue row into a consistent booking record object.
+ * Normalizes a 26-column (A–Z) Backend!Queue row into a consistent booking record object.
  * @param {Array} r
  * @param {number} rowNum
  * @returns {Object}
  */
 function parseQueueRow_(r, rowNum) {
-  const bookingId = String(r[0] || '').trim();
-  const rDate = formatCellDateIso_(r[2]);
-  const period = String(r[3] || '').trim();
-  const equipRaw = parseJsonSafe_(r[12], []);
-  const chemRaw = parseJsonSafe_(r[13], []);
-  const clarifyRaw = parseJsonSafe_(r[20], []);
+  const bookingId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+  const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+  const period = String(r[QUEUE_COL.IDX.PERIOD] || '').trim();
+  const equipRaw = parseJsonSafe_(r[QUEUE_COL.IDX.EQUIPMENT_JSON], []);
+  const chemRaw = parseJsonSafe_(r[QUEUE_COL.IDX.CHEMICALS_JSON], []);
+  const clarifyRaw = parseJsonSafe_(r[QUEUE_COL.IDX.CLARIFICATION_LOG_JSON], []);
 
   const normItems = (arr) => (Array.isArray(arr) ? arr : []).map(it => {
     const isLab = String(it && it.fromLab || '').trim() === 'Yes' ||
@@ -796,20 +937,22 @@ function parseQueueRow_(r, rowNum) {
     });
   });
 
-  const tsStr = r[1] instanceof Date ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[1] || '');
-  const labRoomStr = String(r[9] || '').trim();
-  const supStr = String(r[10] || '').trim();
-  const statusStr = String(r[11] || '').trim();
+  const rawTs = r[QUEUE_COL.IDX.TIMESTAMP];
+  const tsStr = rawTs instanceof Date ? Utilities.formatDate(rawTs, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(rawTs || '');
+  const labRoomStr = String(r[QUEUE_COL.IDX.LAB_ROOM] || '').trim();
+  const supStr = String(r[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR] || '').trim();
+  const statusStr = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
   const normEq = normItems(equipRaw);
   const normCh = normItems(chemRaw);
-  const fbStr = String(r[15] || '').trim();
-  const procStr = String(r[17] || '').trim();
-  const wasteStr = String(r[18] || '').trim();
-  const notesStr = String(r[19] || '').trim();
+  const fbStr = String(r[QUEUE_COL.IDX.FEEDBACK] || '').trim();
+  const procStr = String(r[QUEUE_COL.IDX.PROCEDURE] || '').trim();
+  const wasteStr = String(r[QUEUE_COL.IDX.WASTE_DISPOSAL] || '').trim();
+  const notesStr = String(r[QUEUE_COL.IDX.STUDENT_NOTES] || '').trim();
   const clarLog = Array.isArray(clarifyRaw) ? clarifyRaw : [];
-  const subjStr = String(r[21] || '').trim();
-  const riskArr = parseJsonSafe_(r[22], []);
-  const openSlotsVal = parseOpenSlotsValue_(r[24]);
+  const subjStr = String(r[QUEUE_COL.IDX.SUBJECT] || '').trim();
+  const riskArr = parseJsonSafe_(r[QUEUE_COL.IDX.RISK_ASSESSMENT_JSON], []);
+  const openSlotsVal = parseOpenSlotsValue_(r[QUEUE_COL.IDX.OPEN_SLOTS]);
+  const syncStatusStr = String(r[QUEUE_COL.IDX.SYNC_STATUS] || '').trim();
   const revision = computeBookingRevision_([
     bookingId, tsStr, rDate, period, statusStr, labRoomStr, supStr, fbStr,
     normEq, normCh, procStr, wasteStr, notesStr, clarLog, subjStr, riskArr, openSlotsVal
@@ -824,19 +967,19 @@ function parseQueueRow_(r, rowNum) {
     revision: revision,
     date: rDate,
     period: period,
-    projectName: String(r[4] || '').trim(),
-    grade: String(r[5] || '').trim(),
-    members: String(r[6] || '').trim(),
-    memberEmails: String(r[7] || '').trim(),
-    teacher: String(r[8] || '').trim(),
+    projectName: String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim(),
+    grade: String(r[QUEUE_COL.IDX.GRADE] || '').trim(),
+    members: String(r[QUEUE_COL.IDX.MEMBERS] || '').trim(),
+    memberEmails: String(r[QUEUE_COL.IDX.MEMBER_EMAILS] || '').trim(),
+    teacher: String(r[QUEUE_COL.IDX.SCIENCE_TEACHER] || '').trim(),
     labRoom: labRoomStr,
     supervisor: supStr,
     status: statusStr,
     equipment: normEq,
     chemicals: normCh,
-    docUrl: String(r[14] || '').trim(),
+    docUrl: String(r[QUEUE_COL.IDX.BOOKING_TAB_URL] || '').trim(),
     feedback: fbStr,
-    tabTitle: String(r[16] || '').trim() ||
+    tabTitle: String(r[QUEUE_COL.IDX.BOOKING_TAB] || '').trim() ||
       (bookingId && !bookingId.startsWith('BLK-') && rDate && period ? formatBookingTabTitle_(rDate, period) : ''),
     procedure: procStr,
     wasteDisposal: wasteStr,
@@ -844,8 +987,9 @@ function parseQueueRow_(r, rowNum) {
     clarificationLog: clarLog,
     subject: subjStr,
     riskAssessment: riskArr,
-    sourceBookingId: String(r[23] || '').trim(),
-    openSlots: openSlotsVal
+    sourceBookingId: String(r[QUEUE_COL.IDX.SOURCE_BOOKING_ID] || '').trim(),
+    openSlots: openSlotsVal,
+    syncStatus: syncStatusStr
   };
 }
 
@@ -888,7 +1032,7 @@ function appendAuditLogRow_(backendSS, reviewer, entry) {
  * @param {Object} [prevSnapshot]
  */
 function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorEmail, prevSnapshot, docSyncExtra) {
-  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
+  const rowWidth = getQueueReadWidth_(queueSheet);
   const rowValues = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
   const parsedRec = parseQueueRow_(rowValues, row);
   const bookingId = parsedRec.bookingId;
@@ -908,6 +1052,7 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
   try {
     if (docUrl) {
       const syncOpts = {
+        bookingId: bookingId,
         reviewUpdates: {
           status: status,
           labRoom: labRoom,
@@ -927,9 +1072,15 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
         syncOpts.clarRounds = parsedRec.clarificationLog;
       }
       syncBookingDocTab_(docUrl, syncOpts);
+      if (!String(bookingId || '').startsWith('BLK-')) {
+        queueSheet.getRange(row, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
+      }
     }
   } catch (docSyncErr) {
     Logger.log('[DatabaseService] Doc review sync warning: ' + docSyncErr.message);
+    if (!String(bookingId || '').startsWith('BLK-')) {
+      try { queueSheet.getRange(row, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
+    }
   }
 
   const reviewer = actorEmail || getTriggerActorEmail_() || 'Lab Staff';
@@ -981,13 +1132,13 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
   const queueSheet = ss.getSheetByName('Queue');
   if (!queueSheet || queueSheet.getLastRow() < 2) return 0;
 
-  const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
+  const rowWidth = getQueueReadWidth_(queueSheet);
   const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, rowWidth).getValues();
   const stale = [];
   rows.forEach((r, idx) => {
-    const rDate = formatCellDateIso_(r[2]);
-    const st = String(r[11] || '').trim();
-    const bId = String(r[0] || '').trim();
+    const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+    const st = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
+    const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
     if (st === 'NEEDS CLARIFICATION' && rDate && rDate < today && !bId.startsWith('BLK-')) {
       stale.push({ rowNum: idx + 2, rec: parseQueueRow_(r, idx + 2) });
     }
@@ -996,15 +1147,16 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
 
   return withScriptLock_(15000, () => {
     stale.forEach(({ rowNum, rec }) => {
-      const curStatus = String(queueSheet.getRange(rowNum, 12).getValue() || '').trim();
+      const curStatus = String(queueSheet.getRange(rowNum, QUEUE_COL.COL.APPROVAL_STATUS).getValue() || '').trim();
       if (curStatus !== 'NEEDS CLARIFICATION') return;
       const nextFeedback = rec.feedback ? `${rec.feedback} | Expired — no reply` : 'Expired — no reply';
-      queueSheet.getRange(rowNum, 12).setValue('EXPIRED');
-      queueSheet.getRange(rowNum, 16).setValue(sanitizeFormulaCell_(nextFeedback));
+      queueSheet.getRange(rowNum, QUEUE_COL.COL.APPROVAL_STATUS).setValue('EXPIRED');
+      queueSheet.getRange(rowNum, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(nextFeedback));
       rebuildScheduleSlotRow_(rec.date, rec.period);
       if (rec.docUrl) {
         try {
           syncBookingDocTab_(rec.docUrl, {
+            bookingId: rec.bookingId,
             reviewUpdates: {
               status: 'EXPIRED',
               labRoom: rec.labRoom,
@@ -1016,8 +1168,10 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
               prevFeedback: rec.feedback
             }
           });
+          queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
         } catch (docErr) {
           Logger.log('[DatabaseService] EXPIRED Doc sync warning: ' + docErr.message);
+          try { queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
         }
       }
       appendAuditLogRow_(ss, 'System Auto-Expire', {
@@ -1142,14 +1296,14 @@ function onBackendEdit(e) {
     const col = e.range.getColumn();
     if (row < 2) return;
 
-    if (col === 10 || col === 11) {
+    if (col === QUEUE_COL.COL.LAB_ROOM || col === QUEUE_COL.COL.ASSIGNED_SUPERVISOR) {
       withScriptLock_(10000, () => {
         if (row > sheet.getLastRow()) return;
-        const rowValues = sheet.getRange(row, 1, 1, 16).getValues()[0];
-        const dateStr = formatCellDateIso_(rowValues[2]);
-        const period = String(rowValues[3] || '').trim();
-        const labRoom = String(rowValues[9] || '').trim();
-        if (col === 10) {
+        const rowValues = sheet.getRange(row, 1, 1, getQueueReadWidth_(sheet)).getValues()[0];
+        const dateStr = formatCellDateIso_(rowValues[QUEUE_COL.IDX.DATE]);
+        const period = String(rowValues[QUEUE_COL.IDX.PERIOD] || '').trim();
+        const labRoom = String(rowValues[QUEUE_COL.IDX.LAB_ROOM] || '').trim();
+        if (col === QUEUE_COL.COL.LAB_ROOM) {
           updateSupervisorDropdownForRow_(sheet, row, dateStr, period, labRoom);
         }
         rebuildScheduleSlotRow_(dateStr, period);
@@ -1157,20 +1311,20 @@ function onBackendEdit(e) {
       return;
     }
 
-    if (col === 12) {
+    if (col === QUEUE_COL.COL.APPROVAL_STATUS) {
       const rawOld = (e && e.oldValue !== undefined && e.oldValue !== null) ? String(e.oldValue).trim() : '';
       const revertStatus = ECOSYSTEM_CONFIG.QUEUE_STATUSES.includes(rawOld) ? rawOld : 'PENDING';
       const triggerUser = (e && e.user && typeof e.user.getEmail === 'function') ? e.user.getEmail() : '';
 
       const outcome = withScriptLock_(15000, () => {
         if (row > sheet.getLastRow()) return { ok: false, skipped: true };
-        const rowWidth = Math.max(25, sheet.getLastColumn ? sheet.getLastColumn() : 25);
+        const rowWidth = getQueueReadWidth_(sheet);
         const rowValues = sheet.getRange(row, 1, 1, rowWidth).getValues()[0];
         const parsedRec = parseQueueRow_(rowValues, row);
         try {
           validateManualQueueStatusEdit_(sheet, row, parsedRec, rawOld);
         } catch (valErr) {
-          sheet.getRange(row, 12).setValue(revertStatus);
+          sheet.getRange(row, QUEUE_COL.COL.APPROVAL_STATUS).setValue(revertStatus);
           Logger.log('[onBackendEdit] Reverted invalid manual status edit on row ' + row + ': ' + valErr.message);
           return { ok: false, revertedTo: revertStatus, reason: valErr.message };
         }
@@ -1552,13 +1706,13 @@ function restructureSheetsSchema_() {
     const qRows = queueSheet.getDataRange().getValues();
     for (let i = 1; i < qRows.length; i++) {
       const r = qRows[i];
-      const bookingId = String(r[0] || '').trim();
+      const bookingId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
       if (!bookingId) continue;
-      const dateStr = formatCellDateIso_(r[2]);
-      const period = String(r[3] || '').trim();
-      const existingTab = String(r[16] || '').trim();
+      const dateStr = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+      const period = String(r[QUEUE_COL.IDX.PERIOD] || '').trim();
+      const existingTab = String(r[QUEUE_COL.IDX.BOOKING_TAB] || '').trim();
       if (!existingTab && !bookingId.startsWith('BLK-') && dateStr && period) {
-        queueSheet.getRange(i + 1, 17).setValue(formatBookingTabTitle_(dateStr, period));
+        queueSheet.getRange(i + 1, QUEUE_COL.COL.BOOKING_TAB).setValue(formatBookingTabTitle_(dateStr, period));
         queueUpdated++;
       }
     }

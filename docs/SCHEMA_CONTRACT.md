@@ -9,7 +9,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 ### `Schedule` (9 Columns — Index-Mapped)
 `A: Date (yyyy-MM-dd)` | `B: DayType` | `C: BellSchedule` | `D: Periods` | `E: Project / Lab Class Title` | `F: Status` | `G: Supervisor` | `H: Lab Room` | `I: Remark`
 - Generated 4 rows/day (`P4`, `P5`, `P6`, `P8` or `P8 (30min)` on Wed) from `Temp`.
-- Data validation applies ONLY to `F2:F` (`OPEN`, `PARTIAL / PENDING`, `BOOKED`, `UNAVAILABLE (Lab Class)`); cols `G:H` stay unvalidated; zero Tab URLs stored here.
+- Data validation applies ONLY to `F2:F` (`OPEN`, `PARTIAL / PENDING`, `PARTIAL / SETUP`, `BOOKED`, `UNAVAILABLE (Lab Class)`); cols `G:H` stay unvalidated; zero Tab URLs stored here.
 
 ### `Projects` (9 Columns — Header-Mapped)
 `Project ID` | `Project Name` | `Members (Nickname)` *(alias: `Members`)* | `Section` | `Science Teacher` | `Approval` | `Subject` | `Email Addresses` *(alias: `Email Address`)* | `Google Docs URL` *(alias: `Google Doc URL`)*
@@ -31,11 +31,11 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ## 2. Workbook B: TALT Backend (`BACKEND_SHEET_ID`)
 
-### `Queue` (24 Columns A–X — Canonical Contract)
+### `Queue` (26 Columns A–Z — Canonical Contract via `QUEUE_COL`)
 
 | Col | Header | Format / Notes |
 | :---: | :--- | :--- |
-| **A** | `Booking ID` | Google Doc `tabId` (e.g. `t.abc...`) or `BLK-...` for Lab Classes |
+| **A** | `Booking ID` | Canonical `BK-yyyyMMdd-xxxxxx` for new student bookings (`Asia/Bangkok` date + 6 uppercase alphanumeric chars), `BLK-...` for Lab Classes, and 100% backward-compatible with legacy Google Doc `tabId` rows (`t.abc...`) |
 | **B** | `Timestamp` | Creation `Date` timestamp |
 | **C** | `Date` | `yyyy-MM-dd` (data-validated against `Schedule` dates) |
 | **D** | `Period` | `P4`, `P5`, `P6`, `P8`, `P8 (30min)` |
@@ -59,6 +59,8 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 | **V** | `Subject` | Lab Class subject (`Gen.Bio`, `Gen.Chem`, ..., `Study Hall`) |
 | **W** | `Risk Assessment JSON` | 6-row JSON array `[{ topic, risk, measure }]` (`Chemical Hazards`..`Mechanical & Physical Hazards`) |
 | **X** | `Source Booking ID` | Optional `sourceBookingId` from **Book Again** (`duplicateBookingToForm`) for TALT review carry-forward |
+| **Y** | `Open Slots` | Optional P8 / `P8 (30min)` partial room-block open slot cap (`1` or `2`); blank on student bookings & full Lab Class blocks |
+| **Z** | `SyncStatus` | Google Doc sync state: `DOC:PENDING`, `DOC:OK`, `DOC:FAILED`, or `''` (legacy rows & `BLK-` Lab Class blocks); auto-appended non-destructively by `ensureBackendHeaders_()` |
 
 ### `Logs` (12 Columns A–L — Append-Only)
 `A: Log Timestamp` | `B: Reviewer Email` | `C: Booking ID` | `D: Date` | `E: Period` | `F: Project Name` | `G: Action / Decision` | `H: Assigned Room` | `I: Assigned Supervisor` | `J: TALT Feedback` | `K: Booking Tab URL` | `L: Booking Tab`
@@ -68,15 +70,15 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core 9-tab requirement so un-migrated 9-tab sheets still report `HEALTHY`.
 
 ### `Config` (5 Columns — 2-Tier Cached 6h TTL)
-`ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`COMMA_LIST`) | `Description` | `LastUpdated`
-- Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL` *(optional `GCHAT_TALT_WEBHOOK_URL` fallback if not set in `ScriptProperties`, per `00_Config.js`)*.
+`ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`JSON`/`COMMA_LIST`) | `Description` | `LastUpdated`
+- Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL` *(webhook URL `GCHAT_TALT_WEBHOOK_URL` is stored exclusively in `ScriptProperties` since `v3.4.0`)*.
 
 ### `Stats` (6 Columns — Telemetry)
 `Timestamp` | `ActorEmail` | `Role` | `EventType` | `TargetView` | `Details` *(includes `CHEM_PREP_BATCH` events)*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
-- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.3.7a`) so all returning users restart major tutorial updates cleanly.
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.4.2`) so all returning users restart major tutorial updates cleanly.
 
 ---
 
