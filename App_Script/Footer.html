@@ -1,4 +1,4 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.4.2) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.4.3) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
@@ -96,6 +96,22 @@
   let STEALTH_IMPORT_JSON_TEXT = '';
   let STEALTH_IMPORT_CATEGORY = '';
 
+  function runRpcAction(btn, busyLabel, methodName, args) {
+    const callArgs = Array.isArray(args) ? args : [];
+    const invoke = function() {
+      if (typeof callServer === 'function') {
+        return callServer.apply(null, [methodName].concat(callArgs));
+      }
+      return new Promise(function(resolve, reject) {
+        const runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+        runner[methodName].apply(runner, callArgs);
+      });
+    };
+    return (btn && typeof withButtonLock === 'function')
+      ? withButtonLock(btn, busyLabel || 'Working...', invoke)
+      : invoke();
+  }
+
   function verifyStealthPin() {
     const pin = document.getElementById('stealthPinInput').value.trim();
     const unlockBtn = document.getElementById('stealthUnlockBtn');
@@ -104,14 +120,7 @@
       return;
     }
 
-    const runVerify = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiVerifyAdminGatewayPin(pin);
-    });
-    const exec = typeof withButtonLock === 'function'
-      ? withButtonLock(unlockBtn, 'Verifying...', runVerify)
-      : runVerify();
-
-    exec.then(function(res) {
+    runRpcAction(unlockBtn, 'Verifying...', 'apiVerifyAdminGatewayPin', [pin]).then(function(res) {
       if (!res || !res.ok) {
         notifyGatewayMessage((res && res.message ? res.message : 'Invalid security PIN or unauthorized'), 'Gateway Access Denied', 'error');
         document.getElementById('stealthPinInput').value = '';
@@ -127,7 +136,8 @@
       const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
       document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
       document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.4.2';
+      const badgeEl = document.getElementById('footerVersionBadge');
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || (badgeEl ? badgeEl.innerText : '');
       document.getElementById('stealthAdvanceDays').innerText = ("" + (data.minAdvanceDays ?? 0) + " school day(s)");
       document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
       document.getElementById('stealthQueueStats').innerText = ("" + ((data.allQueueRecords || []).length) + " total records (" + ((data.pendingQueue || []).length) + " pending)");
@@ -154,14 +164,7 @@
 
   function flushAdminCacheFromModal() {
     const btn = document.getElementById('flushCacheBtn');
-    const runFlush = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminFlushCache();
-    });
-    const exec = typeof withButtonLock === 'function'
-      ? withButtonLock(btn, 'Flushing RAM Cache...', runFlush)
-      : runFlush();
-
-    exec.then(function(res) {
+    runRpcAction(btn, 'Flushing RAM Cache...', 'apiAdminFlushCache').then(function(res) {
       if (!res || !res.ok) {
         notifyGatewayMessage((res && res.message) || 'Cache flush failed', 'Cache Error', 'error');
         return;
@@ -176,14 +179,7 @@
   function runInternalSheetAuditFromStealth() {
     const btn = document.getElementById('runAuditBtn');
     const box = document.getElementById('stealthAuditResultBox');
-    const runAudit = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiRunInternalSheetAudit();
-    });
-    const exec = typeof withButtonLock === 'function'
-      ? withButtonLock(btn, 'Auditing Workbooks...', runAudit)
-      : runAudit();
-
-    exec.then(function(res) {
+    runRpcAction(btn, 'Auditing Workbooks...', 'apiRunInternalSheetAudit').then(function(res) {
       if (!res || !res.ok || !res.data) {
         notifyGatewayMessage((res && res.message) || 'Audit failed', 'Sheet Audit Error', 'error');
         return;
@@ -212,14 +208,7 @@
 
   function testGChatWebhookFromModal() {
     const btn = document.getElementById('testGChatBtn');
-    const runTest = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminTestGChatWebhook();
-    });
-    const exec = typeof withButtonLock === 'function'
-      ? withButtonLock(btn, 'Sending...', runTest)
-      : runTest();
-
-    exec.then(function(res) {
+    runRpcAction(btn, 'Sending...', 'apiAdminTestGChatWebhook').then(function(res) {
       if (!res || !res.ok) {
         notifyGatewayMessage((res && res.message ? res.message : 'Test ping failed'), 'Webhook Test Error', 'error');
         return;
@@ -270,9 +259,7 @@
     try {
       let exported = 0;
       for (const cat of checked) {
-        const res = await new Promise((resolve, reject) => {
-          google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminExportDataCategory(STEALTH_SESSION_TOKEN, cat);
-        });
+        const res = await runRpcAction(null, '', 'apiAdminExportDataCategory', [STEALTH_SESSION_TOKEN, cat]);
         if (!res || !res.ok || !res.data) {
           throw new Error((res && res.message) || ("Failed exporting " + (cat)));
         }
@@ -303,8 +290,8 @@
       const jsonText = String(ev.target.result || '');
       STEALTH_IMPORT_JSON_TEXT = jsonText;
       STEALTH_IMPORT_CATEGORY = cat;
-      google.script.run
-        .withSuccessHandler(function(res) {
+      runRpcAction(null, '', 'apiAdminPreviewImportData', [STEALTH_SESSION_TOKEN, cat, jsonText])
+        .then(function(res) {
           if (!res || !res.ok || !res.data) {
             notifyGatewayMessage((res && res.message) || 'Preview failed', 'Import Preview Error', 'error');
             return;
@@ -324,10 +311,9 @@
           }
           if (commitBtn) commitBtn.classList.toggle('hidden', !(d.toAddCount > 0));
         })
-        .withFailureHandler(function(err) {
+        .catch(function(err) {
           notifyGatewayMessage((err && err.message) || 'Preview error', 'Import Preview Error', 'error');
-        })
-        .apiAdminPreviewImportData(STEALTH_SESSION_TOKEN, cat, jsonText);
+        });
     };
     reader.readAsText(fileInp.files[0]);
   }
@@ -335,11 +321,7 @@
   function commitStealthJsonImport() {
     if (!STEALTH_IMPORT_JSON_TEXT || !STEALTH_IMPORT_CATEGORY) return;
     const commitBtn = document.getElementById('stealthImportCommitBtn');
-    const runCommit = () => new Promise((resolve, reject) => {
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).apiAdminCommitImportData(STEALTH_SESSION_TOKEN, STEALTH_IMPORT_CATEGORY, STEALTH_IMPORT_JSON_TEXT);
-    });
-    const exec = typeof withButtonLock === 'function' ? withButtonLock(commitBtn, 'Importing...', runCommit) : runCommit();
-    exec.then(function(res) {
+    runRpcAction(commitBtn, 'Importing...', 'apiAdminCommitImportData', [STEALTH_SESSION_TOKEN, STEALTH_IMPORT_CATEGORY, STEALTH_IMPORT_JSON_TEXT]).then(function(res) {
       if (!res || !res.ok) {
         notifyGatewayMessage((res && res.message) || 'Import commit failed', 'Import Error', 'error');
         return;

@@ -282,7 +282,7 @@ test('TC-V342-M1A', 'QUEUE_COL derives from BACKEND_QUEUE_HEADERS_ (26 cols A–
   const env = createV342Env();
   const { BACKEND_QUEUE_HEADERS_, QUEUE_COL, ECOSYSTEM_CONFIG } = env.sandbox;
 
-  assert.strictEqual(ECOSYSTEM_CONFIG.APP_VERSION, 'v3.4.2', 'APP_VERSION must be bumped to v3.4.2');
+  assert(/^v3\.4\.\d+/.test(ECOSYSTEM_CONFIG.APP_VERSION), `APP_VERSION must be v3.4.x, got ${ECOSYSTEM_CONFIG.APP_VERSION}`);
   assert.strictEqual(BACKEND_QUEUE_HEADERS_.length, 26, 'BACKEND_QUEUE_HEADERS_ must have 26 columns (A–Z)');
   assert.strictEqual(QUEUE_COL.WIDTH, BACKEND_QUEUE_HEADERS_.length, 'QUEUE_COL.WIDTH must equal BACKEND_QUEUE_HEADERS_.length');
   assert.strictEqual(QUEUE_COL.IDX.BOOKING_ID, 0);
@@ -344,12 +344,15 @@ test('TC-V342-M1C', 'apiSubmitStudentBooking() and apiBlockLabClassSlots() write
     wasteDisposal: 'Sink'
   });
   assert.strictEqual(subRes.ok, true, `Student submit failed: ${subRes.message}`);
-  assert.strictEqual(subRes.data.syncStatus, 'DOC:OK');
+  assert.strictEqual(subRes.data.syncStatus, 'DOC:PENDING');
 
   const studentRow = env.backendSheets.Queue._rows[1];
   assert.strictEqual(studentRow.length, 26, 'Student booking row must have exactly 26 columns');
   assert.strictEqual(studentRow[24], '', 'Student booking Open Slots (Col Y) must be blank');
-  assert.strictEqual(studentRow[25], 'DOC:OK', 'Student booking SyncStatus (Col Z) must be DOC:OK');
+  assert.strictEqual(studentRow[25], 'DOC:PENDING', 'Student booking SyncStatus (Col Z) must start as DOC:PENDING before Outbox drain');
+
+  env.sandbox.drainOutbox();
+  assert.strictEqual(env.backendSheets.Queue._rows[1][25], 'DOC:OK', 'Student booking SyncStatus (Col Z) must become DOC:OK after Outbox drain');
 
   const blkRes = env.sandbox.apiBlockLabClassSlots({
     classTitle: 'G10 Bio Setup',
@@ -386,11 +389,16 @@ test('TC-V342-ID1', 'New student bookings generate unique BK-yyyyMMdd-xxxxxx IDs
     procedure: 'Run 3', wasteDisposal: 'Sink'
   });
 
+  env.sandbox.drainOutbox();
+
   [r1, r2, r3].forEach((res, i) => {
     assert.strictEqual(res.ok, true, `Submit #${i + 1} failed: ${res.message}`);
     assert(idPattern.test(res.data.bookingId), `Expected BK-yyyyMMdd-xxxxxx, got ${res.data.bookingId}`);
     assert.notStrictEqual(res.data.bookingId, res.data.tabId, 'Booking ID must be decoupled from tabId');
-    assert(res.data.docUrl.includes(`?tab=${res.data.tabId}`), 'Doc URL must deep-link to tabId');
+    const qRow = env.backendSheets.Queue._rows.find(r => r[0] === res.data.bookingId);
+    assert(qRow, `Queue row not found for ${res.data.bookingId}`);
+    const docUrl = String(qRow[env.sandbox.QUEUE_COL.IDX.BOOKING_TAB_URL] || '');
+    assert(docUrl.includes('?tab='), 'Doc URL must deep-link to tabId');
   });
   assert.strictEqual(new Set([r1.data.bookingId, r2.data.bookingId, r3.data.bookingId]).size, 3, 'Rapid consecutive submits must generate unique IDs');
 
@@ -507,8 +515,14 @@ test('TC-V342-ID3', 'BK-yyyyMMdd-xxxxxx updates resolve Google Docs tabId from d
     wasteDisposal: 'Sink'
   });
   assert.strictEqual(sub.ok, true);
+  env.sandbox.drainOutbox();
   const bkId = sub.data.bookingId;
-  const tabId = sub.data.tabId;
+  const qRow = env.backendSheets.Queue._rows.find(r => r[0] === bkId);
+  assert(qRow, `Queue row not found for ${bkId}`);
+  const docUrl = String(qRow[env.sandbox.QUEUE_COL.IDX.BOOKING_TAB_URL] || '');
+  const tabMatch = docUrl.match(/[?&]tab=([^&]+)/);
+  const tabId = tabMatch ? tabMatch[1] : '';
+  assert(tabId, `Expected ?tab= in docUrl after drainOutbox(), got: ${docUrl}`);
   assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(bkId));
   assert.notStrictEqual(bkId, tabId);
 
@@ -523,6 +537,7 @@ test('TC-V342-ID3', 'BK-yyyyMMdd-xxxxxx updates resolve Google Docs tabId from d
     wasteDisposal: 'Sink'
   });
   assert.strictEqual(upd.ok, true, `BK student edit failed: ${upd.message}`);
+  env.sandbox.drainOutbox();
   assert(env.docOpenTabLookups.length >= 1, 'Doc sync must open target tab');
   assert(env.docOpenTabLookups.every(l => l.requestedTabId === tabId), 'Doc sync must look up tabId from docUrl, never BK-* bookingId');
 

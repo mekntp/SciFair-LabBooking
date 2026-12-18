@@ -93,6 +93,9 @@ function createV331Env(options = {}) {
     'Logs': makeSheet('Logs', [
       ['Log Timestamp', 'Reviewer Email', 'Booking ID', 'Date', 'Period', 'Project Name', 'Action / Decision', 'Assigned Room', 'Assigned Supervisor', 'TALT Feedback', 'Booking Tab URL', 'Booking Tab']
     ]),
+    'Outbox': makeSheet('Outbox', [
+      ['Outbox ID', 'Created At', 'Channel', 'Recipient', 'Subject', 'Payload JSON', 'Status', 'Attempts', 'Last Error', 'Sent At']
+    ]),
     'Stats': makeSheet('Stats', [['Timestamp', 'ActorEmail', 'Role', 'EventType', 'TargetView', 'Details']]),
     'TutorialStatus': makeSheet('TutorialStatus', [['ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted', 'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion']])
   };
@@ -153,6 +156,7 @@ function createV331Env(options = {}) {
           forSpreadsheet: () => b,
           onEdit: () => b,
           timeBased: () => b,
+          everyMinutes: () => b,
           onWeekDay: () => b,
           everyDays: () => b,
           atHour: () => b, nearMinute: () => b,

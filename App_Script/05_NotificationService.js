@@ -89,6 +89,56 @@ function wrapEmailContainerHtml_(innerHtml) {
 }
 
 /**
+ * Verifies remaining daily MailApp email quota before sending email notifications.
+ * Throws MAIL_QUOTA_EXCEEDED when quota is below minRemaining so Outbox jobs retry after reset.
+ * @param {number} [minRemaining=1]
+ * @returns {number} Remaining quota (or Infinity if unavailable in test stub)
+ */
+function checkMailAppQuota_(minRemaining) {
+  const needed = Math.max(1, Number(minRemaining) || 1);
+  if (typeof MailApp !== 'undefined' && typeof MailApp.getRemainingDailyQuota === 'function') {
+    const rem = Number(MailApp.getRemainingDailyQuota());
+    if (Number.isFinite(rem) && rem < needed) {
+      throw new Error(`MAIL_QUOTA_EXCEEDED: Remaining daily email quota (${rem}) is below required (${needed})`);
+    }
+    return rem;
+  }
+  return Infinity;
+}
+
+/**
+ * Checks whether an at-most-once email sent-marker already exists for dedupeKey.
+ * @param {string} dedupeKey
+ * @returns {boolean}
+ */
+function hasEmailSentMarker_(dedupeKey) {
+  const clean = String(dedupeKey || '').trim();
+  if (!clean) return false;
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache && typeof cache.get === 'function' && cache.get('SENT_MAIL:' + clean)) {
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+/**
+ * Writes an at-most-once email sent-marker before dispatching an email job.
+ * @param {string} dedupeKey
+ */
+function writeEmailSentMarker_(dedupeKey) {
+  const clean = String(dedupeKey || '').trim();
+  if (!clean) return;
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache && typeof cache.put === 'function') {
+      cache.put('SENT_MAIL:' + clean, new Date().toISOString(), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS || 21600);
+    }
+  } catch (e) {}
+}
+
+/**
  * Sends rich-text + plain-text email via verified Gmail Send-As alias (GmailApp),
  * gracefully degrading to MailApp with replyTo if Gmail scope or alias is unavailable.
  * Never filters out the alias itself when it is an intended recipient (e.g., digest -> talt.muids@mahidol.ac.th).
@@ -101,6 +151,8 @@ function wrapEmailContainerHtml_(innerHtml) {
 function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody) {
   const cleanList = [...new Set((recipients || []).map(e => String(e || '').trim()).filter(Boolean))];
   if (cleanList.length === 0) return;
+
+  checkMailAppQuota_(1);
 
   const conf = cfg || getConfigMap_();
   const alias = String(conf.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim();
@@ -338,18 +390,24 @@ function hasAutoclaveOrIncubatorItems_(equipment, chemicals) {
 }
 
 function resolveEmailItemAvailability_(item) {
+  const labels = ECOSYSTEM_CONFIG.ITEM_AVAILABILITY_LABELS || {
+    BRING_OWN: 'Student must bring their own',
+    DECLINED: 'Declined — Student must bring their own',
+    APPROVED: 'Lab can provide (Approved)',
+    PENDING: 'Requested from lab (Pending TALT review)'
+  };
   const isDistilled = item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name);
   const app = String((item && item.approval) || '').trim();
   if (isDistilled || !isLabRequest_(item) || app === 'Bring own') {
-    return { label: 'Student must bring their own', isBringOwn: true, isPending: false };
+    return { label: labels.BRING_OWN, isBringOwn: true, isPending: false };
   }
   if (app === 'Declined') {
-    return { label: 'Declined — Student must bring their own', isBringOwn: true, isPending: false };
+    return { label: labels.DECLINED, isBringOwn: true, isPending: false };
   }
   if (app === 'Approved') {
-    return { label: 'Lab can provide (Approved)', isBringOwn: false, isPending: false };
+    return { label: labels.APPROVED, isBringOwn: false, isPending: false };
   }
-  return { label: 'Requested from lab (Pending TALT confirmation)', isBringOwn: false, isPending: true };
+  return { label: labels.PENDING, isBringOwn: false, isPending: true };
 }
 
 function buildEmailItemsTableHtml_(equipment, chemicals) {
@@ -493,6 +551,29 @@ function dispatchBookingEditDiffChat_(info) {
   const cfg = getConfigMap_();
   const statusKey = info.editedBy === 'student' ? 'STUDENT_UPDATED' : 'STAFF_UPDATED';
   sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(statusKey, info, cfg), cfg);
+}
+
+/**
+ * Posts a Google Chat alert when an Outbox background job exceeds max attempts and becomes DEAD.
+ * @param {Object} job
+ * @param {string} errMsg
+ */
+function dispatchOutboxDeadJobAlert_(job, errMsg) {
+  const cfg = getConfigMap_();
+  const portalUrl = getPortalWebAppUrl_(cfg);
+  return sendTaltGoogleChatCard_({
+    title: '🚨 Outbox Job Marked DEAD',
+    subtitle: `${job.jobType || 'JOB'} • ${job.bookingId || job.jobId || 'Unknown'}`,
+    bookingId: job.bookingId || '',
+    rows: [
+      { label: 'Job ID', value: String(job.jobId || '-') },
+      { label: 'Job Type', value: String(job.jobType || '-') },
+      { label: 'Booking ID', value: String(job.bookingId || '-') },
+      { label: 'Attempts', value: String(job.attempts || 6) },
+      { label: 'Last Error', value: String(errMsg || 'Unknown failure').slice(0, 300) }
+    ],
+    primaryBtn: portalUrl ? { text: 'Open Portal', url: portalUrl } : null
+  }, cfg);
 }
 
 /**

@@ -484,7 +484,7 @@ function makeRichDocEnv(options = {}) {
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_SVC/exec' }),
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
-      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
+      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, everyMinutes: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
     }
   };
 
@@ -541,6 +541,7 @@ function runV310Tests() {
     });
     assert.strictEqual(thuRes.ok, true, thuRes.message);
     assert.strictEqual(thuRes.data.tabTitle, 'Thu P6, Nov-26');
+    env.sandbox.drainOutbox();
 
     const thuTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
     assert.strictEqual(thuTab.title, 'Thu P6, Nov-26');
@@ -573,6 +574,7 @@ function runV310Tests() {
       wasteDisposal: 'None'
     });
     assert.strictEqual(friRes.ok, true);
+    env.sandbox.drainOutbox();
     const friTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][2];
     const activeTables = friTab.children.filter(c => c._type === 'TABLE' && !c.isRemoved());
     assert.strictEqual(activeTables.length, 1, 'Only Equipment table should remain; Chemicals table must be deleted');
@@ -592,6 +594,7 @@ function runV310Tests() {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(subRes.ok, true);
+    env.sandbox.drainOutbox();
 
     // Reject & Clarify without feedback must fail server-side
     const blankRej = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'REJECTED', labRoom: '', supervisor: '', feedback: '   ' });

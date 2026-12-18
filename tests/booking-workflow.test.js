@@ -414,10 +414,11 @@ function runBookingWorkflowTests() {
       });
       assert.strictEqual(res.ok, true, `${b.caseId} failed: ${res.message}`);
       assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(res.data.bookingId), `Expected canonical BK-yyyyMMdd-xxxxxx bookingId, got ${res.data.bookingId}`);
-      assert.notStrictEqual(res.data.bookingId, res.data.tabId, 'Booking ID must be decoupled from Google Docs tabId');
-      assert(res.data.tabId && res.data.tabId.startsWith('t.'), `Expected Google Doc tabId, got ${res.data.tabId}`);
-      assert(res.data.docUrl.includes(mockData.project.docId), 'Deep link must target Dummy Test Doc');
-      assert(res.data.docUrl.includes(`?tab=${res.data.tabId}`), 'Deep link must include new tab ID');
+      assert.strictEqual(res.data.syncStatus, 'DOC:PENDING', 'New booking must return DOC:PENDING before Outbox drain');
+      sharedEnv.sandbox.drainOutbox();
+      const qRow = sharedEnv.backendSheets.Queue._rows.find(r => r[0] === res.data.bookingId);
+      assert(qRow && String(qRow[14]).includes(mockData.project.docId), 'Deep link must target Dummy Test Doc after Outbox drain');
+      assert(qRow && String(qRow[14]).includes('?tab=t.'), 'Deep link must include new tab ID after Outbox drain');
       submittedIds.push(res.data.bookingId);
     }
 

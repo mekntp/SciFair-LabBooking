@@ -1587,7 +1587,8 @@
         syncAutoclaveIncubatorFernBanner();
         validateAllChemRowsInForm();
         showBookingResultModal(bookingId, tabTitle, docUrl, hasClientAutoclaveOrIncubator(payload.equipment, payload.chemicals), syncStatus);
-        showToast(("Booking " + (bookingId) + " submitted and added to your Google Doc."), 'success', 9500);
+        showToast(("Booking " + (bookingId) + " saved! Preparing Google Doc tab in the background."), 'success', 9500);
+        if (typeof kickOutboxAsync === 'function') kickOutboxAsync();
         loadInitialData();
       } else {
         showAlertModal('Booking Submission Failed', (res ? res.message : 'Unknown error'), 'error');

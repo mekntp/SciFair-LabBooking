@@ -905,6 +905,7 @@
       if (res && res.ok) {
         closeSlotModal();
         showToast('Clarification submitted! Your booking is back in the Approval Queue for review.', 'success', 9000);
+        if (typeof kickOutboxAsync === 'function') kickOutboxAsync();
         loadInitialData();
       } else {
         showAlertModal('Clarification Error', (res ? res.message : 'Unable to submit clarification'), 'error');

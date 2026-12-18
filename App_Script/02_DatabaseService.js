@@ -71,6 +71,74 @@ const BACKEND_LOGS_HEADERS_ = [
   'Booking Tab URL', 'Booking Tab'
 ];
 
+const BACKEND_OUTBOX_HEADERS_ = [
+  'JobId', 'CreatedAt', 'BookingId', 'JobType', 'DedupeKey', 'Status',
+  'Attempts', 'NextAttemptAt', 'LeaseUntil', 'LastError', 'DoneAt'
+];
+
+const OUTBOX_COL = Object.freeze({
+  IDX: Object.freeze({
+    JOB_ID: 0, CREATED_AT: 1, BOOKING_ID: 2, JOB_TYPE: 3, DEDUPE_KEY: 4,
+    STATUS: 5, ATTEMPTS: 6, NEXT_ATTEMPT_AT: 7, LEASE_UNTIL: 8, LAST_ERROR: 9, DONE_AT: 10
+  }),
+  COL: Object.freeze({
+    JOB_ID: 1, CREATED_AT: 2, BOOKING_ID: 3, JOB_TYPE: 4, DEDUPE_KEY: 5,
+    STATUS: 6, ATTEMPTS: 7, NEXT_ATTEMPT_AT: 8, LEASE_UNTIL: 9, LAST_ERROR: 10, DONE_AT: 11
+  }),
+  WIDTH: BACKEND_OUTBOX_HEADERS_.length
+});
+
+const OUTBOX_BACKOFF_MINUTES_ = Object.freeze([1, 5, 15, 60]);
+const OUTBOX_MAX_ATTEMPTS_ = 6;
+const OUTBOX_LEASE_MS_ = 5 * 60 * 1000;
+
+/**
+ * Normalizes a period string to its canonical base period (e.g. 'P8 (30min)' -> 'P8').
+ * @param {string} period
+ * @returns {string}
+ */
+function basePeriod_(period) {
+  const p = String(period || '').trim();
+  return p.startsWith('P8') ? 'P8' : p;
+}
+
+/**
+ * Returns true if a booking record or (bookingId, status) pair represents a Lab Class block (BLK-).
+ * @param {string|Object} bookingIdOrRec
+ * @param {string} [optStatus]
+ * @returns {boolean}
+ */
+function isLabClassBlock_(bookingIdOrRec, optStatus) {
+  if (bookingIdOrRec && typeof bookingIdOrRec === 'object') {
+    const id = String(bookingIdOrRec.bookingId || '').trim();
+    const st = String(bookingIdOrRec.status || '').trim();
+    return id.startsWith('BLK-') || st === 'UNAVAILABLE (Lab Class)';
+  }
+  const id = String(bookingIdOrRec || '').trim();
+  const st = String(optStatus || '').trim();
+  return id.startsWith('BLK-') || st === 'UNAVAILABLE (Lab Class)';
+}
+
+/**
+ * Validates and normalizes Open Slots for P8 partial setup Lab Class blocks.
+ * @param {string} period
+ * @param {*} rawOpenSlots
+ * @param {number} [maxCap=3]
+ * @returns {number}
+ */
+function validateOpenSlots_(period, rawOpenSlots, maxCap) {
+  const cap = Number(maxCap) || 3;
+  if (rawOpenSlots === undefined || rawOpenSlots === null || rawOpenSlots === '') return 0;
+  const parsed = Number(rawOpenSlots);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > cap) {
+    throw new Error(`VALIDATION_ERROR: Open Slots must be an integer between 0 and ${cap}`);
+  }
+  if (parsed > 0 && basePeriod_(period) !== 'P8') {
+    throw new Error('VALIDATION_ERROR: Partial Open Slots are only supported on Period 8 (P8 / P8 (30min))');
+  }
+  return parsed;
+}
+
 /**
  * Safely parses a JSON array/object stored in spreadsheet cells.
  * @param {string} raw
@@ -613,11 +681,22 @@ function applyDataValidations_() {
 }
 
 /**
- * 3. Rebuilds the Matching (Date + Period) Row in Student Schedule Sheet
- * @param {string} dateStr
- * @param {string} period
+ * 3. Rebuilds Multiple (Date + Period) Rows in Student Schedule Sheet in a single read pass.
+ * Reads Backend!Queue and Student!Schedule once per batch call.
+ * @param {Array<{ dateStr: string, period: string }|Array<string>>} datePeriodPairs
  */
-function rebuildScheduleSlotRow_(dateStr, period) {
+function rebuildScheduleSlotsBatch_(datePeriodPairs) {
+  const pairs = Array.isArray(datePeriodPairs) ? datePeriodPairs : [];
+  if (pairs.length === 0) return;
+
+  const targetKeys = new Set();
+  pairs.forEach(item => {
+    const d = Array.isArray(item) ? String(item[0] || '').trim() : String((item && (item.dateStr || item.date)) || '').trim();
+    const p = Array.isArray(item) ? String(item[1] || '').trim() : String((item && item.period) || '').trim();
+    if (d && p) targetKeys.add(`${d}|${basePeriod_(p)}`);
+  });
+  if (targetKeys.size === 0) return;
+
   const studentSS = getStudentSS_();
   const backendSS = getBackendSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
@@ -625,52 +704,62 @@ function rebuildScheduleSlotRow_(dateStr, period) {
   if (!schedSheet || !queueSheet) return;
 
   const queueData = queueSheet.getDataRange().getValues().slice(1);
-  const basePeriod = period.startsWith('P8') ? 'P8' : period;
-
-  const matchingEntries = queueData.filter(r => {
+  const grouped = {};
+  queueData.forEach(r => {
+    const st = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
+    if (st === 'REJECTED' || st === 'EXPIRED') return;
     const d = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
-    const p = String(r[QUEUE_COL.IDX.PERIOD]).trim();
-    const pBase = p.startsWith('P8') ? 'P8' : p;
-    const st = String(r[QUEUE_COL.IDX.APPROVAL_STATUS]).trim();
-    return d === dateStr && pBase === basePeriod && st !== 'REJECTED' && st !== 'EXPIRED';
+    const pBase = basePeriod_(r[QUEUE_COL.IDX.PERIOD]);
+    const key = `${d}|${pBase}`;
+    if (!targetKeys.has(key)) return;
+    if (!grouped[key]) grouped[key] = [];
+    grouped[key].push(r);
   });
 
   const schedData = schedSheet.getDataRange().getValues();
   for (let i = 1; i < schedData.length; i++) {
     const d = formatCellDateIso_(schedData[i][0]);
-    const p = String(schedData[i][3]).trim();
-    const pBase = p.startsWith('P8') ? 'P8' : p;
+    const pBase = basePeriod_(schedData[i][3]);
+    const key = `${d}|${pBase}`;
+    if (!targetKeys.has(key)) continue;
 
-    if (d === dateStr && pBase === basePeriod) {
-      if (matchingEntries.length === 0) {
-        schedSheet.getRange(i + 1, 5, 1, 5).setValues([['', 'OPEN', '', '', '']]);
-      } else {
-        const titles = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.PROJECT_NAME]} [${m[QUEUE_COL.IDX.APPROVAL_STATUS]}]`).join('\n');
-        const sups = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR] || 'TBD'}`).join('\n');
-        const rooms = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'}`).join('\n');
-        const remarks = matchingEntries.map((m, idx) => m[QUEUE_COL.IDX.FEEDBACK] ? `${idx + 1}. ${m[QUEUE_COL.IDX.FEEDBACK]}` : '').filter(Boolean).join('\n');
+    const matchingEntries = grouped[key] || [];
+    if (matchingEntries.length === 0) {
+      schedSheet.getRange(i + 1, 5, 1, 5).setValues([['', 'OPEN', '', '', '']]);
+    } else {
+      const titles = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.PROJECT_NAME]} [${m[QUEUE_COL.IDX.APPROVAL_STATUS]}]`).join('\n');
+      const sups = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR] || 'TBD'}`).join('\n');
+      const rooms = matchingEntries.map((m, idx) => `${idx + 1}. ${m[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'}`).join('\n');
+      const remarks = matchingEntries.map((m, idx) => m[QUEUE_COL.IDX.FEEDBACK] ? `${idx + 1}. ${m[QUEUE_COL.IDX.FEEDBACK]}` : '').filter(Boolean).join('\n');
 
-        const hasPending = matchingEntries.some(m => m[QUEUE_COL.IDX.APPROVAL_STATUS] === 'PENDING' || m[QUEUE_COL.IDX.APPROVAL_STATUS] === 'NEEDS CLARIFICATION');
-        const hasFullBlockedClass = matchingEntries.some(m => {
-          if (m[QUEUE_COL.IDX.APPROVAL_STATUS] !== 'UNAVAILABLE (Lab Class)') return false;
-          if (basePeriod !== 'P8') return true;
-          const ov = parseOpenSlotsValue_(m[QUEUE_COL.IDX.OPEN_SLOTS]);
-          return !(ov !== null && ov > 0);
-        });
-        const hasPartialP8Setup = basePeriod === 'P8' && matchingEntries.some(m => {
-          if (m[QUEUE_COL.IDX.APPROVAL_STATUS] !== 'UNAVAILABLE (Lab Class)') return false;
-          const ov = parseOpenSlotsValue_(m[QUEUE_COL.IDX.OPEN_SLOTS]);
-          return ov !== null && ov > 0;
-        });
-        const summaryStatus = hasFullBlockedClass
-          ? 'UNAVAILABLE (Lab Class)'
-          : (hasPending ? 'PARTIAL / PENDING' : (hasPartialP8Setup ? 'PARTIAL / SETUP' : 'BOOKED'));
+      const hasPending = matchingEntries.some(m => m[QUEUE_COL.IDX.APPROVAL_STATUS] === 'PENDING' || m[QUEUE_COL.IDX.APPROVAL_STATUS] === 'NEEDS CLARIFICATION');
+      const hasFullBlockedClass = matchingEntries.some(m => {
+        if (m[QUEUE_COL.IDX.APPROVAL_STATUS] !== 'UNAVAILABLE (Lab Class)') return false;
+        if (pBase !== 'P8') return true;
+        const ov = parseOpenSlotsValue_(m[QUEUE_COL.IDX.OPEN_SLOTS]);
+        return !(ov !== null && ov > 0);
+      });
+      const hasPartialP8Setup = pBase === 'P8' && matchingEntries.some(m => {
+        if (m[QUEUE_COL.IDX.APPROVAL_STATUS] !== 'UNAVAILABLE (Lab Class)') return false;
+        const ov = parseOpenSlotsValue_(m[QUEUE_COL.IDX.OPEN_SLOTS]);
+        return ov !== null && ov > 0;
+      });
+      const summaryStatus = hasFullBlockedClass
+        ? 'UNAVAILABLE (Lab Class)'
+        : (hasPending ? 'PARTIAL / PENDING' : (hasPartialP8Setup ? 'PARTIAL / SETUP' : 'BOOKED'));
 
-        schedSheet.getRange(i + 1, 5, 1, 5).setValues([[titles, summaryStatus, sups, rooms, remarks]]);
-      }
-      return;
+      schedSheet.getRange(i + 1, 5, 1, 5).setValues([[titles, summaryStatus, sups, rooms, remarks]]);
     }
   }
+}
+
+/**
+ * 3b. Rebuilds the Matching (Date + Period) Row in Student Schedule Sheet
+ * @param {string} dateStr
+ * @param {string} period
+ */
+function rebuildScheduleSlotRow_(dateStr, period) {
+  rebuildScheduleSlotsBatch_([{ dateStr: dateStr, period: period }]);
 }
 
 /**
@@ -1199,7 +1288,9 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
 const MANAGED_TRIGGER_HANDLERS_ = Object.freeze([
   'onBackendEdit',
   'hidePastWeekRows',
-  'sendDailyTaltDigest'
+  'sendDailyTaltDigest',
+  'drainOutbox',
+  'reconcileOrphanDocTabs'
 ]);
 
 function setupTriggers_() {
@@ -1216,6 +1307,8 @@ function setupTriggers_() {
   ScriptApp.newTrigger('onBackendEdit').forSpreadsheet(backendSS).onEdit().create();
   ScriptApp.newTrigger('hidePastWeekRows').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(8).create();
   ScriptApp.newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(6).nearMinute(45).create();
+  ScriptApp.newTrigger('drainOutbox').timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger('reconcileOrphanDocTabs').timeBased().everyDays(1).atHour(2).create();
 }
 
 /**
@@ -1750,4 +1843,545 @@ function menuRestructureSheets() {
     `• Backfilled Booking Tab on ${res.queueBackfilled} Queue row(s) and ${res.logsBackfilled} Log row(s)\n` +
     `• Removed data validations from Student!Schedule cols G & H (no Tab URL added to Student sheets)`
   );
+}
+
+// ============================================================================
+// OUTBOX ENGINE (Backend!Outbox) — Short-Lock Resilience & Async Doc/Notify
+// ============================================================================
+
+/**
+ * Auto-creates Backend!Outbox non-destructively with canonical headers.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureOutboxSheet_(optBackendSS) {
+  const backendSS = optBackendSS || getBackendSS_();
+  let sheet = backendSS.getSheetByName('Outbox');
+  if (!sheet) {
+    sheet = backendSS.insertSheet('Outbox');
+    sheet.getRange(1, 1, 1, BACKEND_OUTBOX_HEADERS_.length).setValues([BACKEND_OUTBOX_HEADERS_])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, BACKEND_OUTBOX_HEADERS_.length).setValues([BACKEND_OUTBOX_HEADERS_])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    SpreadsheetApp.flush();
+  }
+  return sheet;
+}
+
+/**
+ * Generates a compact unique Outbox JobId.
+ * @returns {string}
+ */
+function generateOutboxJobId_() {
+  const stamp = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMddHHmmss');
+  const rand = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+  return `JOB-${stamp}-${rand}`;
+}
+
+/**
+ * Enqueues an ID-only asynchronous job into Backend!Outbox.
+ * Coalesces pending/failed DOC_SYNC jobs per bookingId (latest wins) and dedupes on DedupeKey.
+ * Caller should hold ScriptLock when called inside a booking mutation.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {{ bookingId: string, jobType: string, dedupeKey?: string }} jobSpec
+ * @returns {{ jobId: string, coalesced?: boolean, deduplicated?: boolean }}
+ */
+function enqueueOutboxJob_(backendSS, jobSpec) {
+  const bookingId = String((jobSpec && jobSpec.bookingId) || '').trim();
+  const jobType = String((jobSpec && jobSpec.jobType) || '').trim().toUpperCase();
+  const dedupeKey = String((jobSpec && jobSpec.dedupeKey) || '').trim();
+  if (!bookingId || !jobType) {
+    throw new Error('VALIDATION_ERROR: Outbox job requires bookingId and jobType');
+  }
+
+  const sheet = ensureOutboxSheet_(backendSS);
+  const nowIso = new Date().toISOString();
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const rows = sheet.getRange(2, 1, lastRow - 1, OUTBOX_COL.WIDTH).getValues();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i];
+      const rStatus = String(r[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
+      const rBookingId = String(r[OUTBOX_COL.IDX.BOOKING_ID] || '').trim();
+      const rType = String(r[OUTBOX_COL.IDX.JOB_TYPE] || '').trim().toUpperCase();
+      const rDedupe = String(r[OUTBOX_COL.IDX.DEDUPE_KEY] || '').trim();
+      const rJobId = String(r[OUTBOX_COL.IDX.JOB_ID] || '').trim();
+
+      if (dedupeKey && rDedupe === dedupeKey && ['PENDING', 'RUNNING', 'DONE'].includes(rStatus)) {
+        return { jobId: rJobId, deduplicated: true };
+      }
+      if (jobType === 'DOC_SYNC' && rType === 'DOC_SYNC' && rBookingId === bookingId && (rStatus === 'PENDING' || rStatus === 'FAILED')) {
+        const rowNum = i + 2;
+        sheet.getRange(rowNum, OUTBOX_COL.COL.STATUS).setValue('PENDING');
+        sheet.getRange(rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nowIso);
+        sheet.getRange(rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('');
+        return { jobId: rJobId, coalesced: true };
+      }
+    }
+  }
+
+  const jobId = generateOutboxJobId_();
+  sheet.appendRow([
+    jobId,
+    nowIso,
+    bookingId,
+    jobType,
+    dedupeKey,
+    'PENDING',
+    0,
+    nowIso,
+    '',
+    '',
+    ''
+  ]);
+  return { jobId: jobId };
+}
+
+/**
+ * Re-reads a Queue row by canonical Booking ID at Outbox drain time.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
+ * @param {string} bookingId
+ * @returns {Object|null}
+ */
+function findQueueRowByBookingId_(queueSheet, bookingId) {
+  const target = String(bookingId || '').trim();
+  if (!queueSheet || !target || queueSheet.getLastRow() < 2) return null;
+  const width = getQueueReadWidth_(queueSheet);
+  const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][QUEUE_COL.IDX.BOOKING_ID] || '').trim() === target) {
+      return parseQueueRow_(rows[i], i + 2);
+    }
+  }
+  return null;
+}
+
+/**
+ * Claims up to maxJobs eligible Outbox rows under ScriptLock (PENDING, due FAILED, or expired RUNNING lease).
+ * Coalesces multiple eligible DOC_SYNC rows for the same bookingId so only the latest executes.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {number} [maxJobs=10]
+ * @param {number} [nowMs]
+ * @returns {Array<Object>}
+ */
+function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
+  const limit = Math.max(1, Number(maxJobs) || 10);
+  const now = Number(nowMs) || Date.now();
+  const nowIso = new Date(now).toISOString();
+  const leaseIso = new Date(now + OUTBOX_LEASE_MS_).toISOString();
+  const sheet = ensureOutboxSheet_(backendSS);
+  if (sheet.getLastRow() < 2) return [];
+
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, OUTBOX_COL.WIDTH).getValues();
+  const eligible = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const status = String(r[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
+    const nextAtMs = r[OUTBOX_COL.IDX.NEXT_ATTEMPT_AT] ? new Date(r[OUTBOX_COL.IDX.NEXT_ATTEMPT_AT]).getTime() : 0;
+    const leaseMs = r[OUTBOX_COL.IDX.LEASE_UNTIL] ? new Date(r[OUTBOX_COL.IDX.LEASE_UNTIL]).getTime() : 0;
+    const isDue = status === 'PENDING' ||
+      (status === 'FAILED' && (!Number.isFinite(nextAtMs) || nextAtMs <= now)) ||
+      (status === 'RUNNING' && Number.isFinite(leaseMs) && leaseMs > 0 && leaseMs < now);
+    if (!isDue) continue;
+    eligible.push({
+      rowNum: i + 2,
+      jobId: String(r[OUTBOX_COL.IDX.JOB_ID] || '').trim(),
+      bookingId: String(r[OUTBOX_COL.IDX.BOOKING_ID] || '').trim(),
+      jobType: String(r[OUTBOX_COL.IDX.JOB_TYPE] || '').trim().toUpperCase(),
+      dedupeKey: String(r[OUTBOX_COL.IDX.DEDUPE_KEY] || '').trim(),
+      attempts: Number(r[OUTBOX_COL.IDX.ATTEMPTS] || 0)
+    });
+  }
+
+  // Coalesce multiple eligible DOC_SYNC jobs per bookingId (latest row wins)
+  const latestDocSyncRow = {};
+  eligible.forEach(j => {
+    if (j.jobType === 'DOC_SYNC' && j.bookingId) {
+      latestDocSyncRow[j.bookingId] = j.rowNum;
+    }
+  });
+
+  const claimed = [];
+  for (let i = 0; i < eligible.length; i++) {
+    const job = eligible[i];
+    if (job.jobType === 'DOC_SYNC' && latestDocSyncRow[job.bookingId] !== job.rowNum) {
+      sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('DONE');
+      sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+      sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('COALESCED');
+      sheet.getRange(job.rowNum, OUTBOX_COL.COL.DONE_AT).setValue(nowIso);
+      continue;
+    }
+    if (claimed.length >= limit) break;
+    const nextAttempts = job.attempts + 1;
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('RUNNING');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.ATTEMPTS).setValue(nextAttempts);
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue(leaseIso);
+    claimed.push(Object.assign({}, job, { attempts: nextAttempts }));
+  }
+
+  if (claimed.length > 0) SpreadsheetApp.flush();
+  return claimed;
+}
+
+/**
+ * Finalizes an executed Outbox job row under ScriptLock (DONE, FAILED with backoff, or DEAD after 6 attempts).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {Object} job
+ * @param {{ ok: boolean, error?: string }} outcome
+ * @param {number} [nowMs]
+ * @returns {{ status: string, isDead: boolean, nextAttemptAt: string }}
+ */
+function finalizeOutboxJob_(backendSS, job, outcome, nowMs) {
+  const now = Number(nowMs) || Date.now();
+  const nowIso = new Date(now).toISOString();
+  const sheet = ensureOutboxSheet_(backendSS);
+  if (outcome && outcome.ok) {
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('DONE');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.DONE_AT).setValue(nowIso);
+    SpreadsheetApp.flush();
+    return { status: 'DONE', isDead: false, nextAttemptAt: '' };
+  }
+
+  const errText = sanitizeFormulaCell_(String((outcome && outcome.error) || 'Unknown outbox error').slice(0, 500));
+  if (job.attempts >= OUTBOX_MAX_ATTEMPTS_) {
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('DEAD');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue('');
+    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
+    SpreadsheetApp.flush();
+    return { status: 'DEAD', isDead: true, nextAttemptAt: '' };
+  }
+
+  const backoffIdx = Math.min(Math.max(0, job.attempts - 1), OUTBOX_BACKOFF_MINUTES_.length - 1);
+  const backoffMin = OUTBOX_BACKOFF_MINUTES_[backoffIdx];
+  const nextIso = new Date(now + backoffMin * 60000).toISOString();
+  sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('FAILED');
+  sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+  sheet.getRange(job.rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nextIso);
+  sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
+  SpreadsheetApp.flush();
+  return { status: 'FAILED', isDead: false, nextAttemptAt: nextIso };
+}
+
+/**
+ * Executes a single claimed Outbox job OUTSIDE ScriptLock.
+ * Handlers re-read the Queue row by BookingId at drain time.
+ * @param {Object} job
+ */
+function executeOutboxJob_(job) {
+  const backendSS = getBackendSS_();
+  const queueSheet = backendSS.getSheetByName('Queue');
+  const rec = findQueueRowByBookingId_(queueSheet, job.bookingId);
+  if (!rec) {
+    throw new Error(`OUTBOX_BOOKING_NOT_FOUND: Booking ${job.bookingId} not found in Queue`);
+  }
+
+  const jobType = String(job.jobType || '').toUpperCase();
+  if (jobType === 'DOC_CREATE') {
+    let baseDocUrl = rec.docUrl;
+    if (!baseDocUrl && typeof readProjectsTable_ === 'function') {
+      const table = readProjectsTable_({ includeInactive: true });
+      const proj = (table && table.rows || []).find(p =>
+        (rec.projectId && p.projectId === rec.projectId) ||
+        rec.projectName.startsWith(`${p.projectId}:`) ||
+        rec.projectName === p.projectName
+      );
+      if (proj && proj.docUrl) baseDocUrl = proj.docUrl;
+    }
+    try {
+      const docResult = appendBookingTabToProjectDoc_(rec.bookingId, {
+        projectId: rec.projectId,
+        projectName: rec.projectName.replace(/^[^:]+:\s*/, ''),
+        grade: rec.grade,
+        members: rec.members,
+        memberEmails: rec.memberEmails,
+        teacher: rec.teacher,
+        docUrl: baseDocUrl,
+        date: rec.date,
+        period: rec.period,
+        labRoom: rec.labRoom,
+        equipment: rec.equipment,
+        chemicals: rec.chemicals,
+        procedure: rec.procedure,
+        wasteDisposal: rec.wasteDisposal,
+        notes: rec.notes,
+        riskAssessment: rec.riskAssessment
+      });
+      const deepLinkedDocUrl = typeof docResult === 'string' ? docResult : String(docResult.docUrl || '').trim();
+      const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(rec.date, rec.period) : String(docResult.tabTitle || rec.tabTitle || '').trim();
+      withScriptLock_(10000, () => {
+        const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
+        if (fresh) {
+          const qSheet = backendSS.getSheetByName('Queue');
+          qSheet.getRange(fresh.rowNum, QUEUE_COL.COL.BOOKING_TAB_URL).setValue(deepLinkedDocUrl);
+          if (tabTitle) qSheet.getRange(fresh.rowNum, QUEUE_COL.COL.BOOKING_TAB).setValue(tabTitle);
+          qSheet.getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue(deepLinkedDocUrl ? 'DOC:OK' : 'DOC:FAILED');
+          SpreadsheetApp.flush();
+        }
+      });
+    } catch (docErr) {
+      withScriptLock_(10000, () => {
+        const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
+        if (fresh) {
+          backendSS.getSheetByName('Queue').getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED');
+          SpreadsheetApp.flush();
+        }
+      });
+      throw docErr;
+    }
+    return;
+  }
+
+  if (jobType === 'DOC_SYNC') {
+    if (!rec.docUrl) return;
+    try {
+      syncBookingDocTab_(rec.docUrl, {
+        bookingId: rec.bookingId,
+        reviewUpdates: {
+          status: rec.status,
+          labRoom: rec.labRoom,
+          supervisor: rec.supervisor,
+          feedback: rec.feedback
+        },
+        equipment: rec.equipment,
+        chemicals: rec.chemicals,
+        clarRounds: rec.clarificationLog,
+        wasteDisposal: rec.wasteDisposal,
+        riskAssessment: rec.riskAssessment
+      });
+      withScriptLock_(10000, () => {
+        const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
+        if (fresh) {
+          backendSS.getSheetByName('Queue').getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
+          SpreadsheetApp.flush();
+        }
+      });
+    } catch (syncErr) {
+      withScriptLock_(10000, () => {
+        const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
+        if (fresh) {
+          backendSS.getSheetByName('Queue').getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED');
+          SpreadsheetApp.flush();
+        }
+      });
+      throw syncErr;
+    }
+    return;
+  }
+
+  if (jobType === 'NOTIFY_DECISION' || jobType === 'NOTIFY_DIFF' || jobType === 'NOTIFY_CLARIFY') {
+    const dedupeKey = job.dedupeKey || `${rec.bookingId}|${rec.status}|${rec.revision}`;
+    if (typeof hasEmailSentMarker_ === 'function' && hasEmailSentMarker_(dedupeKey)) {
+      return;
+    }
+    if (typeof checkMailAppQuota_ === 'function') {
+      checkMailAppQuota_(1);
+    }
+    if (typeof writeEmailSentMarker_ === 'function') {
+      writeEmailSentMarker_(dedupeKey);
+    }
+    if (jobType === 'NOTIFY_DECISION') {
+      dispatchBookingDecisionNotification_({
+        bookingId: rec.bookingId,
+        projectName: rec.projectName,
+        members: rec.members,
+        memberEmails: rec.memberEmails,
+        teacher: rec.teacher,
+        dateStr: rec.date,
+        period: rec.period,
+        tabTitle: rec.tabTitle,
+        status: rec.status,
+        labRoom: rec.labRoom,
+        supervisor: rec.supervisor,
+        feedback: rec.feedback,
+        docUrl: rec.docUrl,
+        equipment: rec.equipment,
+        chemicals: rec.chemicals,
+        clarificationItems: (rec.clarificationLog && rec.clarificationLog.length > 0)
+          ? rec.clarificationLog[rec.clarificationLog.length - 1].items
+          : []
+      });
+    } else if (jobType === 'NOTIFY_CLARIFY') {
+      const latestRound = (rec.clarificationLog && rec.clarificationLog.length > 0)
+        ? rec.clarificationLog[rec.clarificationLog.length - 1]
+        : {};
+      dispatchStudentClarificationEmail_({
+        bookingId: rec.bookingId,
+        projectName: rec.projectName,
+        members: rec.members,
+        dateStr: rec.date,
+        period: rec.period,
+        tabTitle: rec.tabTitle,
+        supervisor: rec.supervisor,
+        actorEmail: latestRound.answeredBy || '',
+        clarificationNote: latestRound.generalAnswer || '',
+        itemAnswers: latestRound.answers || [],
+        docUrl: rec.docUrl
+      });
+    } else if (jobType === 'NOTIFY_DIFF') {
+      dispatchBookingEditDiffEmail_({
+        bookingId: rec.bookingId,
+        projectName: rec.projectName,
+        members: rec.members,
+        memberEmails: rec.memberEmails,
+        teacher: rec.teacher,
+        dateStr: rec.date,
+        period: rec.period,
+        tabTitle: rec.tabTitle,
+        status: rec.status,
+        labRoom: rec.labRoom,
+        supervisor: rec.supervisor,
+        feedback: rec.feedback,
+        docUrl: rec.docUrl,
+        equipment: rec.equipment,
+        chemicals: rec.chemicals,
+        changes: ['Booking details updated']
+      });
+    }
+    return;
+  }
+
+  if (jobType === 'CHAT_SUBMIT') {
+    dispatchStudentSubmissionChat_({
+      bookingId: rec.bookingId,
+      docUrl: rec.docUrl,
+      dateStr: rec.date,
+      period: rec.period,
+      tabTitle: rec.tabTitle,
+      projectName: rec.projectName,
+      grade: rec.grade,
+      members: rec.members,
+      teacher: rec.teacher,
+      actorEmail: '',
+      equipment: rec.equipment,
+      chemicals: rec.chemicals
+    });
+    return;
+  }
+
+  if (jobType === 'CHAT_BLOCK') {
+    dispatchLabClassBlockedChat_({
+      bookingId: rec.bookingId,
+      classTitle: rec.projectName,
+      subject: rec.subject,
+      labRoom: rec.labRoom,
+      supervisor: rec.supervisor,
+      remark: rec.feedback,
+      slots: [{ date: rec.date, period: rec.period, openSlots: rec.openSlots || 0 }],
+      equipment: rec.equipment
+    });
+    return;
+  }
+
+  if (jobType === 'CHAT_DIFF') {
+    dispatchBookingEditDiffChat_({
+      bookingId: rec.bookingId,
+      docUrl: rec.docUrl,
+      dateStr: rec.date,
+      period: rec.period,
+      tabTitle: rec.tabTitle,
+      projectName: rec.projectName,
+      members: rec.members,
+      labRoom: rec.labRoom,
+      supervisor: rec.supervisor,
+      changes: ['Booking details updated'],
+      equipment: rec.equipment,
+      chemicals: rec.chemicals
+    });
+  }
+}
+
+/**
+ * 1-minute managed trigger & manual kick worker: drains eligible jobs from Backend!Outbox.
+ * Claims under short ScriptLock, executes outside lock, and finalizes status under short lock.
+ * @param {number} [maxJobs=10]
+ * @returns {{ processed: number, done: number, failed: number, dead: number }}
+ */
+function drainOutbox(maxJobs) {
+  const startedAt = Date.now();
+  const maxRuntimeMs = 240000; // 4-minute soft budget inside 6-minute GAS execution cap
+  const backendSS = getBackendSS_();
+  const claimed = withScriptLock_(10000, () => claimOutboxJobs_(backendSS, maxJobs || 10, Date.now()));
+  const summary = { processed: 0, done: 0, failed: 0, dead: 0 };
+
+  for (let i = 0; i < claimed.length; i++) {
+    if (Date.now() - startedAt > maxRuntimeMs) break;
+    const job = claimed[i];
+    let outcome = { ok: true };
+    try {
+      executeOutboxJob_(job);
+    } catch (err) {
+      outcome = { ok: false, error: String((err && err.message) || err || 'Outbox execution error') };
+      Logger.log(`[Outbox] Job ${job.jobId} (${job.jobType} ${job.bookingId}) failed attempt ${job.attempts}: ${outcome.error}`);
+    }
+
+    const fin = withScriptLock_(10000, () => finalizeOutboxJob_(backendSS, job, outcome, Date.now()));
+    summary.processed++;
+    if (fin.status === 'DONE') summary.done++;
+    else if (fin.status === 'DEAD') {
+      summary.dead++;
+      if (typeof dispatchOutboxDeadJobAlert_ === 'function') {
+        try { dispatchOutboxDeadJobAlert_(job, outcome.error); } catch (alertErr) {}
+      }
+    } else {
+      summary.failed++;
+    }
+  }
+  return summary;
+}
+
+/**
+ * Nightly orphan-tab / failed-sync reconciliation job (registered in setupTriggers_).
+ * Re-enqueues DOC_CREATE or DOC_SYNC for active bookings stuck in DOC:FAILED / stale DOC:PENDING / missing docUrl.
+ * @returns {{ scanned: number, requeued: number }}
+ */
+function reconcileOrphanDocTabs() {
+  const backendSS = getBackendSS_();
+  const queueSheet = backendSS.getSheetByName('Queue');
+  if (!queueSheet || queueSheet.getLastRow() < 2) return { scanned: 0, requeued: 0 };
+
+  const staleThresholdMs = Date.now() - 10 * 60 * 1000;
+  let scanned = 0;
+  let requeued = 0;
+
+  withScriptLock_(15000, () => {
+    const width = getQueueReadWidth_(queueSheet);
+    const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+    rows.forEach((r, idx) => {
+      const rec = parseQueueRow_(r, idx + 2);
+      if (!rec.bookingId || isLabClassBlock_(rec)) return;
+      if (rec.status === 'REJECTED' || rec.status === 'EXPIRED') return;
+      scanned++;
+      const syncSt = String(rec.syncStatus || '').toUpperCase();
+      const tsMs = r[QUEUE_COL.IDX.TIMESTAMP] ? new Date(r[QUEUE_COL.IDX.TIMESTAMP]).getTime() : 0;
+      const isStalePending = syncSt === 'DOC:PENDING' && (!Number.isFinite(tsMs) || tsMs < staleThresholdMs);
+      if (syncSt === 'DOC:FAILED' || isStalePending || !rec.docUrl) {
+        const jobType = !rec.docUrl ? 'DOC_CREATE' : 'DOC_SYNC';
+        enqueueOutboxJob_(backendSS, {
+          bookingId: rec.bookingId,
+          jobType: jobType,
+          dedupeKey: `RECONCILE:${rec.bookingId}:${jobType}:${Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd')}`
+        });
+        requeued++;
+      }
+    });
+    if (requeued > 0) SpreadsheetApp.flush();
+  });
+
+  if (requeued > 0) {
+    recordUsageStat_('OUTBOX_RECONCILE', 'OrphanDocCheck', `Requeued ${requeued} of ${scanned} active bookings`, 'System', 'trigger');
+  }
+  return { scanned: scanned, requeued: requeued };
 }

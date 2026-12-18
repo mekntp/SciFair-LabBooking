@@ -34,55 +34,65 @@ function loadV335GasEnv(opts = {}) {
       getLastColumn: () => rows.reduce((m, r) => Math.max(m, r.length), 0),
       appendRow: (r) => rows.push(r.slice()),
       deleteRow: (rowNum) => { rows.splice(rowNum - 1, 1); },
+      setFrozenRows: () => {},
       getDataRange: () => ({
         getValues: () => rows.map(r => r.slice()),
         getDisplayValues: () => rows.map(r => r.map(v => v == null ? '' : String(v))),
         getRichTextValues: () => rows.map(r => r.map(() => ({ getLinkUrl: () => '' }))),
         clearContent: () => { rows.length = 0; }
       }),
-      getRange: (r, c, nr = 1, nc = 1) => ({
-        getValue: () => (rows[r - 1] && rows[r - 1][c - 1] !== undefined) ? rows[r - 1][c - 1] : '',
-        setValue: (v) => {
-          while (rows.length < r) rows.push([]);
-          while (rows[r - 1].length < c) rows[r - 1].push('');
-          rows[r - 1][c - 1] = v;
-        },
-        getValues: () => {
-          const out = [];
-          for (let i = 0; i < nr; i++) {
-            const row = rows[r - 1 + i] || [];
-            const slice = [];
-            for (let j = 0; j < nc; j++) slice.push(row[c - 1 + j] !== undefined ? row[c - 1 + j] : '');
-            out.push(slice);
-          }
-          return out;
-        },
-        getDisplayValues: () => {
-          const out = [];
-          for (let i = 0; i < nr; i++) {
-            const row = rows[r - 1 + i] || [];
-            const slice = [];
-            for (let j = 0; j < nc; j++) {
-              const v = row[c - 1 + j];
-              slice.push(v == null ? '' : String(v));
+      getRange: (r, c, nr = 1, nc = 1) => {
+        const range = {
+          getValue: () => (rows[r - 1] && rows[r - 1][c - 1] !== undefined) ? rows[r - 1][c - 1] : '',
+          setValue: (v) => {
+            while (rows.length < r) rows.push([]);
+            while (rows[r - 1].length < c) rows[r - 1].push('');
+            rows[r - 1][c - 1] = v;
+            return range;
+          },
+          getValues: () => {
+            const out = [];
+            for (let i = 0; i < nr; i++) {
+              const row = rows[r - 1 + i] || [];
+              const slice = [];
+              for (let j = 0; j < nc; j++) slice.push(row[c - 1 + j] !== undefined ? row[c - 1 + j] : '');
+              out.push(slice);
             }
-            out.push(slice);
-          }
-          return out;
-        },
-        setValues: (vals) => {
-          for (let i = 0; i < vals.length; i++) {
-            while (rows.length < r + i) rows.push([]);
-            for (let j = 0; j < vals[i].length; j++) {
-              while (rows[r - 1 + i].length < c + j) rows[r - 1 + i].push('');
-              rows[r - 1 + i][c - 1 + j] = vals[i][j];
+            return out;
+          },
+          getDisplayValues: () => {
+            const out = [];
+            for (let i = 0; i < nr; i++) {
+              const row = rows[r - 1 + i] || [];
+              const slice = [];
+              for (let j = 0; j < nc; j++) {
+                const v = row[c - 1 + j];
+                slice.push(v == null ? '' : String(v));
+              }
+              out.push(slice);
             }
-          }
-        },
-        getRichTextValues: () => Array.from({ length: nr }, () => Array.from({ length: nc }, () => ({ getLinkUrl: () => '' }))),
-        setDataValidation: () => {},
-        clearDataValidations: () => {}
-      })
+            return out;
+          },
+          setValues: (vals) => {
+            for (let i = 0; i < vals.length; i++) {
+              while (rows.length < r + i) rows.push([]);
+              for (let j = 0; j < vals[i].length; j++) {
+                while (rows[r - 1 + i].length < c + j) rows[r - 1 + i].push('');
+                rows[r - 1 + i][c - 1 + j] = vals[i][j];
+              }
+            }
+            return range;
+          },
+          getRichTextValues: () => Array.from({ length: nr }, () => Array.from({ length: nc }, () => ({ getLinkUrl: () => '' }))),
+          setNumberFormat: () => range,
+          clearDataValidations: () => range,
+          setDataValidation: () => range,
+          setFontWeight: () => range,
+          setBackground: () => range,
+          setFontColor: () => range
+        };
+        return range;
+      }
     };
   }
 
@@ -361,6 +371,7 @@ function runV335Tests() {
       sourceBookingId: 't.prev99'
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
+    env.sandbox.drainOutbox();
     const savedChems = JSON.parse(env.backendSheets.Queue._rows[1][13]);
     assert.strictEqual(savedChems[0].fromLab, 'No, Bring your own', 'Distilled water must be coerced to BRING OWN');
     assert.strictEqual(savedChems[0].approval, 'Bring own');

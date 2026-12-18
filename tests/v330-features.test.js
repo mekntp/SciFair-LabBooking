@@ -76,7 +76,8 @@ function createV330Env(options = {}) {
       ['2026-11-25 09:00', 'mai@mahidol.ac.th', 't.approved1', '2026-11-26', 'P6', 'G10-01: Enzyme Rate', 'APPROVED', 'Chem Lab 2', 'Ms.Mai', 'Approved!', 'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.approved1', 'Thu P6, Nov-26']
     ]),
     'Stats': makeSheet('Stats', [['Timestamp', 'ActorEmail', 'Role', 'EventType', 'TargetView', 'Details']]),
-    'TutorialStatus': makeSheet('TutorialStatus', [['ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted', 'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion']])
+    'TutorialStatus': makeSheet('TutorialStatus', [['ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted', 'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion']]),
+    'Outbox': makeSheet('Outbox', [['Outbox ID', 'Created At', 'Channel', 'Recipient', 'Subject', 'Payload JSON', 'Status', 'Attempts', 'Last Error', 'Sent At']])
   };
 
   const sandbox = {

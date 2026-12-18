@@ -309,47 +309,61 @@ function createWorkflowEnv(overrides = {}) {
       getDataRange: () => ({ getValues: () => sheetsData[name].map(r => r.slice()) }),
       getLastRow: () => sheetsData[name].length,
       getLastColumn: () => (sheetsData[name][0] ? sheetsData[name][0].length : 0),
-      getRange: (row, col, numRows = 1, numCols = 1) => ({
-        getValues: () => {
-          const out = [];
-          for (let r = 0; r < numRows; r++) {
-            const srcRow = sheetsData[name][row - 1 + r] || [];
-            const rowOut = [];
-            for (let c = 0; c < numCols; c++) rowOut.push(srcRow[col - 1 + c] !== undefined ? srcRow[col - 1 + c] : '');
-            out.push(rowOut);
-          }
-          return out;
-        },
-        getValue: () => {
-          const srcRow = sheetsData[name][row - 1] || [];
-          return srcRow[col - 1] !== undefined ? srcRow[col - 1] : '';
-        },
-        setValue: (val) => {
-          while (sheetsData[name].length < row) sheetsData[name].push([]);
-          while (sheetsData[name][row - 1].length < col) sheetsData[name][row - 1].push('');
-          sheetsData[name][row - 1][col - 1] = val;
-        },
-        setValues: (vals) => {
-          for (let r = 0; r < vals.length; r++) {
-            while (sheetsData[name].length < row + r) sheetsData[name].push([]);
-            for (let c = 0; c < vals[r].length; c++) {
-              while (sheetsData[name][row - 1 + r].length < col + c) sheetsData[name][row - 1 + r].push('');
-              sheetsData[name][row - 1 + r][col - 1 + c] = vals[r][c];
+      getRange: (row, col, numRows = 1, numCols = 1) => {
+        const r = {
+          getValues: () => {
+            const out = [];
+            for (let rIdx = 0; rIdx < numRows; rIdx++) {
+              const srcRow = sheetsData[name][row - 1 + rIdx] || [];
+              const rowOut = [];
+              for (let c = 0; c < numCols; c++) rowOut.push(srcRow[col - 1 + c] !== undefined ? srcRow[col - 1 + c] : '');
+              out.push(rowOut);
             }
-          }
-        },
-        setNumberFormat: () => {},
-        clearDataValidations: () => {},
-        setDataValidation: () => {}
-      }),
-      appendRow: (rowArr) => { sheetsData[name].push(rowArr.slice()); }
+            return out;
+          },
+          getValue: () => {
+            const srcRow = sheetsData[name][row - 1] || [];
+            return srcRow[col - 1] !== undefined ? srcRow[col - 1] : '';
+          },
+          setValue: (val) => {
+            while (sheetsData[name].length < row) sheetsData[name].push([]);
+            while (sheetsData[name][row - 1].length < col) sheetsData[name][row - 1].push('');
+            sheetsData[name][row - 1][col - 1] = val;
+            return r;
+          },
+          setValues: (vals) => {
+            for (let rIdx = 0; rIdx < vals.length; rIdx++) {
+              while (sheetsData[name].length < row + rIdx) sheetsData[name].push([]);
+              for (let c = 0; c < vals[rIdx].length; c++) {
+                while (sheetsData[name][row - 1 + rIdx].length < col + c) sheetsData[name][row - 1 + rIdx].push('');
+                sheetsData[name][row - 1 + rIdx][col - 1 + c] = vals[rIdx][c];
+              }
+            }
+            return r;
+          },
+          setNumberFormat: () => r,
+          clearDataValidations: () => r,
+          setDataValidation: () => r,
+          setFontWeight: () => r,
+          setBackground: () => r,
+          setFontColor: () => r
+        };
+        return r;
+      },
+      appendRow: (rowArr) => { sheetsData[name].push(rowArr.slice()); },
+      setFrozenRows: () => {}
     };
   }
 
   function makeSpreadsheet(sheetMap) {
     return {
       getSheetByName: (n) => (sheetMap[n] ? makeSheet(sheetMap[n]) : null),
-      getSheets: () => Object.values(sheetMap).map(k => makeSheet(k))
+      getSheets: () => Object.values(sheetMap).map(k => makeSheet(k)),
+      insertSheet: (n) => {
+        if (!sheetsData[n]) sheetsData[n] = [];
+        sheetMap[n] = n;
+        return makeSheet(n);
+      }
     };
   }
 
@@ -498,6 +512,7 @@ function createWorkflowEnv(overrides = {}) {
       notes: 'Need goggles'
     });
     assert.strictEqual(res.ok, true, res.message + ' | Logs: ' + env.logs.join(' ; '));
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.sheetsData.Queue.length, 2, '1 booking row added to Queue');
     assert.strictEqual(env.sheetsData.Queue[1][11], 'PENDING');
     assert.strictEqual(env.sheetsData.Queue[1][17], 'Dissolve 25g NaCl in 100mL beaker.');
@@ -653,6 +668,7 @@ function createWorkflowEnv(overrides = {}) {
       procedure: 'Test',
       wasteDisposal: 'Sink'
     });
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.sandbox.getAvailableStockForSlot_(D0, 'P6')['Beaker 100mL'], 6);
 
     env.setActor('nattapat.poo@mahidol.ac.th');
@@ -680,6 +696,7 @@ function createWorkflowEnv(overrides = {}) {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(rebook.ok, true, rebook.message);
+    env.sandbox.drainOutbox();
     assert(env.sheetsData.Queue[2][16].endsWith(' (2)'), 'Expected (2) suffix for duplicate date/period tab');
   });
 

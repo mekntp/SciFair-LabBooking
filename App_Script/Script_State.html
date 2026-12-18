@@ -4,7 +4,7 @@
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
    * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, getActiveSchoolWeekMonday, formatDateYMD, findClientInventoryMeta, getClientInventoryUnits, formatClientItemQtyWithUnit, sortClientItemsByInventoryOrder, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab, maskSupervisorEmailsInText, isClientDistilledWater, hasClientAutoclaveOrIncubator, isClientInventoryListed, parseClientWasteDisposal, renderClientWasteDisposalHtml, handleClarifyTextareaKeydown, formatClientItemAvailability, renderClientRiskAssessmentTable, refreshAppFromHeader
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.4.3)
    */
 
   let APP_DATA = {};
@@ -131,19 +131,36 @@
   }
 
   function formatClientItemAvailability(item) {
+    const labels = (APP_DATA && APP_DATA.itemAvailabilityLabels) || {
+      BRING_OWN: 'Student must bring their own',
+      DECLINED: 'Declined \u2014 Student must bring their own',
+      APPROVED: 'Lab can provide (Approved)',
+      PENDING: 'Requested from lab (Pending TALT review)'
+    };
     const isDistilled = item && isClientDistilledWater(item.name);
     const isLab = !isDistilled && item && (String(item.fromLab || '').trim() === 'Yes' || String(item.fromLab || '').trim().toLowerCase() === 'ask the lab');
     const app = isDistilled ? 'Bring own' : String((item && item.approval) || (isLab ? 'Pending' : 'Bring own')).trim();
     if (isDistilled || !isLab || app === 'Bring own') {
-      return { label: 'Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
+      return { label: labels.BRING_OWN, isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
     }
     if (app === 'Declined') {
-      return { label: 'Declined \u2014 Student must bring their own', isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
+      return { label: labels.DECLINED, isBringOwn: true, cls: 'txt-bring-own', rowCls: 'rev-row-bring-own' };
     }
     if (app === 'Approved') {
-      return { label: 'Lab can provide (Approved)', isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
+      return { label: labels.APPROVED, isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
     }
-    return { label: 'Requested from lab (Pending TALT review)', isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
+    return { label: labels.PENDING, isBringOwn: false, cls: 'txt-lab-provide', rowCls: 'rev-row-lab-request' };
+  }
+
+  function kickOutboxAsync() {
+    try {
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(function() {})
+          .withFailureHandler(function() {})
+          .apiKickOutbox();
+      }
+    } catch (e) {}
   }
 
   const CLIENT_RISK_TOPIC_GUIDES = [
@@ -921,10 +938,12 @@
     window.APP_DATA = data;
     window.SELECTED_LOG_ROWS = new Set();
 
-    const ver = data.appVersion || 'v3.4.0';
-    document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
-      if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
-    });
+    const ver = data.appVersion || '';
+    if (ver) {
+      document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
+        if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
+      });
+    }
 
     const contactSpan = document.getElementById('noProjectContactSpan');
     if (contactSpan && data.supportEmail) {

@@ -467,15 +467,49 @@ function extractRichTextUrl_(richTextVal) {
  * plus optional CLEAPSS chemical columns (Formula, Molar Mass, Max Conc, Stock Conc, Min Grade)
  * and rich-text CLEAPSS Hazcard hyperlinks on chemical names.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optStudentSS] Optional pre-opened Student spreadsheet
+ */
+const EXEC_INVENTORY_CACHE_ = { app: null, openFn: null, sheetRef: null, data: null };
+
+/**
+ * Invalidates the per-execution memoized Lab Inventory cache.
+ */
+function invalidateLabInventoryCache_() {
+  EXEC_INVENTORY_CACHE_.app = null;
+  EXEC_INVENTORY_CACHE_.openFn = null;
+  EXEC_INVENTORY_CACHE_.sheetRef = null;
+  EXEC_INVENTORY_CACHE_.data = null;
+}
+
+/**
+ * Reads the Lab Inventory sheet dynamically via header names (supports optional CLEAPSS columns).
+ * Memoized per execution (invalidated explicitly via invalidateLabInventoryCache_()).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optStudentSS]
+ * @param {boolean} [forceRefresh]
  * @returns {Array<Object>}
  */
-function getLabInventoryList_(optStudentSS) {
+function getLabInventoryList_(optStudentSS, forceRefresh) {
   const studentSS = optStudentSS || getStudentSS_();
   const invSheet = studentSS.getSheetByName('Lab Inventory');
   if (!invSheet) return [];
 
+  if (
+    !forceRefresh &&
+    EXEC_INVENTORY_CACHE_.data !== null &&
+    EXEC_INVENTORY_CACHE_.app === SpreadsheetApp &&
+    EXEC_INVENTORY_CACHE_.openFn === SpreadsheetApp.openById &&
+    EXEC_INVENTORY_CACHE_.sheetRef === invSheet
+  ) {
+    return EXEC_INVENTORY_CACHE_.data.map(it => Object.assign({}, it, { units: Array.isArray(it.units) ? it.units.slice() : [] }));
+  }
+
   const invValues = invSheet.getDataRange().getValues();
-  if (invValues.length < 2) return [];
+  if (invValues.length < 2) {
+    EXEC_INVENTORY_CACHE_.app = SpreadsheetApp;
+    EXEC_INVENTORY_CACHE_.openFn = SpreadsheetApp.openById;
+    EXEC_INVENTORY_CACHE_.sheetRef = invSheet;
+    EXEC_INVENTORY_CACHE_.data = [];
+    return [];
+  }
 
   const col = mapHeaders_(invValues[0], {
     category: ['category'],
@@ -507,7 +541,7 @@ function getLabInventoryList_(optStudentSS) {
     } catch (e) {}
   }
 
-  return invValues.slice(1).map((r, rowIdx) => {
+  const resultList = invValues.slice(1).map((r, rowIdx) => {
     const stockInfo = parseInventoryStock_(r[col.totalStock]);
     const isChem = String(r[col.category] || '').trim().toLowerCase() === 'chemical';
     const maxConcVal = (isChem && opt.maxConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.maxConcVal]) : null;
@@ -547,6 +581,12 @@ function getLabInventoryList_(optStudentSS) {
       hazcardUrl: hazcardUrl
     };
   }).filter(i => i.name);
+
+  EXEC_INVENTORY_CACHE_.app = SpreadsheetApp;
+  EXEC_INVENTORY_CACHE_.openFn = SpreadsheetApp.openById;
+  EXEC_INVENTORY_CACHE_.sheetRef = invSheet;
+  EXEC_INVENTORY_CACHE_.data = resultList;
+  return resultList.map(it => Object.assign({}, it, { units: Array.isArray(it.units) ? it.units.slice() : [] }));
 }
 
 /**

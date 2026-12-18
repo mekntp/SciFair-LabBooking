@@ -129,15 +129,44 @@ function resolveActorDisplayName_(rawActor, directory, fallbackLabel) {
   return clean;
 }
 
+const EXEC_SUPERVISORS_CACHE_ = { app: null, openFn: null, sheetRef: null, data: null };
+
+/**
+ * Invalidates the per-execution memoized Supervisors directory cache.
+ */
+function invalidateSupervisorsCache_() {
+  EXEC_SUPERVISORS_CACHE_.app = null;
+  EXEC_SUPERVISORS_CACHE_.openFn = null;
+  EXEC_SUPERVISORS_CACHE_.sheetRef = null;
+  EXEC_SUPERVISORS_CACHE_.data = null;
+}
+
 /**
  * Shared reader for the Supervisors directory (Col A: Name, Col B: Role, Col C: Email, Col D: Title).
+ * Memoized per execution (invalidated explicitly via invalidateSupervisorsCache_()).
+ * @param {boolean} [forceRefresh]
  * @returns {Array<{ name: string, title: string, displayName: string, role: string, roleNorm: string, email: string }>}
  */
-function readSupervisorsDirectory_() {
+function readSupervisorsDirectory_(forceRefresh) {
   const studentSS = getStudentSS_();
   const supSheet = studentSS.getSheetByName('Supervisors');
+  if (
+    !forceRefresh &&
+    EXEC_SUPERVISORS_CACHE_.data !== null &&
+    EXEC_SUPERVISORS_CACHE_.app === SpreadsheetApp &&
+    EXEC_SUPERVISORS_CACHE_.openFn === SpreadsheetApp.openById &&
+    EXEC_SUPERVISORS_CACHE_.sheetRef === supSheet
+  ) {
+    return EXEC_SUPERVISORS_CACHE_.data.map(s => Object.assign({}, s));
+  }
   const supData = supSheet ? supSheet.getDataRange().getValues() : [];
-  if (supData.length < 2) return [];
+  if (supData.length < 2) {
+    EXEC_SUPERVISORS_CACHE_.app = SpreadsheetApp;
+    EXEC_SUPERVISORS_CACHE_.openFn = SpreadsheetApp.openById;
+    EXEC_SUPERVISORS_CACHE_.sheetRef = supSheet;
+    EXEC_SUPERVISORS_CACHE_.data = [];
+    return [];
+  }
 
   const col = mapHeaders_(supData[0], {
     name: ['supervisor name', 'name'],
@@ -165,7 +194,11 @@ function readSupervisorsDirectory_() {
       email
     });
   }
-  return list;
+  EXEC_SUPERVISORS_CACHE_.app = SpreadsheetApp;
+  EXEC_SUPERVISORS_CACHE_.openFn = SpreadsheetApp.openById;
+  EXEC_SUPERVISORS_CACHE_.sheetRef = supSheet;
+  EXEC_SUPERVISORS_CACHE_.data = list;
+  return list.map(s => Object.assign({}, s));
 }
 
 /**

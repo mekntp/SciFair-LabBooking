@@ -347,6 +347,76 @@ function createClientDomHarness(opts = {}) {
   };
 }
 
+function makeScriptPropertiesMock(initialProps = {}) {
+  const store = Object.assign({
+    STUDENT_SHEET_ID: 'STU_SHEET_ID',
+    BACKEND_SHEET_ID: 'BACK_SHEET_ID',
+    TEMPLATE_DOC_ID: 'TPL_DOC_ID',
+    TEST_DOC_ID: 'TEST_DOC_ID',
+    PROPOSAL_GENERATOR_SHEET_ID: 'PROP_SHEET_ID',
+    WEBAPP_DEV_URL: 'https://script.google.com/dev',
+    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    ADMIN_GATEWAY_PIN: '2026',
+    SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th',
+    GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
+  }, initialProps);
+  return {
+    _store: store,
+    getScriptProperties: () => ({
+      getProperty: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+      setProperty: (k, v) => { store[k] = String(v); },
+      setProperties: (obj, delAll) => {
+        if (delAll) Object.keys(store).forEach(k => delete store[k]);
+        Object.keys(obj || {}).forEach(k => { store[k] = String(obj[k]); });
+      },
+      deleteProperty: (k) => { delete store[k]; },
+      getProperties: () => Object.assign({}, store)
+    })
+  };
+}
+
+function makeScriptCacheMock(initialCache = {}) {
+  const store = Object.assign({}, initialCache);
+  const putLog = [];
+  return {
+    _store: store,
+    _putLog: putLog,
+    getScriptCache: () => ({
+      get: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+      put: (k, v, ttl) => {
+        store[k] = String(v);
+        putLog.push({ key: k, value: String(v), ttl: ttl || 0, bytes: Buffer.byteLength(String(v), 'utf8') });
+      },
+      remove: (k) => { delete store[k]; },
+      removeAll: (keys) => { (keys || []).forEach(k => delete store[k]); }
+    })
+  };
+}
+
+function makeLockServiceMock(opts = {}) {
+  const state = { locked: false, acquireCount: 0, releaseCount: 0, failAcquire: Boolean(opts.failAcquire) };
+  return {
+    _state: state,
+    getScriptLock: () => ({
+      tryLock: () => {
+        if (state.failAcquire) return false;
+        state.locked = true;
+        state.acquireCount++;
+        return true;
+      },
+      waitLock: () => {
+        if (state.failAcquire) throw new Error('Could not obtain lock');
+        state.locked = true;
+        state.acquireCount++;
+      },
+      releaseLock: () => {
+        state.locked = false;
+        state.releaseCount++;
+      }
+    })
+  };
+}
+
 module.exports = {
   ROOT_DIR,
   APP_SCRIPT_DIR,
@@ -357,5 +427,8 @@ module.exports = {
   loadClientScripts,
   makeSheet,
   makeWorkbook,
+  makeScriptPropertiesMock,
+  makeScriptCacheMock,
+  makeLockServiceMock,
   createClientDomHarness
 };

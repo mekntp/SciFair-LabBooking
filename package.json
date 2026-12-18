@@ -1,0 +1,21 @@
+{
+  "name": "muids-scifair-lab-booking",
+  "version": "3.4.3",
+  "private": true,
+  "description": "MUIDS Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System",
+  "engines": {
+    "node": ">=20.0.0 <23.0.0"
+  },
+  "scripts": {
+    "test": "node tests/gas-unit.test.js",
+    "test:unit": "node tests/gas-unit.test.js",
+    "test:e2e": "playwright test",
+    "lint": "eslint App_Script/*.js tests/*.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/google-apps-script": "^1.0.95",
+    "eslint": "^9.16.0",
+    "eslint-plugin-no-unsanitized": "^4.0.2"
+  }
+}

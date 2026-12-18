@@ -247,6 +247,7 @@ function createV340Env(opts = {}) {
           forSpreadsheet: () => b,
           onEdit: () => b,
           timeBased: () => b,
+          everyMinutes: () => b,
           onWeekDay: () => b,
           everyDays: () => b,
           atHour: () => b,
@@ -414,7 +415,7 @@ function runV340HardeningTests() {
     assert.deepStrictEqual(env.deletedTriggers, ['onBackendEdit', 'sendDailyTaltDigest'], 'Must delete ONLY managed triggers');
     assert(!env.deletedTriggers.includes('customExternalSyncJob'));
     assert(!env.deletedTriggers.includes('nightlyBackupToVault'));
-    assert.deepStrictEqual(env.createdTriggers, ['onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest']);
+    assert.deepStrictEqual(env.createdTriggers, ['onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest', 'drainOutbox', 'reconcileOrphanDocTabs']);
 
     // Manual edit of Queue row 3 (t.bookAlpha) to APPROVED while room/supervisor blank & item still Pending -> reverted under lock!
     env.lockEvents.length = 0;
@@ -645,6 +646,7 @@ function runV340HardeningTests() {
     const firstRes = env.sandbox.apiSubmitStudentBooking(payload);
     assert.strictEqual(firstRes.ok, true, firstRes.message);
     assert.strictEqual(env.backendSheets.Queue._rows.length, beforeRows + 1);
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.getDocTabCounter(), 1);
 
     // Retry with identical requestId -> returns original booking without creating a 2nd Queue row or Doc tab

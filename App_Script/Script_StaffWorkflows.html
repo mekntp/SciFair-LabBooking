@@ -4,7 +4,7 @@
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
    * @exports ALLOWED_CLIENT_HAZCARD_HOSTS, isAllowedClientHazcardUrl, renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, setBlockSlotOpenSlots, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, previewAndMassEditSubject, syncManageBlkP8CapacityUI, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, formatLogItemsCompactCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable, populateBulkTaltSelect, toggleBookingLogRowSelection, toggleAllVisibleBookingLogs, clearSelectedBookingLogs, updateBulkToolbarSelectionUI, exportSelectedLogsJson, promptBulkInlineInput, runBulkLogAction, findDelegatedStaffActionEl, readDataAttr, bindStaffWorkflowDelegation
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.4.0)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.4.3)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
@@ -59,9 +59,14 @@
     APP_DATA.pendingQueue.forEach(item => {
       const rowNum = Number(item.rowNum);
       const tr = document.createElement('tr');
+      const isBlkItem = String(item.bookingId || '').startsWith('BLK-');
+      const needsSyncRetry = !isObserver && !isBlkItem && (item.syncStatus === 'DOC:FAILED' || item.syncStatus === 'DOC:PENDING' || !item.docUrl);
+      const retrySyncHtml = needsSyncRetry
+        ? ("<div style=\"margin-top:4px;\"><button type=\"button\" class=\"btn btn-warn btn-compact\" data-action=\"retry-booking-sync\" data-booking-id=\"" + (escapeHtml(item.bookingId)) + "\">\u21bb Retry Sync<\/button><\/div>")
+        : '';
       const actionBtnHtml = isObserver
         ? ("<button type=\"button\" class=\"btn btn-secondary\" onclick=\"openObserverQueueDetail(" + (rowNum) + ")\">View Details<\/button>")
-        : ("<button type=\"button\" class=\"btn btn-primary\" onclick=\"openReviewBookingModal(" + (rowNum) + ")\">Review the booking form<\/button>");
+        : ("<button type=\"button\" class=\"btn btn-primary\" onclick=\"openReviewBookingModal(" + (rowNum) + ")\">Review the booking form<\/button>" + retrySyncHtml);
       const chemLinksHtml = (Array.isArray(item.chemicals) && item.chemicals.length > 0)
         ? ("<div style=\"font-size:11px; color:#334155; margin-top:2px;\">\ud83e\uddea " + (item.chemicals.map(ch => renderChemNameWithHazcard(ch.name)).join(', ')) + "<\/div>")
         : '';
@@ -1299,10 +1304,50 @@
     return ("<div class=\"log-item-row\"><div style=\"min-width:0; flex:1;\">" + (previewHtml) + "<\/div>" + (expandBtn) + "<\/div>");
   }
 
+  let LOG_TABLE_DEBOUNCE_TIMER = null;
+  let LOG_TABLE_PAGE = 1;
+  const LOG_TABLE_PAGE_SIZE = 50;
+
+  function scheduleRenderAllBookingsLogTable() {
+    LOG_TABLE_PAGE = 1;
+    if (LOG_TABLE_DEBOUNCE_TIMER) clearTimeout(LOG_TABLE_DEBOUNCE_TIMER);
+    LOG_TABLE_DEBOUNCE_TIMER = setTimeout(function() {
+      LOG_TABLE_DEBOUNCE_TIMER = null;
+      renderAllBookingsLogTable();
+    }, 200);
+  }
+
+  function setBookingLogPage(nextPage) {
+    LOG_TABLE_PAGE = Math.max(1, Number(nextPage) || 1);
+    renderAllBookingsLogTable();
+  }
+
   function setLogStatusFilter(statusVal) {
     const stSel = document.getElementById('logFilterStatus');
     if (stSel) stSel.value = statusVal;
+    LOG_TABLE_PAGE = 1;
     renderAllBookingsLogTable();
+  }
+
+  function retryBookingSync(bookingId, btnEl) {
+    const cleanId = String(bookingId || '').trim();
+    if (!cleanId || isObserverView() || !effectiveIsTalt()) return;
+    const runRetry = function() {
+      return callServer('apiRetryBookingSync', { bookingId: cleanId });
+    };
+    const exec = typeof withButtonLock === 'function'
+      ? withButtonLock(btnEl, '\u23f3 Syncing...', runRetry)
+      : runRetry();
+    exec.then(function(res) {
+      if (res && res.ok) {
+        showToast(res.message || ('Doc sync triggered for ' + cleanId), 'success', 9000);
+        if (typeof loadInitialData === 'function') loadInitialData();
+      } else {
+        showAlertModal('Retry Sync Failed', (res && res.message) || 'Unable to retry Google Doc sync.', 'error');
+      }
+    }).catch(function(err) {
+      showAlertModal('Retry Sync Error', (err && err.message) || 'Retry sync failed.', 'error');
+    });
   }
 
   function renderAllBookingsLogTable() {
@@ -1380,13 +1425,20 @@
 
     if (rows.length === 0) {
       tbody.innerHTML = ("<tr><td colspan=\"" + (isObserver ? 7 : 8) + "\" style=\"text-align:center; color:#64748b; padding:20px;\">No matching bookings found for the selected filters.<\/td><\/tr>");
+      const pagElEmpty = document.getElementById('allBookingsLogPagination');
+      if (pagElEmpty) pagElEmpty.innerHTML = '';
       updateBulkToolbarSelectionUI();
       return;
     }
 
-    window.LOG_VISIBLE_ROW_NUMS = rows.map(r => Number(r.rowNum));
-    window.LOG_VISIBLE_BOOKING_IDS = rows.map(r => String(r.bookingId || '').trim()).filter(Boolean);
-    tbody.innerHTML = rows.map(r => {
+    const totalPages = Math.max(1, Math.ceil(rows.length / LOG_TABLE_PAGE_SIZE));
+    if (LOG_TABLE_PAGE > totalPages) LOG_TABLE_PAGE = totalPages;
+    const pageStart = (LOG_TABLE_PAGE - 1) * LOG_TABLE_PAGE_SIZE;
+    const pageRows = rows.slice(pageStart, pageStart + LOG_TABLE_PAGE_SIZE);
+
+    window.LOG_VISIBLE_ROW_NUMS = pageRows.map(r => Number(r.rowNum));
+    window.LOG_VISIBLE_BOOKING_IDS = pageRows.map(r => String(r.bookingId || '').trim()).filter(Boolean);
+    tbody.innerHTML = pageRows.map(r => {
       const rNum = Number(r.rowNum);
       const bId = String(r.bookingId || '').trim();
       const supDisplay = getSupervisorDisplayName(r.supervisor);
@@ -1404,13 +1456,34 @@
       const fbCellHtml = hasFeedbackText
         ? ("<div class=\"log-item-row\"><div class=\"log-cell-clamp log-cell-clamp-3\" style=\"flex:1; min-width:0;\" title=\"" + (escapeHtml(maskedFeedback)) + "\">" + (escapeHtml(maskedFeedback)) + "<\/div><button type=\"button\" class=\"log-expand-btn\" data-action=\"open-observer-detail\" data-rownum=\"" + (rNum) + "\" data-focus=\"feedback\" title=\"Open modal & scroll to Feedback\">Expand &#8599;<\/button><\/div>")
         : '<span style="color:#94a3b8;">-<\/span>';
+      const needsRetryBtn = !isObserver && !isBlkRow && (r.syncStatus === 'DOC:FAILED' || r.syncStatus === 'DOC:PENDING' || !r.docUrl);
+      const retryBtnHtml = needsRetryBtn
+        ? ("<button type=\"button\" class=\"btn btn-warn btn-compact\" data-action=\"retry-booking-sync\" data-booking-id=\"" + (escapeHtml(bId)) + "\">\u21bb Retry Sync<\/button>")
+        : '';
       const actionBtn = isObserver
         ? ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">View Details<\/button>")
         : (isBlkRow
           ? ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openLabClassManageModal(" + (rNum) + ")\">Manage Class<\/button><\/div>")
-          : ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openEditBookingModal(" + (rNum) + ")\">Edit (PIN)<\/button><\/div>"));
+          : ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openEditBookingModal(" + (rNum) + ")\">Edit (PIN)<\/button>" + retryBtnHtml + "<\/div>"));
       return ("\n        <tr>\n          " + (chkCell) + "\n          <td style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/b> (" + (escapeHtml(r.period)) + ")<br>\n            " + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "\n          <\/td>\n          <td>\n            <b style=\"cursor:pointer;\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\" title=\"Click to open Booking Details\">" + (escapeHtml(r.projectName)) + "<\/b>" + (subjChip) + "<br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(r.projectId || '-')) + " &bull; " + (escapeHtml(r.grade || '-')) + "<\/span>\n          <\/td>\n          <td>\n            <b>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<\/b><br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || 'Unassigned')) + "<\/span>\n          <\/td>\n          <td style=\"font-size:12px;\">\n            " + (eqHtml) + "\n            " + (isBlkRow ? '' : chHtml) + "\n          <\/td>\n          <td><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n          <td style=\"font-size:12px;\">" + (fbCellHtml) + "<\/td>\n          <td>" + (actionBtn) + "<\/td>\n        <\/tr>\n      ");
     }).join('');
+
+    const pagEl = document.getElementById('allBookingsLogPagination');
+    if (pagEl) {
+      if (totalPages <= 1) {
+        pagEl.innerHTML = ("<span style=\"font-size:12px; color:#64748b;\">Showing " + (rows.length) + " booking(s)<\/span>");
+      } else {
+        const showFrom = pageStart + 1;
+        const showTo = Math.min(rows.length, pageStart + LOG_TABLE_PAGE_SIZE);
+        pagEl.innerHTML = (
+          "<span style=\"font-size:12px; color:#64748b;\">Showing " + showFrom + "\u2013" + showTo + " of " + rows.length + " booking(s) (Page " + LOG_TABLE_PAGE + " / " + totalPages + ")<\/span>" +
+          "<div style=\"display:flex; gap:6px;\">" +
+          "<button type=\"button\" class=\"btn btn-secondary btn-compact\" " + (LOG_TABLE_PAGE <= 1 ? 'disabled' : '') + " onclick=\"setBookingLogPage(" + (LOG_TABLE_PAGE - 1) + ")\">&larr; Prev<\/button>" +
+          "<button type=\"button\" class=\"btn btn-secondary btn-compact\" " + (LOG_TABLE_PAGE >= totalPages ? 'disabled' : '') + " onclick=\"setBookingLogPage(" + (LOG_TABLE_PAGE + 1) + ")\">Next &rarr;<\/button>" +
+          "<\/div>"
+        );
+      }
+    }
     updateBulkToolbarSelectionUI();
   }
 
@@ -1476,7 +1549,7 @@
     }
     const idSet = new Set(selectedIds);
     const recs = (APP_DATA.allQueueRecords || []).filter(r => idSet.has(String(r.bookingId || '').trim()));
-    const payload = { schemaVersion: APP_DATA.appVersion || 'v3.4.0', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
+    const payload = { schemaVersion: APP_DATA.appVersion || '', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
     if (typeof downloadTextAsFile === 'function') {
       downloadTextAsFile(("scifair_selected_logs_" + (recs.length) + ".json"), JSON.stringify(payload, null, 2), 'application/json');
       showToast(("Exported " + (recs.length) + " selected log record(s) to JSON."), 'success', 5000);
@@ -2197,11 +2270,30 @@
   }
 
   function onChemPrepSelectionChange(groupIdx, itemKey, isChecked) {
-    const g = CHEM_PREP_GROUPS[Number(groupIdx)];
+    const idxNum = Number(groupIdx);
+    const g = CHEM_PREP_GROUPS[idxNum];
     if (!g) return;
     if (!CHEM_PREP_SELECTION[g.chemKey]) CHEM_PREP_SELECTION[g.chemKey] = new Set();
     if (isChecked) CHEM_PREP_SELECTION[g.chemKey].add(itemKey);
     else CHEM_PREP_SELECTION[g.chemKey].delete(itemKey);
+
+    const container = document.getElementById('chemPrepListContainer');
+    const existingCard = (container && typeof container.querySelector === 'function')
+      ? container.querySelector('[data-chem-key="' + g.chemKey.replace(/"/g, '\\"') + '"]')
+      : null;
+    if (existingCard && typeof existingCard.outerHTML === 'string') {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = renderSingleChemPrepCardHtml(g, idxNum);
+      const nextCard = wrapper.firstElementChild || (wrapper.children && wrapper.children[0]);
+      if (nextCard && existingCard.parentNode && typeof existingCard.parentNode.replaceChild === 'function') {
+        existingCard.parentNode.replaceChild(nextCard, existingCard);
+        if (typeof nextCard.querySelector === 'function') {
+          const chk = nextCard.querySelector('input.chem-prep-check[data-item-key="' + String(itemKey).replace(/"/g, '\\"') + '"]');
+          if (chk && typeof chk.focus === 'function') chk.focus();
+        }
+        return;
+      }
+    }
     renderChemicalPrep();
   }
 
@@ -2369,6 +2461,9 @@
         if (Number.isInteger(rNum) && rNum >= 2) openObserverQueueDetail(rNum, focusKey || undefined);
       } else if (action === 'set-log-status-filter') {
         setLogStatusFilter(readDataAttr(el, 'data-status', 'status'));
+      } else if (action === 'retry-booking-sync') {
+        const bId = readDataAttr(el, 'data-booking-id', 'bookingId');
+        if (bId) retryBookingSync(bId, el);
       }
     });
 

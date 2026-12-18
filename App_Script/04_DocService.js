@@ -177,9 +177,13 @@ function appendBookingTabToProjectDoc_(bookingId, payload) {
     throw new Error('โครงงานนี้ยังไม่มีลิงก์ Google Doc ที่ถูกต้องในชีต Projects กรุณาติดต่อเจ้าหน้าที่แล็บ');
   }
   const projectDocId = parsedDoc.docId;
+  let newTabTitle = '';
   const projectDoc = DocumentApp.openById(projectDocId);
-  const newTabTitle = resolveUniqueTabTitle_(projectDoc, formatBookingTabTitle_(payload.date, payload.period));
-  projectDoc.saveAndClose();
+  try {
+    newTabTitle = resolveUniqueTabTitle_(projectDoc, formatBookingTabTitle_(payload.date, payload.period));
+  } finally {
+    projectDoc.saveAndClose();
+  }
 
   const batchResp = Docs.Documents.batchUpdate({
     requests: [{ addDocumentTab: { tabProperties: { title: newTabTitle } } }]
@@ -201,69 +205,73 @@ function appendBookingTabToProjectDoc_(bookingId, payload) {
     newTab = (typeof refreshedDoc.getTab === 'function' ? refreshedDoc.getTab(tabId) : null) ||
       refreshedDoc.getTabs().find(t => t.getId() === tabId);
     if (newTab) break;
+    try { refreshedDoc.saveAndClose(); } catch (closeErr) {}
+    refreshedDoc = null;
   }
-  if (!newTab) {
+  if (!newTab || !refreshedDoc) {
     throw new Error('Failed to locate newly created Google Doc tab: ' + tabId);
   }
 
-  const docTab = newTab.asDocumentTab();
-  const targetBody = docTab.getBody();
+  try {
+    const docTab = newTab.asDocumentTab();
+    const targetBody = docTab.getBody();
 
-  const templateDoc = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID);
-  const templateTabs = templateDoc.getTabs();
-  const sourceTemplateTab = templateTabs[0];
-  const sourceBody = sourceTemplateTab.asDocumentTab().getBody();
+    const templateDoc = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID);
+    const templateTabs = templateDoc.getTabs();
+    const sourceTemplateTab = templateTabs[0];
+    const sourceBody = sourceTemplateTab.asDocumentTab().getBody();
 
-  for (let i = 0; i < sourceBody.getNumChildren(); i++) {
-    const child = sourceBody.getChild(i).copy();
-    const type = child.getType();
-    if (type === DocumentApp.ElementType.PARAGRAPH) {
-      targetBody.appendParagraph(child.asParagraph());
-    } else if (type === DocumentApp.ElementType.TABLE) {
-      targetBody.appendTable(child.asTable());
-    } else if (type === DocumentApp.ElementType.LIST_ITEM) {
-      targetBody.appendListItem(child.asListItem());
+    for (let i = 0; i < sourceBody.getNumChildren(); i++) {
+      const child = sourceBody.getChild(i).copy();
+      const type = child.getType();
+      if (type === DocumentApp.ElementType.PARAGRAPH) {
+        targetBody.appendParagraph(child.asParagraph());
+      } else if (type === DocumentApp.ElementType.TABLE) {
+        targetBody.appendTable(child.asTable());
+      } else if (type === DocumentApp.ElementType.LIST_ITEM) {
+        targetBody.appendListItem(child.asListItem());
+      }
     }
+    if (targetBody.getNumChildren() > 1 && targetBody.getChild(0).getText() === '') {
+      targetBody.removeChild(targetBody.getChild(0));
+    }
+
+    // Sort Approved -> Pending (Ask the lab) -> Bring own -> Declined by Student!Lab Inventory Col B row order
+    const sortedEquip = sortLabItemsFirst_(payload.equipment || [], 'Equipment');
+    const sortedChem = sortLabItemsFirst_(payload.chemicals || [], 'Chemical');
+
+    // Populate Equipment, Chemicals, and Clarification Log tables (or remove empty tables cleanly)
+    populateEquipmentAndChemicalTables_(targetBody, sortedEquip, sortedChem);
+    populateClarificationTable_(targetBody, []);
+
+    // Replace scalar placeholders
+    const formattedDate = formatBookingDisplayDate_(payload.date);
+    targetBody.replaceText('\\{\\{Tab Booking Title\\}\\}', escapeReplacementText_(newTabTitle));
+    targetBody.replaceText('\\{\\{Booking_ID\\}\\}', escapeReplacementText_(canonicalBookingId));
+    targetBody.replaceText('\\{\\{Status\\}\\}', 'PENDING');
+    targetBody.replaceText('\\{\\{Project\\}\\}', escapeReplacementText_(`${payload.projectId} - ${payload.projectName}`));
+    targetBody.replaceText('\\{\\{Grade\\}\\}', escapeReplacementText_(payload.grade));
+    targetBody.replaceText('\\{\\{Members\\}\\}', escapeReplacementText_(payload.members));
+    targetBody.replaceText('\\{\\{Teacher\\}\\}', escapeReplacementText_(payload.teacher));
+    targetBody.replaceText('\\{\\{Formatted_Date\\}\\}', escapeReplacementText_(formattedDate));
+    targetBody.replaceText('\\{\\{Date\\}\\}', escapeReplacementText_(payload.date));
+    targetBody.replaceText('\\{\\{Period\\}\\}', escapeReplacementText_(payload.period));
+    const initialLabRoomText = String(payload.labRoom || '').trim() || 'Pending Staff Assignment';
+    targetBody.replaceText('\\{\\{Lab_Room\\}\\}', escapeReplacementText_(initialLabRoomText));
+    targetBody.replaceText('\\{\\{Supervisor\\}\\}', 'Pending Staff Assignment');
+    targetBody.replaceText('\\{\\{Procedure\\}\\}', escapeReplacementText_(payload.procedure || '-'));
+    populateWasteDisposalTable_(targetBody, payload.wasteDisposal || '');
+    targetBody.replaceText('\\{\\{Notes\\}\\}', escapeReplacementText_(payload.notes || '-'));
+    targetBody.replaceText('\\{\\{TALT_Comments\\}\\}', '-');
+
+    // Populate 6-row Risk Assessment table ({{#Risk1.1}}..{{#Measure6.2}})
+    populateRiskAssessmentTable_(targetBody, payload.riskAssessment || []);
+
+    // Attach tab-scoped NamedRanges for reliable post-approval status, room, supervisor & comment updates
+    attachBookingReviewNamedRanges_(docTab, targetBody, initialLabRoomText);
+  } finally {
+    refreshedDoc.saveAndClose();
   }
-  if (targetBody.getNumChildren() > 1 && targetBody.getChild(0).getText() === '') {
-    targetBody.removeChild(targetBody.getChild(0));
-  }
-
-  // Sort Approved -> Pending (Ask the lab) -> Bring own -> Declined by Student!Lab Inventory Col B row order
-  const sortedEquip = sortLabItemsFirst_(payload.equipment || [], 'Equipment');
-  const sortedChem = sortLabItemsFirst_(payload.chemicals || [], 'Chemical');
-
-  // Populate Equipment, Chemicals, and Clarification Log tables (or remove empty tables cleanly)
-  populateEquipmentAndChemicalTables_(targetBody, sortedEquip, sortedChem);
-  populateClarificationTable_(targetBody, []);
-
-  // Replace scalar placeholders
-  const formattedDate = formatBookingDisplayDate_(payload.date);
-  targetBody.replaceText('\\{\\{Tab Booking Title\\}\\}', escapeReplacementText_(newTabTitle));
-  targetBody.replaceText('\\{\\{Booking_ID\\}\\}', escapeReplacementText_(canonicalBookingId));
-  targetBody.replaceText('\\{\\{Status\\}\\}', 'PENDING');
-  targetBody.replaceText('\\{\\{Project\\}\\}', escapeReplacementText_(`${payload.projectId} - ${payload.projectName}`));
-  targetBody.replaceText('\\{\\{Grade\\}\\}', escapeReplacementText_(payload.grade));
-  targetBody.replaceText('\\{\\{Members\\}\\}', escapeReplacementText_(payload.members));
-  targetBody.replaceText('\\{\\{Teacher\\}\\}', escapeReplacementText_(payload.teacher));
-  targetBody.replaceText('\\{\\{Formatted_Date\\}\\}', escapeReplacementText_(formattedDate));
-  targetBody.replaceText('\\{\\{Date\\}\\}', escapeReplacementText_(payload.date));
-  targetBody.replaceText('\\{\\{Period\\}\\}', escapeReplacementText_(payload.period));
-  const initialLabRoomText = String(payload.labRoom || '').trim() || 'Pending Staff Assignment';
-  targetBody.replaceText('\\{\\{Lab_Room\\}\\}', escapeReplacementText_(initialLabRoomText));
-  targetBody.replaceText('\\{\\{Supervisor\\}\\}', 'Pending Staff Assignment');
-  targetBody.replaceText('\\{\\{Procedure\\}\\}', escapeReplacementText_(payload.procedure || '-'));
-  populateWasteDisposalTable_(targetBody, payload.wasteDisposal || '');
-  targetBody.replaceText('\\{\\{Notes\\}\\}', escapeReplacementText_(payload.notes || '-'));
-  targetBody.replaceText('\\{\\{TALT_Comments\\}\\}', '-');
-
-  // Populate 6-row Risk Assessment table ({{#Risk1.1}}..{{#Measure6.2}})
-  populateRiskAssessmentTable_(targetBody, payload.riskAssessment || []);
-
-  // Attach tab-scoped NamedRanges for reliable post-approval status, room, supervisor & comment updates
-  attachBookingReviewNamedRanges_(docTab, targetBody, initialLabRoomText);
-
-  refreshedDoc.saveAndClose();
 
   // Share silently (no Drive share spam emails)
   grantSilentDocEditors_(projectDocId, payload.memberEmails);
@@ -319,18 +327,24 @@ function getItemApprovalLabel_(item) {
 }
 
 function getItemDocAvailabilityStyle_(item) {
+  const labels = ECOSYSTEM_CONFIG.ITEM_AVAILABILITY_LABELS || {
+    BRING_OWN: 'Student must bring their own',
+    DECLINED: 'Declined — Student must bring their own',
+    APPROVED: 'Lab can provide (Approved)',
+    PENDING: 'Requested from lab (Pending TALT review)'
+  };
   const isDistilled = item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name);
   const app = getItemApprovalLabel_(item);
   if (isDistilled || !isLabRequest_(item) || app === 'Bring own') {
-    return { label: 'Student must bring their own', bg: '#fce7f3', fg: '#dc2626' };
+    return { label: labels.BRING_OWN, bg: '#fce7f3', fg: '#dc2626' };
   }
   if (app === 'Declined') {
-    return { label: 'Declined — Student must bring their own', bg: '#fce7f3', fg: '#dc2626' };
+    return { label: labels.DECLINED, bg: '#fce7f3', fg: '#dc2626' };
   }
   if (app === 'Approved') {
-    return { label: 'Approved (Lab can provide)', bg: '#dcfce7', fg: '#15803d' };
+    return { label: labels.APPROVED, bg: '#dcfce7', fg: '#15803d' };
   }
-  return { label: 'Pending (Requested from lab)', bg: '#dcfce7', fg: '#15803d' };
+  return { label: labels.PENDING, bg: '#dcfce7', fg: '#15803d' };
 }
 
 function applyDocRowAvailabilityStyle_(row, styleInfo) {
@@ -813,59 +827,60 @@ function syncBookingDocTab_(docUrl, opts) {
   if (opts && opts.requireTabId && !parsed.tabId) return;
 
   const doc = DocumentApp.openById(parsed.docId);
-  const targetTab = (parsed.tabId && typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
-    (parsed.tabId ? doc.getTabs().find(t => t.getId() === parsed.tabId) : doc.getTabs()[0]);
-  if (!targetTab) {
+  try {
+    const targetTab = (parsed.tabId && typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
+      (parsed.tabId ? doc.getTabs().find(t => t.getId() === parsed.tabId) : doc.getTabs()[0]);
+    if (!targetTab) {
+      return;
+    }
+
+    const docTab = targetTab.asDocumentTab();
+    const body = docTab.getBody();
+
+    if (opts && opts.reviewUpdates) {
+      applyReviewFieldsToBody_(docTab, body, opts.reviewUpdates);
+    }
+    if (opts && (opts.equipment !== undefined || opts.chemicals !== undefined)) {
+      const sortedEquip = sortLabItemsFirst_(opts.equipment || [], 'Equipment');
+      const sortedChem = sortLabItemsFirst_(opts.chemicals || [], 'Chemical');
+      syncOrRestoreDocTable_(body, {
+        headerNeedle: 'Item Name',
+        items: sortedEquip,
+        findAnchorIdx: (paras) => paras.findIndex(p => p.getText().trim() === 'None requested'),
+        bindRow: fillEquipmentDocRow_
+      });
+      syncOrRestoreDocTable_(body, {
+        headerNeedle: 'Chemical Name',
+        items: sortedChem,
+        findAnchorIdx: (paras) => paras.findLastIndex(p => p.getText().trim() === 'None requested'),
+        bindRow: fillChemicalDocRow_
+      });
+    }
+    if (opts && opts.clarRounds !== undefined) {
+      const flatRows = flattenClarificationRows_(opts.clarRounds);
+      syncOrRestoreDocTable_(body, {
+        headerNeedle: 'Clarification',
+        matchTable: (t) => {
+          const txt = t.getText();
+          return txt.includes('#Clarify') || txt.toLowerCase().includes('clarification');
+        },
+        items: flatRows,
+        findAnchorIdx: (paras) => paras.findIndex(p => {
+          const t = p.getText().trim();
+          return t === 'No clarifications requested' || t === '{{Clarification_Table}}';
+        }),
+        bindRow: fillClarifyDocRow_
+      });
+    }
+    if (opts && opts.wasteDisposal !== undefined) {
+      populateWasteDisposalTable_(body, opts.wasteDisposal);
+    }
+    if (opts && opts.riskAssessment !== undefined) {
+      populateRiskAssessmentTable_(body, opts.riskAssessment || []);
+    }
+  } finally {
     doc.saveAndClose();
-    return;
   }
-
-  const docTab = targetTab.asDocumentTab();
-  const body = docTab.getBody();
-
-  if (opts && opts.reviewUpdates) {
-    applyReviewFieldsToBody_(docTab, body, opts.reviewUpdates);
-  }
-  if (opts && (opts.equipment !== undefined || opts.chemicals !== undefined)) {
-    const sortedEquip = sortLabItemsFirst_(opts.equipment || [], 'Equipment');
-    const sortedChem = sortLabItemsFirst_(opts.chemicals || [], 'Chemical');
-    syncOrRestoreDocTable_(body, {
-      headerNeedle: 'Item Name',
-      items: sortedEquip,
-      findAnchorIdx: (paras) => paras.findIndex(p => p.getText().trim() === 'None requested'),
-      bindRow: fillEquipmentDocRow_
-    });
-    syncOrRestoreDocTable_(body, {
-      headerNeedle: 'Chemical Name',
-      items: sortedChem,
-      findAnchorIdx: (paras) => paras.findLastIndex(p => p.getText().trim() === 'None requested'),
-      bindRow: fillChemicalDocRow_
-    });
-  }
-  if (opts && opts.clarRounds !== undefined) {
-    const flatRows = flattenClarificationRows_(opts.clarRounds);
-    syncOrRestoreDocTable_(body, {
-      headerNeedle: 'Clarification',
-      matchTable: (t) => {
-        const txt = t.getText();
-        return txt.includes('#Clarify') || txt.toLowerCase().includes('clarification');
-      },
-      items: flatRows,
-      findAnchorIdx: (paras) => paras.findIndex(p => {
-        const t = p.getText().trim();
-        return t === 'No clarifications requested' || t === '{{Clarification_Table}}';
-      }),
-      bindRow: fillClarifyDocRow_
-    });
-  }
-  if (opts && opts.wasteDisposal !== undefined) {
-    populateWasteDisposalTable_(body, opts.wasteDisposal);
-  }
-  if (opts && opts.riskAssessment !== undefined) {
-    populateRiskAssessmentTable_(body, opts.riskAssessment || []);
-  }
-
-  doc.saveAndClose();
 }
 
 /**

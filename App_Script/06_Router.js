@@ -42,6 +42,8 @@ function sanitizeClientError_(err, includeDetailForStaff) {
     raw.startsWith('PROJECTS_SHEET_MISSING') ||
     raw.startsWith('PROJECTS_HEADER_MISMATCH') ||
     raw.startsWith('CONFIG_MISSING_PROP') ||
+    raw.startsWith('MAIL_QUOTA_EXCEEDED') ||
+    raw.startsWith('OUTBOX_BOOKING_NOT_FOUND') ||
     raw.startsWith('ต้องจอง') ||
     raw.startsWith('สต็อกไม่เพียงพอ') ||
     raw.startsWith('ไม่พบแท็บ') ||
@@ -78,15 +80,12 @@ function executeRpc_(fn, includeStaffErrorDetail) {
       } catch (e) {}
     }
     const safeMsg = sanitizeClientError_(err, isStaffCaller);
-    const code = safeMsg.startsWith('AUTH_DENIED')
-      ? 'AUTH_DENIED'
-      : (safeMsg.startsWith('RATE_LIMITED')
-        ? 'RATE_LIMITED'
-        : (safeMsg.startsWith('PROJECTS_SHEET_MISSING')
-          ? 'PROJECTS_SHEET_MISSING'
-          : (safeMsg.startsWith('PROJECTS_HEADER_MISMATCH')
-            ? 'PROJECTS_HEADER_MISMATCH'
-            : 'INTERNAL_ERROR')));
+    const knownCodes = [
+      'AUTH_DENIED', 'RATE_LIMITED', 'LOCK_TIMEOUT', 'CONFLICT_RELOAD', 'STALE_ROW_RELOAD',
+      'VALIDATION_ERROR', 'SCHEMA_HEADER_MISMATCH', 'PROJECTS_SHEET_MISSING',
+      'PROJECTS_HEADER_MISMATCH', 'CONFIG_MISSING_PROP', 'MAIL_QUOTA_EXCEEDED', 'OUTBOX_BOOKING_NOT_FOUND'
+    ];
+    const code = knownCodes.find(c => safeMsg.startsWith(c)) || 'INTERNAL_ERROR';
     return { ok: false, success: false, code: code, message: safeMsg };
   }
 }
@@ -137,10 +136,19 @@ function doGet(e) {
     ).setTitle('Access Denied — Science Fair Lab Booking');
   }
 
+  let includeStaffUi = false;
+  try {
+    const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
+    includeStaffUi = Boolean(roleInfo && (roleInfo.isStaff || roleInfo.isObserver));
+  } catch (roleErr) {
+    includeStaffUi = false;
+  }
+
   const template = HtmlService.createTemplateFromFile('Index');
   template.userEmail = userEmail;
   template.appVersion = ECOSYSTEM_CONFIG.APP_VERSION;
   template.appName = ECOSYSTEM_CONFIG.APP_NAME;
+  template.includeStaffUi = includeStaffUi;
   template.initialBookingId = String((e && e.parameter && e.parameter.bookingId) || '').trim();
   template.initialOpenDoc = String((e && e.parameter && e.parameter.openDoc) || '').trim() === '1' ? '1' : '';
 
@@ -179,6 +187,12 @@ function apiAdminFlushCache() {
     CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
     if (typeof clearProjectsDirectoryCache_ === 'function') {
       clearProjectsDirectoryCache_();
+    }
+    if (typeof invalidateSupervisorsCache_ === 'function') {
+      invalidateSupervisorsCache_();
+    }
+    if (typeof invalidateLabInventoryCache_ === 'function') {
+      invalidateLabInventoryCache_();
     }
     const refreshed = getConfigMap_(true);
     getTutorialStatusMap_(true);
@@ -249,7 +263,7 @@ function apiRunInternalSheetAudit() {
     const backendSS = getBackendSS_();
 
     const requiredStudentTabs = ['Projects', 'Schedule', 'Supervisors', 'Lab Inventory'];
-    const requiredBackendTabs = ['Config', 'Queue', 'Logs', 'Stats', 'TutorialStatus'];
+    const requiredBackendTabs = ['Config', 'Queue', 'Logs', 'Stats', 'TutorialStatus', 'Outbox'];
     const missingTabs = [];
     requiredStudentTabs.forEach(t => { if (!studentSS.getSheetByName(t)) missingTabs.push(`Student!${t}`); });
     requiredBackendTabs.forEach(t => { if (!backendSS.getSheetByName(t)) missingTabs.push(`Backend!${t}`); });
@@ -304,17 +318,24 @@ function apiRunInternalSheetAudit() {
     const roomCounts = {};
     const activeSlotCounts = {};
 
+    const activeProjectIdSet = new Set();
+    const activeProjectNameSet = new Set();
+    Object.values(activeProjectMap).forEach(p => {
+      if (p.projectId) activeProjectIdSet.add(p.projectId);
+      if (p.name) activeProjectNameSet.add(p.name);
+    });
+
     queueRows.forEach((r, idx) => {
       const rec = parseQueueRow_(r, idx + 2);
       if (!rec.bookingId) return;
-      const isBlock = rec.bookingId.startsWith('BLK-');
+      const isBlock = isLabClassBlock_(rec);
       const isActive = rec.status !== 'REJECTED';
-      const baseP = rec.period.startsWith('P8') ? 'P8' : rec.period;
+      const baseP = basePeriod_(rec.period);
 
       if (!isBlock && isActive) {
-        const projExists = Object.values(activeProjectMap).some(p =>
-          rec.projectName.startsWith(`${p.projectId}:`) || rec.projectName === p.name
-        );
+        const colonIdx = rec.projectName.indexOf(':');
+        const prefixId = colonIdx > 0 ? rec.projectName.slice(0, colonIdx).trim() : '';
+        const projExists = (prefixId && activeProjectIdSet.has(prefixId)) || activeProjectNameSet.has(rec.projectName);
         if (!projExists) orphanQueueProjects.push(`Row ${rec.rowNum} (${rec.bookingId}: ${rec.projectName})`);
         if (!rec.docUrl || !rec.tabTitle) missingDocQueueRows.push(`Row ${rec.rowNum} (${rec.bookingId})`);
       }
@@ -453,17 +474,54 @@ function apiRunInternalSheetAudit() {
 }
 
 /**
+ * Builds O(1) Set lookup indexes for matching Queue project names against a projects array.
+ * @param {Array<Object>} projects
+ * @returns {{ idSet: Set<string>, nameSet: Set<string> }}
+ */
+function buildProjectLookupIndex_(projects) {
+  const idSet = new Set();
+  const nameSet = new Set();
+  (projects || []).forEach(p => {
+    if (p && p.projectId) idSet.add(String(p.projectId).trim());
+    if (p && p.name) nameSet.add(String(p.name).trim());
+  });
+  return { idSet, nameSet };
+}
+
+/**
+ * Checks if a Queue row projectName belongs to the pre-indexed project lookup Sets.
+ * @param {string} projectName
+ * @param {{ idSet: Set<string>, nameSet: Set<string> }} index
+ * @returns {boolean}
+ */
+function matchesProjectLookup_(projectName, index) {
+  const raw = String(projectName || '').trim();
+  if (!raw || !index) return false;
+  if (index.nameSet.has(raw)) return true;
+  const colonIdx = raw.indexOf(':');
+  if (colonIdx > 0) {
+    const prefixId = raw.slice(0, colonIdx).trim();
+    if (index.idSet.has(prefixId)) return true;
+  }
+  return false;
+}
+
+/**
  * Universal RPC: Loads initial application state with Config parameters & fail-closed RBAC identity.
  * Staff (TA/LabTech/Admin) receive full operational data; Teacher/HoD receive read-only Observer visibility.
+ * Supports optional date-windowing and pagination for Queue and Logs payloads.
+ * @param {Object} [opts]
  * @returns {Object} Result<T> envelope
  */
-function apiGetInitialAppData() {
+function apiGetInitialAppData(opts) {
   return executeRpc_(() => {
+    const queryOpts = (opts && typeof opts === 'object') ? opts : {};
     const userEmail = getActiveUserEmailOrThrow_();
     const cfg = getConfigMap_();
     const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
     const hasQueueVisibility = Boolean(roleInfo.isStaff || roleInfo.isObserver);
     const matchedProjects = getMatchedProjects_(userEmail, hasQueueVisibility);
+    const projectLookup = buildProjectLookupIndex_(matchedProjects);
 
     const studentSS = getStudentSS_();
     const backendSS = getBackendSS_();
@@ -496,20 +554,27 @@ function apiGetInitialAppData() {
       ? sortedFutureDates
       : sortedFutureDates.filter(d => d > todayStr).slice(minAdvanceDays);
 
+    const dateFrom = String(queryOpts.dateFrom || '').trim();
+    const dateTo = String(queryOpts.dateTo || '').trim();
+    const queuePage = Math.max(1, Number(queryOpts.queuePage) || 1);
+    const queuePageSize = Number(queryOpts.queuePageSize) > 0 ? Math.min(500, Number(queryOpts.queuePageSize)) : 0;
+    const logsLimit = Number(queryOpts.logsLimit) > 0 ? Math.min(1000, Number(queryOpts.logsLimit)) : 200;
+
     const activeBookings = [];
-    const allQueueRecords = [];
+    const allQueueRecordsUnpaged = [];
     const pendingQueue = [];
     const myBookings = [];
 
     queueData.forEach((r, idx) => {
       const rec = parseQueueRow_(r, idx + 2);
-      if (rec.status === 'NEEDS CLARIFICATION' && rec.date && rec.date < todayStr && !String(rec.bookingId || '').startsWith('BLK-')) {
+      const isBlk = isLabClassBlock_(rec);
+      if (rec.status === 'NEEDS CLARIFICATION' && rec.date && rec.date < todayStr && !isBlk) {
         rec.status = 'EXPIRED';
       }
       const isOwnerProject = roleInfo.isObserver
         ? false
-        : matchedProjects.some(p => rec.projectName.startsWith(`${p.projectId}:`) || rec.projectName === p.name);
-      if (isOwnerProject && !String(rec.bookingId || '').startsWith('BLK-')) {
+        : matchesProjectLookup_(rec.projectName, projectLookup);
+      if (isOwnerProject && !isBlk) {
         myBookings.push(rec);
       }
 
@@ -556,24 +621,35 @@ function apiGetInitialAppData() {
             status: rec.status,
             labRoom: rec.labRoom
           };
-          if (String(rec.bookingId || '').startsWith('BLK-') && rec.openSlots !== null && rec.openSlots !== undefined) {
+          if (isBlk && rec.openSlots !== null && rec.openSlots !== undefined) {
             publicItem.openSlots = rec.openSlots;
           }
         }
         activeBookings.push(publicItem);
       }
       if (hasQueueVisibility) {
-        allQueueRecords.push(rec);
+        const inDateWindow = (!dateFrom || !rec.date || rec.date >= dateFrom) && (!dateTo || !rec.date || rec.date <= dateTo);
+        if (inDateWindow) {
+          allQueueRecordsUnpaged.push(rec);
+        }
         if (rec.status === 'PENDING') {
           pendingQueue.push(rec);
         }
       }
     });
 
+    const totalQueueCount = allQueueRecordsUnpaged.length;
+    const allQueueRecords = queuePageSize > 0
+      ? allQueueRecordsUnpaged.slice((queuePage - 1) * queuePageSize, queuePage * queuePageSize)
+      : allQueueRecordsUnpaged;
+
     let auditLogs = [];
-    if (hasQueueVisibility && logsSheet) {
+    let auditLogsTotal = 0;
+    if (hasQueueVisibility && logsSheet && logsSheet.getLastRow() > 1) {
       const logRows = logsSheet.getDataRange().getValues().slice(1);
-      auditLogs = logRows.map(r => {
+      auditLogsTotal = logRows.length;
+      const startIdx = Math.max(0, logRows.length - logsLimit);
+      auditLogs = logRows.slice(startIdx).map(r => {
         const logDate = formatCellDateIso_(r[3]);
         const logPeriod = String(r[4] || '').trim();
         const logBookingId = String(r[2] || '').trim();
@@ -606,6 +682,10 @@ function apiGetInitialAppData() {
     const tutorialStatus = getUserTutorialStatus_(userEmail);
     recordUsageStat_('VIEW_APP', 'WeeklyView', `${matchedProjects.length} projects visible`, roleInfo.role, userEmail);
 
+    const roomsList = Array.isArray(cfg.LAB_ROOMS) && cfg.LAB_ROOMS.length ? cfg.LAB_ROOMS : ECOSYSTEM_CONFIG.LAB_ROOMS;
+    const subjectsList = Array.isArray(cfg.LAB_CLASS_SUBJECTS) && cfg.LAB_CLASS_SUBJECTS.length ? cfg.LAB_CLASS_SUBJECTS : ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS;
+    const taltRadioList = Array.isArray(cfg.TALT_RADIO_ORDER) && cfg.TALT_RADIO_ORDER.length ? cfg.TALT_RADIO_ORDER : ECOSYSTEM_CONFIG.TALT_RADIO_ORDER;
+
     const dataPayload = {
       userEmail: userEmail,
       isStaff: roleInfo.isStaff,
@@ -628,28 +708,98 @@ function apiGetInitialAppData() {
       activeBookings: activeBookings,
       myBookings: myBookings,
       allQueueRecords: allQueueRecords,
+      queueTotalCount: totalQueueCount,
+      queuePage: queuePage,
+      queuePageSize: queuePageSize,
       pendingQueue: pendingQueue,
-      clarificationCount: hasQueueVisibility ? allQueueRecords.filter(x => x.status === 'NEEDS CLARIFICATION').length : 0,
+      clarificationCount: hasQueueVisibility ? allQueueRecordsUnpaged.filter(x => x.status === 'NEEDS CLARIFICATION').length : 0,
       auditLogs: auditLogs,
+      auditLogsTotal: auditLogsTotal,
+      hasMoreAuditLogs: auditLogsTotal > auditLogs.length,
       chemicalPrepLogs: chemicalPrepLogs,
       volumetricFlaskSizes: ECOSYSTEM_CONFIG.VOLUMETRIC_FLASK_SIZES,
       supervisors: roleInfo.supervisors,
       inventory: inventory,
-      rooms: ECOSYSTEM_CONFIG.LAB_ROOMS,
+      rooms: roomsList,
       maxProjectsPerRoom: Number(cfg.MAX_PROJECTS_PER_ROOM) || 3,
-      labClassSubjects: ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS,
+      labClassSubjects: subjectsList,
       riskTopics: ECOSYSTEM_CONFIG.RISK_TOPICS,
       periodLunchLabels: ECOSYSTEM_CONFIG.PERIOD_LUNCH_LABELS,
+      itemAvailabilityLabels: ECOSYSTEM_CONFIG.ITEM_AVAILABILITY_LABELS,
       webAppUrl: getPortalWebAppUrl_(cfg),
       supportEmail: String(cfg.SUPPORT_CONTACT_EMAIL || '').trim(),
       appVersion: ECOSYSTEM_CONFIG.APP_VERSION
     };
     if (roleInfo.isStaff) {
-      dataPayload.taltRadioOrder = ECOSYSTEM_CONFIG.TALT_RADIO_ORDER;
+      dataPayload.taltRadioOrder = taltRadioList;
     }
 
     return { data: dataPayload, message: 'Loaded initial app state' };
   }, false);
+}
+
+/**
+ * Fire-and-forget RPC: Kicks the Outbox worker immediately after a booking/clarification write
+ * so students & staff do not need to wait for the 1-minute managed trigger tick.
+ * @returns {Object} Result<T> envelope
+ */
+function apiKickOutbox() {
+  return executeRpc_(() => {
+    getActiveUserEmailOrThrow_();
+    const res = drainOutbox(5);
+    return { data: res, message: `Outbox drained (${res.done} done, ${res.failed} failed)` };
+  }, false);
+}
+
+/**
+ * Staff RPC: Manually retries a failed or pending Google Doc sync for a specific booking.
+ * Resets SyncStatus to DOC:PENDING, enqueues DOC_CREATE or DOC_SYNC, and immediately kicks drainOutbox().
+ * @param {{ bookingId?: string, rowNum?: number }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiRetryBookingSync(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    const targetId = String((payload && payload.bookingId) || '').trim();
+    if (!targetId) {
+      throw new Error('VALIDATION_ERROR: bookingId is required to retry Doc sync');
+    }
+    const backendSS = getBackendSS_();
+    const jobInfo = withScriptLock_(15000, () => {
+      const queueSheet = backendSS.getSheetByName('Queue');
+      const rec = findQueueRowByBookingId_(queueSheet, targetId);
+      if (!rec) throw new Error('OUTBOX_BOOKING_NOT_FOUND: Booking not found in Queue');
+      if (isLabClassBlock_(rec)) {
+        throw new Error('VALIDATION_ERROR: Lab Class blocks do not use Google Doc tabs');
+      }
+      const hasTab = Boolean(rec.docUrl && rec.docUrl.includes('tab='));
+      const jobType = hasTab ? 'DOC_SYNC' : 'DOC_CREATE';
+      queueSheet.getRange(rec.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+      const enq = enqueueOutboxJob_(backendSS, {
+        bookingId: rec.bookingId,
+        jobType: jobType,
+        dedupeKey: ''
+      });
+      SpreadsheetApp.flush();
+      return { bookingId: rec.bookingId, jobType: jobType, jobId: enq.jobId };
+    });
+
+    const drainRes = drainOutbox(3);
+    const refreshed = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), targetId);
+    recordUsageStat_('RETRY_SYNC', 'BookingLogs', `${targetId} (${jobInfo.jobType})`, roleInfo.role, email);
+    return {
+      data: {
+        bookingId: targetId,
+        jobType: jobInfo.jobType,
+        syncStatus: refreshed ? refreshed.syncStatus : 'DOC:PENDING',
+        docUrl: refreshed ? refreshed.docUrl : '',
+        drain: drainRes
+      },
+      message: refreshed && refreshed.syncStatus === 'DOC:OK'
+        ? `Google Doc sync succeeded for ${targetId}`
+        : `Retry queued for ${targetId} (${refreshed ? refreshed.syncStatus : 'DOC:PENDING'})`
+    };
+  });
 }
 
 /**
@@ -1068,10 +1218,12 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
             addedCount++;
             rebuildPairs.add(`${d}|${p}`);
           });
+          const batchPairs = [];
           rebuildPairs.forEach(pair => {
             const parts = pair.split('|');
-            rebuildScheduleSlotRow_(parts[0], parts[1]);
+            batchPairs.push({ dateStr: parts[0], period: parts[1] });
           });
+          rebuildScheduleSlotsBatch_(batchPairs);
         } else if (cat === 'chemical_prep') {
           const prepSheet = ensureChemicalPrepLogSheet_(backendSS);
           evalRes.toAdd.forEach(({ record: b }) => {

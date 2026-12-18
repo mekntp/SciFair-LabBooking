@@ -1,4 +1,4 @@
-# User Acceptance Testing (UAT) Checklist (`v3.3.4a`)
+# User Acceptance Testing (UAT) Checklist (`v3.4.3`)
 
 Deduplicated UAT matrix (`UAT-01..UAT-51`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
@@ -129,3 +129,13 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 | **UAT-60** | Legacy `t.*` Row Compatibility & Badge Readiness | Open an existing legacy `t.*` booking in **My Bookings**, **Approval Queue**, and **Booking Logs**; perform a student edit or staff review update (using Dummy project rows only). | Legacy `t.*` ID remains unchanged (never rewritten); clickable badge opens Google Docs identically to `v3.4.1`; Doc tab updates succeed via `?tab=t.xxxx` (or legacy `^t.` fallback); empty/pending `docUrl` renders `"Doc pending"` and `DOC:FAILED` renders `"Doc sync failed"` without broken links. | `unit` / `staging` | [ ] Pass *(offline unit verified; live `/dev` check pending)* |
 | **UAT-59** | Compact Booking Logs & `Expand ↗` Modal Auto-Scroll (`v3.3.5b`) | Open **Booking Logs** with multi-item bookings & long feedback; click **`Expand ↗`** on Chemicals/Equipment/Feedback or **`Details`**. | Rows stay clamped to 2–3 lines; clicking `Expand ↗` opens `#slotDetailModal` without PIN, auto-expands Recorded Form (when Equipment/Chemicals), and scrolls directly to that section with highlight. | `unit` | [x] Pass *(offline unit verified; live `/dev` UI check pending)* |
 | **UAT-60** | `v3.3.5b` Tutorial Reset & Expanded `v3.3+` Tracks | Log in with prior `v3.3.0a`–`v3.3.5a` `TutorialStatus`; step through Student (7 steps) and Staff (9 steps) tracks. | Returning users restart the updated tour once automatically; Student covers Risk table + `?` help; Staff covers Chemical Prep (`#chemPrepTab`) & Booking Logs Bulk Actions (`#logsTab`). | `unit` | [x] Pass *(offline unit verified; live `/dev` UI check pending)* |
+
+---
+
+## 10. `v3.4.3` Phase 2 Outbox Resilience, Performance & Student Payload (`UAT-61..UAT-63`)
+
+| ID | Scenario | Steps | Expected Result | Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **UAT-61** | Fast Async Booking Submit + `Backend!Outbox` Drain (Dummy Project Only) | Using **ONLY** the designated Dummy project (**Workbook A → `Projects` Row 34**: `Dummy` / `Test`, `nattapat.poo@mahidol.ac.th`), submit a new booking and observe immediate confirmation + `Backend!Outbox` + `Backend!Queue`. | Submit completes fast without waiting for Docs/Chat inside `ScriptLock`; `Queue` Col Z starts as `DOC:PENDING` and flips to `DOC:OK` with a working Doc link after background kick/`drainOutbox` completes. | `unit` / `staging` | [ ] Pass *(offline `TC-V343-R1`/`R3` written; live `/dev` check using Dummy Row 34 pending)* |
+| **UAT-62** | Staff Manual **"Retry Sync"** Button & Booking Logs Pagination | In **Approval Queue** or **Booking Logs**, locate a Dummy booking in `DOC:PENDING` / `DOC:FAILED` and click **↻ Retry Sync**; also type in Quick Search and step through pagination. | Clicking **↻ Retry Sync** invokes `apiRetryBookingSync()`, updates `SyncStatus` to `DOC:OK` and restores the clickable Doc badge; Quick Search debounces smoothly (200ms) and paginates at 50 rows/page. | `unit` / `staging` | [ ] Pass *(offline unit written; live `/dev` check pending)* |
+| **UAT-63** | Student Slimmed Payload & Chem Prep Focus Preservation | Open Web App as a Student (inspect DOM/network) and as Staff toggle checkboxes in **Chemical Prep**. | Student HTML omits `Script_StaffWorkflows` and staff tabs completely; toggling a Chemical Prep checkbox updates only that card without jumping scroll or losing checkbox focus. | `unit` / `staging` | [ ] Pass *(offline `TC-V343-P6P7` written; live `/dev` check pending)* |

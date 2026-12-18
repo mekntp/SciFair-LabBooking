@@ -12,12 +12,14 @@
     <?!= include('DailyView'); ?>
     <?!= include('BookingForm'); ?>
     <?!= include('MyBookings'); ?>
+    <? if (typeof includeStaffUi === 'undefined' || includeStaffUi) { ?>
     <?!= include('ApprovalQueue'); ?>
     <?!= include('ChemicalPrep'); ?>
     <?!= include('RoomBlocker'); ?>
     <?!= include('BookingLogs'); ?>
     <?!= include('ProjectsDirectory'); ?>
     <?!= include('StatsAndLogs'); ?>
+    <? } ?>
     <?!= include('Modals'); ?>
     <?!= include('Footer'); ?>
   </div>
@@ -26,8 +28,10 @@
   <?!= include('Script_State'); ?>
   <?!= include('Script_CalendarViews'); ?>
   <?!= include('Script_BookingForm'); ?>
+  <? if (typeof includeStaffUi === 'undefined' || includeStaffUi) { ?>
   <?!= include('Script_StaffWorkflows'); ?>
   <?!= include('Script_ProjectsDirectory'); ?>
+  <? } ?>
   <?!= include('Script_Tutorial'); ?>
 </body>
 </html>

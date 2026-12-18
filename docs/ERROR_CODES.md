@@ -2,8 +2,8 @@
 
 All browser-callable `api*` functions return a universal `Result<T>` envelope:
 - Success: `{ ok: true, success: true, data: ..., message: "..." }`
-- Failure: `{ ok: false, success: false, code: "AUTH_DENIED" | "RATE_LIMITED" | "PROJECTS_SHEET_MISSING" | "PROJECTS_HEADER_MISMATCH" | "INTERNAL_ERROR", message: "..." }`
-  - `executeRpc_()` (`06_Router.js`) sets JSON `.code` strictly to `'AUTH_DENIED'`, `'RATE_LIMITED'`, `'PROJECTS_SHEET_MISSING'`, `'PROJECTS_HEADER_MISMATCH'`, or `'INTERNAL_ERROR'`, while passing the canonical prefix (`LOCK_TIMEOUT:`, `STALE_ROW_RELOAD:`, `CONFLICT_RELOAD:`, `VALIDATION_ERROR:`, `SCHEMA_HEADER_MISMATCH:`, `PROJECTS_SHEET_MISSING:`, `PROJECTS_HEADER_MISMATCH:`, `CONFIG_MISSING_PROP:`, Thai business messages) inside `.message` via `sanitizeClientError_()`.
+- Failure: `{ ok: false, success: false, code: "AUTH_DENIED" | "RATE_LIMITED" | "LOCK_TIMEOUT" | "CONFLICT_RELOAD" | "STALE_ROW_RELOAD" | "VALIDATION_ERROR" | "SCHEMA_HEADER_MISMATCH" | "PROJECTS_SHEET_MISSING" | "PROJECTS_HEADER_MISMATCH" | "CONFIG_MISSING_PROP" | "MAIL_QUOTA_EXCEEDED" | "OUTBOX_BOOKING_NOT_FOUND" | "INTERNAL_ERROR", message: "..." }`
+  - `executeRpc_()` (`06_Router.js`) maps canonical error prefixes directly into JSON `.code` for structured client handling while passing the safe user-facing string in `.message` via `sanitizeClientError_()`.
 
 ---
 
@@ -22,6 +22,8 @@ All browser-callable `api*` functions return a universal `Result<T>` envelope:
 | **`PROJECTS_SHEET_MISSING`** *(JSON `.code` & `.message` prefix)* | `08_ProjectsDirectory` (`readProjectsTable_`) | Workbook A `Projects` sheet is missing when loading the F15 Projects Directory. | Inline `#prjDirErrorBox` + toast; administrator restores `Projects` sheet in Workbook A. |
 | **`PROJECTS_HEADER_MISMATCH`** *(JSON `.code` & `.message` prefix)* | `08_ProjectsDirectory` (`readProjectsTable_`) | Required headers (`Project ID`, `Project Name`) missing or duplicated in `Projects`. | Inline `#prjDirErrorBox` + toast; administrator restores required header in Workbook A. |
 | **`CONFIG_MISSING_PROP:<key>`** | `00_Config` (`getScriptProp_`, `openSpreadsheetCached_`) | Required `ScriptProperties` entry unset or empty Spreadsheet ID. | Fails closed cleanly; administrator populates property via `setupScriptProperties_()`. |
+| **`MAIL_QUOTA_EXCEEDED`** | `05_NotificationService` (`checkMailAppQuota_`), `02_DatabaseService` (`executeOutboxJob_`) | `MailApp.getRemainingDailyQuota()` returned `< 1` before dispatching an email notification. | Outbox marks the job `FAILED` and retries automatically with backoff (`1/5/15/60` min) until daily quota resets; never silently drops emails. |
+| **`OUTBOX_BOOKING_NOT_FOUND`** | `02_DatabaseService` (`executeOutboxJob_`), `06_Router` (`apiRetryBookingSync`) | Target `BookingId` referenced by an Outbox job or manual Retry Sync no longer exists in `Backend!Queue`. | Outbox marks job failed/dead on retry; staff Retry Sync displays `#appDialogModal` error. |
 | **Thai Business Messages** (`ต้องจองล่วงหน้า...`, `สต็อกไม่เพียงพอ...`, `ไม่พบแท็บ...`, `โครงงานนี้ยังไม่มี...`) | `07_BookingMutations`, `03_InventoryService`, `04_DocService` | Lead-time lock breach, insufficient live slot stock, missing `Queue` sheet, or missing project Doc link. | Passed verbatim through `sanitizeClientError_()` into `#appDialogModal`. |
 | **`REQUEST_TIMEOUT`** | Client `Script_State.html` (`callServer`) | Client waited > `35,000 ms` without response from `google.script.run`. | `#appDialogModal` error + `withButtonLock()` watchdog unlocks trigger button. |
 | **`RPC_UNAVAILABLE`** | Client `Script_State.html` (`callServer`) | Called outside Apps Script container (`google.script.run` missing target method). | Fails safely in console / modal without throwing uncaught unhandled exceptions. |

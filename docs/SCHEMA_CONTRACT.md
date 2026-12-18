@@ -67,7 +67,12 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `ChemicalPrepLog` (14 Columns A–N — Append-Only Prep Batches)
 `A: Batch ID` | `B: Prepared At` | `C: Prepared By` | `D: Chemical Name` | `E: Formula` | `F: Cabinet Type` (`Solid`/`Liquid`) | `G: Target Max Conc` | `H: Total Usage (mL)` | `I: Flask(s) Used` (`[10,100,250,500,1000]` mL split) | `J: Total Prepared (mL)` | `K: Solute / Stock Used` | `L: Remaining (mL)` | `M: Full Prep Note` | `N: Included Requests JSON`
-- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core 9-tab requirement so un-migrated 9-tab sheets still report `HEALTHY`.
+- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core tab requirement so un-migrated sheets still report `HEALTHY`.
+
+### `Outbox` (11 Columns A–K — Async Resilience Queue, `v3.4.3+`)
+`A: JobId` | `B: CreatedAt` | `C: BookingId` | `D: JobType` (`DOC_CREATE` | `DOC_SYNC` | `NOTIFY_DECISION` | `NOTIFY_DIFF` | `NOTIFY_CLARIFY` | `CHAT_SUBMIT` | `CHAT_BLOCK` | `CHAT_DIFF`) | `E: DedupeKey` | `F: Status` (`PENDING` | `RUNNING` | `DONE` | `FAILED` | `DEAD`) | `G: Attempts` | `H: NextAttemptAt` | `I: LeaseUntil` | `J: LastError` | `K: DoneAt`
+- Auto-created non-destructively by `ensureOutboxSheet_()`. Stores IDs only (`BookingId`, `JobType`, `DedupeKey`); handlers re-read `Backend!Queue` by `BookingId` at drain time (`drainOutbox()`).
+- Claimed under short `ScriptLock` with a 5-minute lease (`LeaseUntil`), executed outside the lock, retried on `1, 5, 15, 60`-minute backoff, and marked `DEAD` with a Google Chat alert after 6 attempts. `DOC_SYNC` jobs coalesce per `BookingId` (latest wins).
 
 ### `Config` (5 Columns — 2-Tier Cached 6h TTL)
 `ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`JSON`/`COMMA_LIST`) | `Description` | `LastUpdated`

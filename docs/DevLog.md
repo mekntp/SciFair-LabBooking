@@ -1,6 +1,13 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.4.2`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.4.3`.
+
+---
+
+## 2026-12-18 — `v3.4.3`: Phase 2 Outbox Resilience, Performance, Cleanup & Read-Only CI
+- **Short-Lock Reserve-and-Persist + `Backend!Outbox`:** Decoupled Google Docs creation/sync, Gmail notifications, and Google Chat posts from `withScriptLock_()` in `apiSubmitStudentBooking()` and `apiSubmitStudentClarification()`. Mutations now persist `Queue` (`SyncStatus = 'DOC:PENDING'`) + `Schedule` + ID-only `Backend!Outbox` jobs and release the lock immediately. `drainOutbox()` (1-minute trigger + client fire-and-forget `apiKickOutbox()`) claims jobs with a 5-minute lease, runs Docs/Mail/Chat outside the lock, coalesces duplicate `DOC_SYNC` jobs per booking, backs off `1/5/15/60` minutes, marks `DEAD` + alerts Google Chat after 6 attempts, checks `MailApp.getRemainingDailyQuota()`, and writes an at-most-once sent-marker before sending emails.
+- **Spreadsheet, Cache & Student Payload Optimization:** Added `rebuildScheduleSlotsBatch_()` (single `Queue`/`Schedule` read per batch), removed per-submit/per-block `applyDataValidations_()`, memoized `readSupervisorsDirectory_()` and `getLabInventoryList_()` per execution, replaced `matchedProjects.some()` loops with `Set`/`Map` lookups, sampled `VIEW_APP` stats (`VIEW_APP_SAMPLE_EVERY = 10`), chunked `TutorialStatus` cache keys (`< 90 KB`), omitted `Script_StaffWorkflows.html` + staff partials from student `doGet()` renders, debounced/paginated Booking Logs, and patched single Chem Prep cards without losing checkbox focus.
+- **Cleanup & Read-Only CI:** Single-sourced `APP_VERSION` (`v3.4.3`), deleted `test/run_tests.js`, consolidated sandbox mocks into `tests/helpers/gas-sandbox.js`, made `tests/gas-unit.test.js` aggregate all failing suites, added `package.json` + read-only `.github/workflows/ci.yml`, unified item-availability labels across `04`/`05`/client, and consolidated `Footer.html` RPC wrappers into `runRpcAction()`.
 
 ---
 

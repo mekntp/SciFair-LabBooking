@@ -350,9 +350,11 @@ function runCoreSecurityTests() {
       wasteDisposal: '=SUM(1,2)'
     });
     assert.strictEqual(okRes.ok, true, okRes.message);
-    assert(okRes.data.docUrl.includes('1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'), 'Must use server-side Doc URL');
-    assert(!env.docCalls.includes('1evilDocId000000000000000000'), 'Must never open client spoofed Doc ID');
+    assert.strictEqual(okRes.data.syncStatus, 'DOC:PENDING', 'New booking must persist as DOC:PENDING before Outbox drain');
+    env.sandbox.drainOutbox();
     const lastQueueRow = env.backendSheets.Queue._rows[env.backendSheets.Queue._rows.length - 1];
+    assert(String(lastQueueRow[14] || '').includes('1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'), 'Must use server-side Doc URL after Outbox drain');
+    assert(!env.docCalls.includes('1evilDocId000000000000000000'), 'Must never open client spoofed Doc ID');
     assert.strictEqual(lastQueueRow[4], 'G10-01: Team One Enzyme');
     assert.strictEqual(lastQueueRow[7], 'student1@student.mahidol.ac.th');
     const docRepls = env.docsCreated['1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'];
@@ -416,10 +418,12 @@ function runCoreSecurityTests() {
   // 7. Stats Sheet Creation & Recording
   test('Stats sheet auto-created and records usage telemetry', () => {
     const env = createGasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
-    const res = env.sandbox.apiGetInitialAppData();
-    assert.strictEqual(res.ok, true);
+    for (let i = 0; i < 10; i++) {
+      const res = env.sandbox.apiGetInitialAppData();
+      assert.strictEqual(res.ok, true);
+    }
     assert(env.backendSheets['Stats'], 'Stats sheet must be auto-created');
-    assert(env.backendSheets['Stats']._rows.length >= 2, 'Stats sheet should record VIEW_APP event');
+    assert(env.backendSheets['Stats']._rows.length >= 2, 'Stats sheet should record aggregated VIEW_APP_AGG event');
   });
 
   // 8. Formula Sanitizer edge cases
@@ -497,7 +501,8 @@ function runCoreSecurityTests() {
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock',
       'apiMassUpdateLabClassSubject', 'apiBulkManageBookingLogs', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
       'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiCleanupDummyTestData',
-      'apiAdminExportDataCategory', 'apiAdminPreviewImportData', 'apiAdminCommitImportData'
+      'apiAdminExportDataCategory', 'apiAdminPreviewImportData', 'apiAdminCommitImportData',
+      'apiKickOutbox', 'apiRetryBookingSync'
     ]);
     const staffMenuOpsAllowlist = new Set([
       'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
@@ -508,7 +513,8 @@ function runCoreSecurityTests() {
       'resetProductionDatabase', 'prepareDummyTestEnvironment'
     ]);
     const triggerAllowlist = new Set([
-      'onOpen', 'onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest'
+      'onOpen', 'onBackendEdit', 'hidePastWeekRows', 'sendDailyTaltDigest',
+      'drainOutbox', 'reconcileOrphanDocTabs'
     ]);
 
     const files = fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.js'));
@@ -660,7 +666,7 @@ function runCoreSecurityTests() {
       wasteDisposal: 'Bin'
     });
     assert.strictEqual(badSubmit.ok, false, 'Non-numeric qty must be rejected');
-    assert(badSubmit.message.includes('VALIDATION_ERROR'));
+    assert(badSubmit.code === 'VALIDATION_ERROR' || badSubmit.message.includes('VALIDATION_ERROR'));
 
     assert.throws(
       () => env.sandbox.deductSlotItemsFromMap_({ Hotplate: 5 }, JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 'abc' }])),
@@ -684,7 +690,7 @@ function runCoreSecurityTests() {
       chemicals: []
     });
     assert.strictEqual(res.ok, false, 'Must reject APPROVED when item approval is Pending');
-    assert(res.message.includes('VALIDATION_ERROR') && res.message.includes('Pending'));
+    assert((res.code === 'VALIDATION_ERROR' || res.message.includes('VALIDATION_ERROR')) && res.message.includes('Pending'));
   });
 
   test('TC-V338-S2: student calling apiGetInitialAppData never receives another team PII in activeBookings', () => {

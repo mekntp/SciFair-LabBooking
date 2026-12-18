@@ -861,6 +861,7 @@ function makeClientVm() {
       ]
     });
     assert.strictEqual(ansRes.ok, true, ansRes.message);
+    envStu.sandbox.drainOutbox();
     assert.strictEqual(envStu.sheetsData.Queue[1][11], 'PENDING', 'Booking returns to PENDING after student clarification');
     assert.strictEqual(envStu.clarifyTable._rows.length, 4, 'Doc Clarification table keeps separate rows per checkbox after student answer');
     assert(envStu.clarifyTable._rows[1][1].text.includes('Yes, 500 mL Pyrex bottle fits.'), 'Row 1 records eq:0 student response');

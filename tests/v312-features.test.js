@@ -537,6 +537,7 @@ function runV312Tests() {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.chatSent.length, 1, 'Submission must post Google Chat Space card');
     const card = env.chatSent[0].payload.cardsV2[0].card;
     assert.strictEqual(card.header.title, '📥 Booking Submitted');
@@ -776,6 +777,7 @@ function runV312Tests() {
 
     const clarOk = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: 'Updated to 0.5M HCl (25mL).' });
     assert.strictEqual(clarOk.ok, true, clarOk.message);
+    envStu.sandbox.drainOutbox();
 
     // Queue transitioned back to PENDING and appears in Admin pendingQueue!
     assert.strictEqual(envStu.backendSheets.Queue._rows[1][11], 'PENDING');

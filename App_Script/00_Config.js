@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.4.2',
+  APP_VERSION: 'v3.4.3',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -110,6 +110,12 @@ const ECOSYSTEM_CONFIG = {
   AUTOCLAVE_ITEM_NAME: 'Autoclave',
   AUTOCLAVE_PURPOSES: ['Prep', 'Clean up'],
   DOC_ITEM_APPROVALS: ['Pending', 'Approved', 'Declined', 'Bring own'],
+  ITEM_AVAILABILITY_LABELS: Object.freeze({
+    BRING_OWN: 'Student must bring their own',
+    DECLINED: 'Declined — Student must bring their own',
+    APPROVED: 'Lab can provide (Approved)',
+    PENDING: 'Requested from lab (Pending TALT review)'
+  }),
 
   // Google Workspace Connected Assets (loaded dynamically from ScriptProperties)
   get STUDENT_SHEET_ID() { return getScriptProp_('STUDENT_SHEET_ID'); },
@@ -163,8 +169,11 @@ const ECOSYSTEM_CONFIG = {
   STAFF_ROLES: ['TA', 'LABTECH', 'ADMIN'],
   TALT_RADIO_ORDER: ['Fern', 'Kris', 'Mek', 'Win', 'Mai'],
 
-  CACHE_KEY_CONFIG: 'CONFIG_MAP_V30',
-  CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V335B',
+  CACHE_KEY_CONFIG: 'CONFIG_MAP_V343',
+  CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V343',
+  CACHE_KEY_TUTORIAL_USER_PREFIX: 'TUT_USER_V343_',
+  CACHE_KEY_TUTORIAL_CHUNK_PREFIX: 'TUT_CHUNK_V343_',
+  CACHE_CHUNK_MAX_BYTES: 85000,
   CACHE_TTL_SECONDS: 21600, // 6 Hours
   ALLOWED_HAZCARD_HOSTS: [
     'science.cleapss.org.uk',
@@ -258,7 +267,11 @@ function getConfigMap_(forceRefresh = false) {
     SENDER_ALIAS_EMAIL: ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS,
     WEBAPP_EXEC_URL: '',
     SUPERADMIN_EMAIL: ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL,
-    SUPPORT_CONTACT_EMAIL: optionalSupport
+    SUPPORT_CONTACT_EMAIL: optionalSupport,
+    LAB_ROOMS: ECOSYSTEM_CONFIG.LAB_ROOMS.slice(),
+    LAB_CLASS_SUBJECTS: ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.slice(),
+    TALT_RADIO_ORDER: ECOSYSTEM_CONFIG.TALT_RADIO_ORDER.slice(),
+    VIEW_APP_SAMPLE_EVERY: 10
   };
 
   for (let i = 1; i < data.length; i++) {
@@ -272,7 +285,12 @@ function getConfigMap_(forceRefresh = false) {
     } else if (type === 'BOOLEAN') {
       configMap[key] = val.toLowerCase() === 'true';
     } else if (type === 'COMMA_LIST') {
-      configMap[key] = val.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      if (key === 'LAB_ROOMS' || key === 'LAB_CLASS_SUBJECTS' || key === 'TALT_RADIO_ORDER') {
+        const parsedList = val.split(',').map(s => s.trim()).filter(Boolean);
+        if (parsedList.length > 0) configMap[key] = parsedList;
+      } else {
+        configMap[key] = val.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      }
     } else if (type === 'JSON') {
       try { configMap[key] = JSON.parse(val); } catch (e) { configMap[key] = val; }
     } else {
@@ -301,11 +319,15 @@ function createConfigSheetIfMissing_(backendSS) {
     ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Permitted Mahidol Google email domains', nowStr],
     ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Optional external Google accounts granted testing access', nowStr],
     ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft capacity limit of approved student projects per room per period', nowStr],
-    ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Whether to send 7:00 AM daily digest email to lab staff on school days', nowStr],
+    ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Whether to send 6:45 AM daily digest email to lab staff on school days', nowStr],
     ['SENDER_ALIAS_EMAIL', ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS, 'STRING', 'Gmail Send-As alias used for outgoing notifications', nowStr],
     ['WEBAPP_EXEC_URL', ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL, 'STRING', 'Production Web App /exec URL used in automated emails (falls back to /dev if blank)', nowStr],
     ['SUPERADMIN_EMAIL', ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL, 'STRING', 'Primary architect and emergency fallback email', nowStr],
-    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr]
+    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr],
+    ['LAB_ROOMS', ECOSYSTEM_CONFIG.LAB_ROOMS.join(','), 'COMMA_LIST', 'Active science lab rooms available for booking and scheduling', nowStr],
+    ['LAB_CLASS_SUBJECTS', ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.join(','), 'COMMA_LIST', 'Valid Lab Class subjects for Room Blocker and bulk assignment', nowStr],
+    ['TALT_RADIO_ORDER', ECOSYSTEM_CONFIG.TALT_RADIO_ORDER.join(','), 'COMMA_LIST', 'Preferred display order for TALT supervisor radio buttons', nowStr],
+    ['VIEW_APP_SAMPLE_EVERY', '10', 'NUMBER', 'Number of VIEW_APP loads aggregated before flushing a summary row to Backend!Stats', nowStr]
   ];
 
   if (!sheet) {
@@ -374,6 +396,7 @@ function createStatsSheetIfMissing_(backendSS) {
 
 /**
  * Records a user telemetry event in Backend!Stats with formula injection sanitization.
+ * VIEW_APP events are aggregated/sampled in ScriptCache to avoid appending a sheet row on every page load.
  * @param {string} eventType
  * @param {string} targetView
  * @param {string} details
@@ -382,13 +405,43 @@ function createStatsSheetIfMissing_(backendSS) {
  */
 function recordUsageStat_(eventType, targetView, details, roleLabel, actorEmail) {
   try {
+    const cleanType = String(eventType || '').trim();
+    if (cleanType === 'VIEW_APP') {
+      const sampleEvery = Math.max(1, Number((getConfigMap_() || {}).VIEW_APP_SAMPLE_EVERY) || 10);
+      if (sampleEvery > 1) {
+        const cache = CacheService.getScriptCache();
+        const dayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+        const roleKey = String(roleLabel || 'Student').trim() || 'Student';
+        const aggKey = `VIEW_APP_AGG_${dayStr}_${roleKey}`;
+        let count = 0;
+        if (cache && typeof cache.get === 'function') {
+          count = Number(cache.get(aggKey) || 0) + 1;
+          if (count < sampleEvery) {
+            cache.put(aggKey, String(count), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+            return;
+          }
+          cache.put(aggKey, '0', ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+        }
+        const backendSS = getBackendSS_();
+        const statsSheet = createStatsSheetIfMissing_(backendSS);
+        statsSheet.appendRow([
+          new Date(),
+          sanitizeFormulaCell_(String(actorEmail || '')),
+          sanitizeFormulaCell_(roleKey),
+          'VIEW_APP_AGG',
+          sanitizeFormulaCell_(String(targetView || '')),
+          sanitizeFormulaCell_(`Aggregated ${count || sampleEvery} page loads (${String(details || '')})`)
+        ]);
+        return;
+      }
+    }
     const backendSS = getBackendSS_();
     const statsSheet = createStatsSheetIfMissing_(backendSS);
     statsSheet.appendRow([
       new Date(),
       sanitizeFormulaCell_(String(actorEmail || '')),
       sanitizeFormulaCell_(String(roleLabel || '')),
-      sanitizeFormulaCell_(String(eventType || '')),
+      sanitizeFormulaCell_(cleanType),
       sanitizeFormulaCell_(String(targetView || '')),
       sanitizeFormulaCell_(String(details || ''))
     ]);
@@ -456,16 +509,92 @@ function ensureChemicalPrepLogSheet_(backendSS) {
 }
 
 /**
- * Loads per-user tutorial completion flags from CacheService or Backend!TutorialStatus.
+ * Computes approximate UTF-8 byte length safely in GAS V8 and Node sandboxes.
+ * @param {string} str
+ * @returns {number}
+ */
+function utf8ByteLength_(str) {
+  const s = String(str || '');
+  if (typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
+    try { return Utilities.newBlob(s).getBytes().length; } catch (e) {}
+  }
+  let bytes = 0;
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    bytes += code < 0x80 ? 1 : (code < 0x800 ? 2 : 3);
+  }
+  return bytes;
+}
+
+/**
+ * Builds per-user CacheService key for a single normalized email (well under 250-char key limit).
+ * @param {string} cleanEmail
+ * @returns {string}
+ */
+function getTutorialUserCacheKey_(cleanEmail) {
+  return ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL_USER_PREFIX + String(cleanEmail || '').toLowerCase().trim();
+}
+
+/**
+ * Writes the tutorial status map into chunked CacheService entries (< 90 KB per key).
+ * @param {Object} map
+ */
+function writeTutorialStatusChunksToCache_(map) {
+  const cache = CacheService.getScriptCache();
+  if (!cache || typeof cache.put !== 'function') return;
+  const maxBytes = ECOSYSTEM_CONFIG.CACHE_CHUNK_MAX_BYTES || 85000;
+  const entries = Object.entries(map || {});
+  const chunks = [];
+  let current = {};
+  let currentBytes = 2;
+
+  entries.forEach(([email, flags]) => {
+    const pairStr = JSON.stringify(email) + ':' + JSON.stringify(flags) + ',';
+    const pairBytes = utf8ByteLength_(pairStr);
+    if (Object.keys(current).length > 0 && currentBytes + pairBytes > maxBytes) {
+      chunks.push(current);
+      current = {};
+      currentBytes = 2;
+    }
+    current[email] = flags;
+    currentBytes += pairBytes;
+  });
+  if (Object.keys(current).length > 0 || chunks.length === 0) {
+    chunks.push(current);
+  }
+
+  const ttl = ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS;
+  for (let i = 0; i < chunks.length; i++) {
+    cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL_CHUNK_PREFIX + i, JSON.stringify(chunks[i]), ttl);
+  }
+  cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL, JSON.stringify({ chunkCount: chunks.length, version: ECOSYSTEM_CONFIG.APP_VERSION }), ttl);
+}
+
+/**
+ * Loads per-user tutorial completion flags from chunked CacheService (< 90 KB per key) or Backend!TutorialStatus.
  * @param {boolean} [forceRefresh]
  * @returns {Object<string, { studentDone: boolean, teacherDone: boolean, staffDone: boolean }>}
  */
 function getTutorialStatusMap_(forceRefresh = false) {
   const cache = CacheService.getScriptCache();
-  if (!forceRefresh) {
-    const cached = cache.get(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
-    if (cached) {
-      try { return JSON.parse(cached); } catch (e) {}
+  if (!forceRefresh && cache && typeof cache.get === 'function') {
+    const metaRaw = cache.get(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+    if (metaRaw) {
+      try {
+        const meta = JSON.parse(metaRaw);
+        if (meta && Number.isInteger(meta.chunkCount) && meta.chunkCount > 0) {
+          const merged = {};
+          let complete = true;
+          for (let i = 0; i < meta.chunkCount; i++) {
+            const chunkRaw = cache.get(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL_CHUNK_PREFIX + i);
+            if (!chunkRaw) { complete = false; break; }
+            Object.assign(merged, JSON.parse(chunkRaw));
+          }
+          if (complete) return merged;
+        } else if (meta && typeof meta === 'object' && !Object.prototype.hasOwnProperty.call(meta, 'chunkCount')) {
+          return meta;
+        }
+      } catch (e) {}
     }
   }
 
@@ -485,7 +614,7 @@ function getTutorialStatusMap_(forceRefresh = false) {
         staffDone: verMatches && (rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE')
       };
     }
-    cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL, JSON.stringify(map), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+    writeTutorialStatusChunksToCache_(map);
   } catch (err) {
     Logger.log('[TutorialStatus] Read warning: ' + err.message);
   }
@@ -494,18 +623,37 @@ function getTutorialStatusMap_(forceRefresh = false) {
 
 /**
  * Returns tutorial completion flags for a specific normalized user email.
+ * Checks per-user CacheService key first (< 1 KB) before falling back to chunked map / sheet.
  * @param {string} userEmail
  * @returns {{ studentDone: boolean, teacherDone: boolean, staffDone: boolean }}
  */
 function getUserTutorialStatus_(userEmail) {
   const clean = String(userEmail || '').toLowerCase().trim();
+  const cache = CacheService.getScriptCache();
+  if (clean && cache && typeof cache.get === 'function') {
+    const userRaw = cache.get(getTutorialUserCacheKey_(clean));
+    if (userRaw) {
+      try {
+        const parsed = JSON.parse(userRaw);
+        return {
+          studentDone: Boolean(parsed && parsed.studentDone),
+          teacherDone: Boolean(parsed && parsed.teacherDone),
+          staffDone: Boolean(parsed && parsed.staffDone)
+        };
+      } catch (e) {}
+    }
+  }
   const map = getTutorialStatusMap_(false);
   const entry = (clean && map[clean]) ? map[clean] : null;
-  return {
+  const result = {
     studentDone: Boolean(entry && entry.studentDone),
     teacherDone: Boolean(entry && entry.teacherDone),
     staffDone: Boolean(entry && entry.staffDone)
   };
+  if (clean && cache && typeof cache.put === 'function') {
+    try { cache.put(getTutorialUserCacheKey_(clean), JSON.stringify(result), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS); } catch (e) {}
+  }
+  return result;
 }
 
 /**
@@ -576,9 +724,16 @@ function setUserTutorialStatus_(userEmail, roleLabel, track, action) {
   }
   SpreadsheetApp.flush();
 
-  CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+  const nextStatus = { studentDone, teacherDone, staffDone };
+  const cache = CacheService.getScriptCache();
+  if (cache && typeof cache.remove === 'function') {
+    cache.remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+  }
+  if (cache && typeof cache.put === 'function') {
+    cache.put(getTutorialUserCacheKey_(cleanEmail), JSON.stringify(nextStatus), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+  }
   getTutorialStatusMap_(true);
-  return { studentDone, teacherDone, staffDone };
+  return nextStatus;
 }
 
 /**
@@ -644,6 +799,12 @@ function menuFlushAndSync() {
   CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
   if (typeof clearProjectsDirectoryCache_ === 'function') {
     clearProjectsDirectoryCache_();
+  }
+  if (typeof invalidateSupervisorsCache_ === 'function') {
+    invalidateSupervisorsCache_();
+  }
+  if (typeof invalidateLabInventoryCache_ === 'function') {
+    invalidateLabInventoryCache_();
   }
   getConfigMap_(true);
   getTutorialStatusMap_(true);

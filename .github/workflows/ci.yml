@@ -1,0 +1,32 @@
+name: Read-Only CI (Syntax & Offline GAS Unit Tests)
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Syntax Check & Offline GAS Unit Suites
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check App_Script/*.js syntax
+        run: |
+          for f in App_Script/*.js; do
+            node --check "$f"
+          done
+
+      - name: Run offline GAS unit test suites (read-only)
+        run: node tests/gas-unit.test.js

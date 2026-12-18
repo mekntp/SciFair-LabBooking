@@ -584,11 +584,8 @@ function apiSubmitStudentBooking(payload) {
       assertStockAvailable_(authorPayload.date, authorPayload.period, authorPayload.equipment, authorPayload.chemicals);
 
       const bookingId = generateBookingId_(existingIdsSet);
-      const docResult = appendBookingTabToProjectDoc_(bookingId, authorPayload);
-      const deepLinkedDocUrl = typeof docResult === 'string' ? docResult : String(docResult.docUrl || '').trim();
-      const tabId = (typeof docResult === 'object' && docResult.tabId) ? String(docResult.tabId).trim() : '';
-      const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(authorPayload.date, authorPayload.period) : docResult.tabTitle;
-      const syncStatus = deepLinkedDocUrl ? 'DOC:OK' : 'DOC:FAILED';
+      const tabTitle = formatBookingTabTitle_(authorPayload.date, authorPayload.period);
+      const syncStatus = 'DOC:PENDING';
 
       queueSheet.appendRow(buildQueueRowValues_({
         bookingId: bookingId,
@@ -605,7 +602,7 @@ function apiSubmitStudentBooking(payload) {
         status: 'PENDING',
         equipmentJson: equipJson,
         chemicalsJson: chemJson,
-        docUrl: deepLinkedDocUrl,
+        docUrl: '',
         feedback: '',
         tabTitle: tabTitle,
         procedure: sanitizeFormulaCell_(authorPayload.procedure),
@@ -619,30 +616,20 @@ function apiSubmitStudentBooking(payload) {
         syncStatus: syncStatus
       }));
 
-      applyDataValidations_();
       rebuildScheduleSlotRow_(authorPayload.date, authorPayload.period);
-      recordUsageStat_('SUBMIT_BOOKING', 'BookingForm', `${bookingId} (${authorPayload.projectId})`, roleInfo.role, userEmail);
+      enqueueOutboxJob_(backendSS, {
+        bookingId: bookingId,
+        jobType: 'DOC_CREATE',
+        dedupeKey: `DOC_CREATE:${bookingId}`
+      });
+      enqueueOutboxJob_(backendSS, {
+        bookingId: bookingId,
+        jobType: 'CHAT_SUBMIT',
+        dedupeKey: `CHAT_SUBMIT:${bookingId}`
+      });
+      SpreadsheetApp.flush();
 
-      try {
-        dispatchStudentSubmissionChat_({
-          bookingId: bookingId,
-          docUrl: deepLinkedDocUrl,
-          dateStr: authorPayload.date,
-          period: authorPayload.period,
-          tabTitle: tabTitle,
-          projectName: `${authorPayload.projectId}: ${authorPayload.projectName}`,
-          grade: authorPayload.grade,
-          members: authorPayload.members,
-          teacher: authorPayload.teacher,
-          actorEmail: userEmail,
-          equipment: authorPayload.equipment,
-          chemicals: authorPayload.chemicals
-        });
-      } catch (chatErr) {
-        Logger.log('[Router] Submission Chat warning: ' + chatErr.message);
-      }
-
-      const createdOut = { bookingId: bookingId, docUrl: deepLinkedDocUrl, tabTitle: tabTitle, tabId: tabId, syncStatus: syncStatus };
+      const createdOut = { bookingId: bookingId, docUrl: '', tabTitle: tabTitle, tabId: '', syncStatus: syncStatus };
       if (idempKey && scriptCache && typeof scriptCache.put === 'function') {
         scriptCache.put(idempKey, JSON.stringify({
           actorEmail: userEmail.toLowerCase(),
@@ -655,11 +642,16 @@ function apiSubmitStudentBooking(payload) {
       return createdOut;
     });
 
+    if (!resultData.deduplicated) {
+      recordUsageStat_('SUBMIT_BOOKING', 'BookingForm', `${resultData.bookingId} (${authorPayload.projectId})`, roleInfo.role, userEmail);
+    }
+
     return {
       data: resultData,
       bookingId: resultData.bookingId,
       docUrl: resultData.docUrl,
-      message: 'สร้างการจองและเพิ่มแท็บใน Google Doc เรียบร้อยแล้ว'
+      syncStatus: resultData.syncStatus,
+      message: 'บันทึกการจองเรียบร้อยแล้ว ระบบกำลังสร้างแท็บ Google Doc และแจ้งเจ้าหน้าที่ในพื้นหลัง'
     };
   });
 }
@@ -673,8 +665,11 @@ function apiBlockLabClassSlots(blockPayload) {
     if (!blockPayload || !Array.isArray(blockPayload.slots) || blockPayload.slots.length === 0) {
       throw new Error('VALIDATION_ERROR: At least one date/period slot is required');
     }
+    const cfg = getConfigMap_();
+    const allowedRooms = Array.isArray(cfg.LAB_ROOMS) && cfg.LAB_ROOMS.length ? cfg.LAB_ROOMS : ECOSYSTEM_CONFIG.LAB_ROOMS;
+    const allowedSubjects = Array.isArray(cfg.LAB_CLASS_SUBJECTS) && cfg.LAB_CLASS_SUBJECTS.length ? cfg.LAB_CLASS_SUBJECTS : ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS;
     const labRoom = String(blockPayload.labRoom || '').trim();
-    if (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom)) {
+    if (!allowedRooms.includes(labRoom)) {
       throw new Error('VALIDATION_ERROR: Invalid lab room');
     }
     const classTitle = String(blockPayload.classTitle || '').trim();
@@ -682,7 +677,7 @@ function apiBlockLabClassSlots(blockPayload) {
       throw new Error('VALIDATION_ERROR: Class title is required');
     }
     const subject = String(blockPayload.subject || '').trim();
-    if (subject && !ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.includes(subject)) {
+    if (subject && !allowedSubjects.includes(subject)) {
       throw new Error('VALIDATION_ERROR: Unsupported Lab Class subject: ' + subject);
     }
 
@@ -703,6 +698,7 @@ function apiBlockLabClassSlots(blockPayload) {
       });
 
       const tsPart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
+      const slotsToRebuild = [];
       blockPayload.slots.forEach((slot, idx) => {
         const blockId = `BLK-${tsPart}-${String(idx + 1).padStart(2, '0')}${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
         const slotDate = String(slot.date || '').trim();
@@ -710,17 +706,7 @@ function apiBlockLabClassSlots(blockPayload) {
         const rawOpen = (slot.openSlots !== undefined && slot.openSlots !== null && slot.openSlots !== '')
           ? slot.openSlots
           : blockPayload.openSlots;
-        let openSlotsVal = 0;
-        if (rawOpen !== undefined && rawOpen !== null && rawOpen !== '') {
-          const parsedOpen = Number(rawOpen);
-          if (!Number.isInteger(parsedOpen) || parsedOpen < 0 || parsedOpen > 2) {
-            throw new Error('VALIDATION_ERROR: Open Slots override must be 0, 1, or 2');
-          }
-          if (parsedOpen > 0 && !slotPeriod.startsWith('P8')) {
-            throw new Error(`VALIDATION_ERROR: Partial blocking (${parsedOpen} open) is only allowed for Period 8 (P8 / P8 (30min)), not ${slotPeriod}`);
-          }
-          openSlotsVal = parsedOpen;
-        }
+        const openSlotsVal = validateOpenSlots_(slotPeriod, rawOpen, 2);
         const isPartialP8 = openSlotsVal > 0;
         queueSheet.appendRow(buildQueueRowValues_({
           bookingId: blockId,
@@ -750,26 +736,26 @@ function apiBlockLabClassSlots(blockPayload) {
           openSlots: isPartialP8 ? openSlotsVal : '',
           syncStatus: ''
         }));
-        rebuildScheduleSlotRow_(slotDate, slotPeriod);
+        slotsToRebuild.push({ dateStr: slotDate, period: slotPeriod });
       });
 
-      applyDataValidations_();
-      recordUsageStat_('BLOCK_SLOTS', 'RoomBlocker', `${blockPayload.slots.length} slots in ${labRoom}`, roleInfo.role, email);
-
-      try {
-        dispatchLabClassBlockedChat_({
-          classTitle: classTitle,
-          labRoom: labRoom,
-          slots: blockPayload.slots,
-          remark: String(blockPayload.remark || '').trim(),
-          actorEmail: email
-        });
-      } catch (chatErr) {
-        Logger.log('[Router] Lab class block Chat warning: ' + chatErr.message);
-      }
-
+      rebuildScheduleSlotsBatch_(slotsToRebuild);
+      SpreadsheetApp.flush();
       return blockPayload.slots.length;
     });
+
+    recordUsageStat_('BLOCK_SLOTS', 'RoomBlocker', `${blockPayload.slots.length} slots in ${labRoom}`, roleInfo.role, email);
+    try {
+      dispatchLabClassBlockedChat_({
+        classTitle: classTitle,
+        labRoom: labRoom,
+        slots: blockPayload.slots,
+        remark: String(blockPayload.remark || '').trim(),
+        actorEmail: email
+      });
+    } catch (chatErr) {
+      Logger.log('[Router] Lab class block Chat warning: ' + chatErr.message);
+    }
 
     return { count: resultCount, data: { count: resultCount }, message: 'บล็อกช่วงเวลาเรียบร้อยแล้ว' };
   });
@@ -1413,28 +1399,11 @@ function apiSubmitStudentClarification(clarPayload) {
       queueSheet.getRange(targetRow, QUEUE_COL.COL.APPROVAL_STATUS).setValue('PENDING');
       queueSheet.getRange(targetRow, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(updatedFeedback));
       queueSheet.getRange(targetRow, QUEUE_COL.COL.CLARIFICATION_LOG_JSON).setValue(clarLogJson);
+      if (rec.docUrl) {
+        queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+      }
 
       rebuildScheduleSlotRow_(rec.date, rec.period);
-
-      if (rec.docUrl) {
-        try {
-          updateBookingTabReviewFields_(rec.docUrl, {
-            status: 'PENDING',
-            labRoom: rec.labRoom,
-            supervisor: rec.supervisor,
-            feedback: updatedFeedback,
-            prevStatus: rec.status,
-            prevRoom: rec.labRoom,
-            prevSupervisor: rec.supervisor,
-            prevFeedback: rec.feedback
-          }, rec.bookingId);
-          updateBookingTabClarificationTable_(rec.docUrl, clarLog, rec.bookingId);
-          queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
-        } catch (docErr) {
-          Logger.log('[Router] Clarification Doc sync warning: ' + docErr.message);
-          try { queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
-        }
-      }
 
       appendAuditLogRow_(backendSS, userEmail, {
         bookingId: rec.bookingId,
@@ -1448,25 +1417,25 @@ function apiSubmitStudentClarification(clarPayload) {
         docUrl: rec.docUrl,
         tabTitle: rec.tabTitle
       });
+
+      if (rec.docUrl) {
+        enqueueOutboxJob_(backendSS, {
+          bookingId: rec.bookingId,
+          jobType: 'DOC_SYNC',
+          dedupeKey: ''
+        });
+      }
+      enqueueOutboxJob_(backendSS, {
+        bookingId: rec.bookingId,
+        jobType: 'NOTIFY_CLARIFY',
+        dedupeKey: `${rec.bookingId}|PENDING|CLARIFY_R${openRound.round || clarLog.length}`
+      });
       SpreadsheetApp.flush();
 
-      dispatchStudentClarificationEmail_({
-        bookingId: rec.bookingId,
-        projectName: rec.projectName,
-        members: rec.members,
-        dateStr: rec.date,
-        period: rec.period,
-        tabTitle: rec.tabTitle,
-        supervisor: rec.supervisor,
-        actorEmail: userEmail,
-        clarificationNote: note,
-        itemAnswers: itemAnswers,
-        docUrl: rec.docUrl
-      });
-
-      recordUsageStat_('SUBMIT_CLARIFICATION', 'SlotDetailModal', `${rec.bookingId} returned to PENDING`, roleInfo.role, userEmail);
-      return { bookingId: rec.bookingId, status: 'PENDING' };
+      return { bookingId: rec.bookingId, status: 'PENDING', syncStatus: rec.docUrl ? 'DOC:PENDING' : rec.syncStatus };
     });
+
+    recordUsageStat_('SUBMIT_CLARIFICATION', 'SlotDetailModal', `${out.bookingId} returned to PENDING`, roleInfo.role, userEmail);
 
     return {
       data: out,
@@ -1938,10 +1907,12 @@ function apiBulkManageBookingLogs(bulkPayload) {
         });
       }
 
+      const batchPairs = [];
       slotsToRebuild.forEach(pair => {
         const parts = pair.split('|');
-        rebuildScheduleSlotRow_(parts[0], parts[1]);
+        batchPairs.push({ dateStr: parts[0], period: parts[1] });
       });
+      rebuildScheduleSlotsBatch_(batchPairs);
       SpreadsheetApp.flush();
       recordUsageStat_(`BULK_${action}`, 'BookingLogs', `${records.length} row(s)`, roleInfo.role, email);
       return records.length;

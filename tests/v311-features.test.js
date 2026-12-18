@@ -581,7 +581,8 @@ function runV311Tests() {
     });
     assert.strictEqual(subRes.ok, true);
     assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(subRes.data.bookingId), 'Student Booking ID must match BK-yyyyMMdd-xxxxxx');
-    assert(subRes.data.tabId && subRes.data.tabId.startsWith('t.tab'), 'Created Google Doc tabId must be preserved separately');
+    legacyEnv.sandbox.drainOutbox();
+    assert(String(legacyEnv.backendSheets.Queue._rows[2][14] || '').includes('?tab=t.tab'), 'Created Google Doc tabId must be preserved in Queue after Outbox drain');
     assert.strictEqual(legacyEnv.backendSheets.Queue._rows[2][0], subRes.data.bookingId);
     assert.strictEqual(legacyEnv.backendSheets.Queue._rows[2][16], 'Fri P6, Nov-27');
 
