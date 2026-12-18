@@ -133,7 +133,17 @@
       const head = document.createElement('div');
       head.className = 'week-day-head' + (isToday ? ' today-head' : '');
       head.innerHTML = ("\n        <div style=\"display:flex; justify-content:space-between; align-items:center;\">\n          <strong style=\"font-size:13.5px; color:#0f3d68;\">" + (escapeHtml(formatFrontendDate(dateStr))) + (isToday ? '<span class="today-badge">Today<\/span>' : '') + "<\/strong>\n          " + (meta ? ("<span class=\"day-meta-tag\">Day " + (escapeHtml(meta.dayType)) + "<\/span>") : '') + "\n        <\/div>\n        <div style=\"font-size:11px; color:#475569; margin-top:2px;\">" + (meta ? escapeHtml(meta.bellSchedule) : 'No School / Holiday') + "<\/div>\n      ");
-      if (meta) head.onclick = () => openDailyViewForDate(dateStr);
+      if (meta) {
+        if (head.setAttribute) {
+          head.setAttribute('role', 'button');
+          head.setAttribute('tabindex', '0');
+          head.setAttribute('aria-label', 'Open daily view for ' + formatFrontendDate(dateStr));
+        }
+        head.onclick = () => openDailyViewForDate(dateStr);
+        head.onkeydown = (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDailyViewForDate(dateStr); }
+        };
+      }
       col.appendChild(head);
 
       const body = document.createElement('div');
@@ -166,11 +176,24 @@
             card.className = ("slot-card " + (cls)) + (ownTeam ? ' slot-your-team' : '');
             if (card.style) card.style.padding = '5px 7px';
             const partialTag = isPartial ? (" <span class=\"badge-chip\" style=\"background:#e0e7ff; color:#3730a3; font-size:10px;\">" + (Number(b.openSlots)) + " open<\/span>") : '';
+            const statusCue = b.status === 'APPROVED' ? '✓ Approved'
+              : (b.status === 'PENDING' ? '⏳ Pending'
+                : (b.status === 'NEEDS CLARIFICATION' ? '❓ Clarify'
+                  : (b.status === 'UNAVAILABLE (Lab Class)' ? '🔒 Lab Class' : String(b.status || ''))));
+            const statusCueHtml = statusCue ? (" <span class=\"sr-status-cue\" style=\"font-size:10px; font-weight:700; opacity:0.85;\">[" + (escapeHtml(statusCue)) + "]<\/span>") : '';
             card.innerHTML = ("<b>" + (escapeHtml(b.projectName)) + "<\/b>") +
+              statusCueHtml +
               partialTag +
               (ownTeam ? '<span class="your-team-badge">Your Team<\/span>' : '') +
               ((isAdmin || isObserver) && b.labRoom ? ("<br><span style=\"font-size:11px;\">" + (escapeHtml(b.labRoom)) + " (" + (escapeHtml(supDisplay || 'TBD')) + ")<\/span>") : '');
+            if (card.setAttribute) {
+              card.setAttribute('role', 'button');
+              card.setAttribute('tabindex', '0');
+            }
             card.onclick = () => openSlotDetailModal(b);
+            card.onkeydown = (ev) => {
+              if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openSlotDetailModal(b); }
+            };
             pBox.appendChild(card);
           });
 
@@ -184,12 +207,16 @@
               actionCard.className = 'slot-card slot-open';
               if (actionCard.style) actionCard.style.padding = '5px 7px';
               actionCard.innerText = ("+ Book / Manage (" + (totalOpen) + " open)");
+              if (actionCard.setAttribute) { actionCard.setAttribute('role', 'button'); actionCard.setAttribute('tabindex', '0'); }
               actionCard.onclick = () => quickSelectBook(dateStr, periodLabel);
+              actionCard.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); quickSelectBook(dateStr, periodLabel); } };
             } else if (isBookableDate && isGradeEligible && currentProj) {
               actionCard.className = 'slot-card slot-open';
               if (actionCard.style) actionCard.style.padding = '5px 7px';
               actionCard.innerText = ("+ Click to Book (" + (totalOpen) + " open)");
+              if (actionCard.setAttribute) { actionCard.setAttribute('role', 'button'); actionCard.setAttribute('tabindex', '0'); }
               actionCard.onclick = () => quickSelectBook(dateStr, periodLabel);
+              actionCard.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); quickSelectBook(dateStr, periodLabel); } };
             } else {
               actionCard.className = 'slot-card slot-disabled';
               if (actionCard.style) actionCard.style.padding = '4px 7px';

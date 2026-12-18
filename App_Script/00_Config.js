@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.5.0',
+  APP_VERSION: 'v3.6.0',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -218,7 +218,20 @@ const ECOSYSTEM_CONFIG = {
     'TemplateKey', 'Channel', 'TitleOrSubject', 'Body',
     'AllowedPlaceholders', 'UpdatedBy', 'UpdatedAt'
   ],
-  CACHE_KEY_MSG_TEMPLATES: 'SCIFAIR_MSG_TEMPLATES_V1'
+  CACHE_KEY_MSG_TEMPLATES: 'SCIFAIR_MSG_TEMPLATES_V1',
+  STAFF_ACTIVITY_AUDIT_HEADERS: [
+    'Timestamp', 'ActorEmail', 'Action', 'TargetId', 'BeforeJson', 'AfterJson'
+  ],
+  BOOKING_TEMPLATES_HEADERS: [
+    'TemplateId', 'ProjectKey', 'TemplateName', 'OwnerEmail',
+    'EquipmentJson', 'ChemicalsJson', 'Procedure', 'WasteJson', 'UpdatedAt'
+  ],
+  INVENTORY_CONDITION_COLS: [
+    'ConditionStatus', 'UnavailableQty', 'LastInspectedDate', 'MaintenanceNotes'
+  ],
+  INVENTORY_HAZARD_SUGGEST_COLS: [
+    'Default_Hazards', 'Default_Control_Measures', 'Default_Disposal'
+  ]
 };
 
 /**
@@ -274,6 +287,13 @@ const DEFAULT_MESSAGE_TEMPLATES_ = {
     titleOrSubject: 'Nightly Sheet Audit Alert: {{overallStatus}}',
     body: 'Automated nightly sheet audit detected {{overallStatus}} status at {{timestamp}}: {{issueSummary}}',
     allowedPlaceholders: ['overallStatus', 'issueSummary', 'timestamp']
+  },
+  EMAIL_CALENDAR_IMPACT_NOTICE: {
+    templateKey: 'EMAIL_CALENDAR_IMPACT_NOTICE',
+    channel: 'Email',
+    titleOrSubject: '[SciFairBooking] Schedule Update Impact: {{projectName}} ({{date}} {{period}})',
+    body: 'An academic calendar update affects your booking {{bookingId}} ({{date}} {{period}}): {{impactReason}}. Please review your session in the Lab Booking Portal.',
+    allowedPlaceholders: ['bookingId', 'projectName', 'date', 'period', 'impactReason', 'labRoom', 'supervisor']
   }
 };
 

@@ -22,6 +22,8 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - **A–F (Required):** `Category` (`Equipment` | `Chemical`) | `Item / Chemical Name` | `Type` (`Tool` | `Solid` | `Liquid`) | `Total Stock` | `Unit` | `Notes`
 - **G–M (Optional CLEAPSS Chemical Metadata via `setupLabInventoryColumns_()`):** `Formula` | `Molar Mass` | `Max Conc. Value` | `Max Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Stock Conc. Value` | `Stock Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Min Grade` (`10` | `11` | `12` | `TT` | `-`). Optional trailing columns (e.g. Col N `CLEAPSS Year` for `convertCleapssYearToMinGrade_()`) are preserved by `setupLabInventoryColumns_()`.
 - Rich-text hyperlinks on `Item / Chemical Name` (or an optional `Hazcard` / `Hazcard URL` column) are extracted by `getLabInventoryList_()` into `hazcardUrl` for staff Approval Queue, Review Modal, and Chemical Prep links.
+- **Optional Right-Appended Equipment Condition Columns (`v3.6.0`, Equipment Rows ONLY):** `ConditionStatus` (`Available` | `Under Maintenance` | `Damaged` | `Missing`), `UnavailableQty`, `LastInspectedDate`, `MaintenanceNotes`. Deducts `UnavailableQty` (or sets bookable stock to `0` when unusable) without affecting Chemical rows.
+- **Optional Right-Appended Hazcard Risk Auto-Suggest Columns (`v3.6.0`, Chemical Rows ONLY):** `Default_Hazards`, `Default_Control_Measures`, `Default_Disposal`. Auto-populates the Booking Form's `Chemical Hazards` row on chemical selection; blanks are handled gracefully.
 - Empty stock cell, `Unlimited`, `N/A`, `-`, or `∞` parses as `isUnlimited: true`; numeric `0` blocks borrowing. Separating numeric values from units prevents Google Sheets from coercing `15%` into `0.15`.
 
 ### `Temp` (3 Columns — Index-Mapped)
@@ -74,9 +76,21 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - Auto-created non-destructively by `ensureMessageTemplatesSheet_()`. Blank or missing rows/fields fall back safely to `DEFAULT_MESSAGE_TEMPLATES_` in `00_Config.js`. Cached in `ScriptCache` (`SCIFAIR_MSG_TEMPLATES_V1`, `< 90 KB`) and invalidated on `apiSaveMessageTemplate()` and `apiAdminFlushCache()`.
 
 ### `Outbox` (11 Columns A–K — Async Resilience Queue, `v3.4.3+`)
-`A: JobId` | `B: CreatedAt` | `C: BookingId` | `D: JobType` (`DOC_CREATE` | `DOC_SYNC` | `NOTIFY_DECISION` | `NOTIFY_DIFF` | `NOTIFY_CLARIFY` | `CHAT_SUBMIT` | `CHAT_BLOCK` | `CHAT_DIFF`) | `E: DedupeKey` | `F: Status` (`PENDING` | `RUNNING` | `DONE` | `FAILED` | `DEAD`) | `G: Attempts` | `H: NextAttemptAt` | `I: LeaseUntil` | `J: LastError` | `K: DoneAt`
+`A: JobId` | `B: CreatedAt` | `C: BookingId` | `D: JobType` (`DOC_CREATE` | `DOC_SYNC` | `NOTIFY_DECISION` | `NOTIFY_DIFF` | `NOTIFY_CLARIFY` | `NOTIFY_CALENDAR_IMPACT` | `CHAT_SUBMIT` | `CHAT_BLOCK` | `CHAT_DIFF`) | `E: DedupeKey` | `F: Status` (`PENDING` | `RUNNING` | `DONE` | `FAILED` | `DEAD`) | `G: Attempts` | `H: NextAttemptAt` | `I: LeaseUntil` | `J: LastError` | `K: DoneAt`
 - Auto-created non-destructively by `ensureOutboxSheet_()`. Stores IDs only (`BookingId`, `JobType`, `DedupeKey`); handlers re-read `Backend!Queue` by `BookingId` at drain time (`drainOutbox()`).
 - Claimed under short `ScriptLock` with a 5-minute lease (`LeaseUntil`), executed outside the lock, retried on `1, 5, 15, 60`-minute backoff, and marked `DEAD` with a Google Chat alert after 6 attempts. `DOC_SYNC` jobs coalesce per `BookingId` (latest wins).
+
+### `StaffActivityAudit` (6 Columns A–F — Admin/Staff Governance Audit Trail, `v3.6.0+`)
+`A: Timestamp` | `B: ActorEmail` | `C: Action` | `D: TargetId` | `E: BeforeJson` | `F: AfterJson`
+- Auto-created lazily by `ensureStaffActivityAuditSheet_()`. Records before/after JSON snapshots for Academic Calendar changes, Message Template edits, Equipment Condition updates, Day-of Ops updates, Term Rollover/Archive executions, and TALT decisions. Sensitive keys (`pin`, `token`, `secret`, `password`, `webhook`, `auth`) are automatically redacted before write.
+
+### `BookingOps` (15 Columns A–O — Day-of Prep/Cleanup Checklist & Overnight Hold, `v3.6.0+`)
+`A: BookingId` | `B: EquipmentPreppedAt` | `C: EquipmentPreppedBy` | `D: ChemicalsPreppedAt` | `E: ChemicalsPreppedBy` | `F: CheckedInOutAt` | `G: CheckedInOutBy` | `H: LabCleanedAt` | `I: LabCleanedBy` | `J: ReturnedAt` | `K: ReturnedBy` | `L: IncidentNote` | `M: SessionGroup` | `N: OvernightHold` (`TRUE`|`FALSE`) | `O: UpdatedAt`
+- Auto-created lazily by `ensureBookingOpsSheet_()` and joined by `BookingId` in `apiGetInitialAppData()` so `Backend!Queue` remains strictly 26 columns (`A–Z`).
+
+### `BookingTemplates` (9 Columns A–I — Reusable Project Templates, `v3.6.0+`)
+`A: TemplateId` | `B: ProjectKey` | `C: TemplateName` | `D: OwnerEmail` | `E: EquipmentJson` | `F: ChemicalsJson` | `G: Procedure` | `H: WasteJson` | `I: UpdatedAt`
+- Auto-created lazily by `ensureBookingTemplatesSheet_()`. Stores reusable student/staff booking presets (equipment, chemicals, procedure, waste).
 
 ### `Config` (5 Columns — 2-Tier Cached 6h TTL)
 `ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`JSON`/`COMMA_LIST`) | `Description` | `LastUpdated`
@@ -87,7 +101,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
-- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.5.0`) so all returning users restart major tutorial updates cleanly.
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.6.0`) so all returning users restart major tutorial updates cleanly.
 
 ---
 

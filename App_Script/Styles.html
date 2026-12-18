@@ -1794,4 +1794,37 @@
     background: #eff6ff !important;
     color: #1e40af !important;
   }
+
+  /* v3.6.0 — P4-6 WCAG Accessibility Pass: Focus rings & 44x44px mobile touch targets */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+  }
+  @media (max-width: 768px) {
+    .btn,
+    .tab-btn,
+    .header-icon-btn,
+    .tutorial-help-btn,
+    .block-grid-cell,
+    .slot-card,
+    .week-day-head,
+    select,
+    input[type="date"],
+    input[type="text"],
+    input[type="number"] {
+      min-height: 44px;
+    }
+    .header-icon-btn,
+    .tutorial-help-btn,
+    .modal-close {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
 </style>

@@ -761,6 +761,51 @@ function apiGetInitialAppData(opts) {
         stockConcUnit: ''
       }));
     const chemicalPrepLogs = roleInfo.isStaff ? readChemicalPrepLogs_(backendSS) : [];
+    const bookingOpsMap = (typeof readBookingOpsMap_ === 'function') ? readBookingOpsMap_(backendSS) : {};
+    const attachBookingOps_ = (list) => {
+      if (!Array.isArray(list)) return;
+      list.forEach(item => {
+        if (!item || !item.bookingId) return;
+        const ops = bookingOpsMap[item.bookingId];
+        if (ops) {
+          item.opsChecklist = ops.checklist;
+          item.incidentNote = ops.incidentNote;
+          item.sessionGroup = ops.sessionGroup;
+          item.overnightHold = ops.overnightHold;
+        }
+      });
+    };
+    attachBookingOps_(allQueueRecords);
+    attachBookingOps_(myBookings);
+    attachBookingOps_(activeBookings);
+
+    const projectTemplates = [];
+    try {
+      const tplSheet = backendSS.getSheetByName('BookingTemplates');
+      if (tplSheet && tplSheet.getLastRow() >= 2) {
+        const allowedProjKeys = new Set(matchedProjects.map(p => String(p.projectId || '').trim()));
+        const tplRows = tplSheet.getRange(2, 1, tplSheet.getLastRow() - 1, 9).getValues();
+        tplRows.forEach(r => {
+          const tid = String(r[0] || '').trim();
+          const pKey = String(r[1] || '').trim();
+          const owner = String(r[3] || '').trim().toLowerCase();
+          if (!tid) return;
+          if (!roleInfo.isStaff && !allowedProjKeys.has(pKey) && owner !== userEmail.toLowerCase()) return;
+          projectTemplates.push({
+            templateId: tid,
+            projectKey: pKey,
+            templateName: String(r[2] || '').trim(),
+            ownerEmail: owner,
+            equipment: parseJsonSafe_(r[4], []),
+            chemicals: parseJsonSafe_(r[5], []),
+            procedure: String(r[6] || ''),
+            wasteDisposalItems: parseJsonSafe_(r[7], []),
+            updatedAt: String(r[8] || '')
+          });
+        });
+      }
+    } catch (tplErr) {}
+
     const tutorialStatus = getUserTutorialStatus_(userEmail);
     recordUsageStat_('VIEW_APP', 'WeeklyView', `${matchedProjects.length} projects visible`, roleInfo.role, userEmail);
 
@@ -810,6 +855,7 @@ function apiGetInitialAppData(opts) {
       auditLogsTotal: auditLogsTotal,
       hasMoreAuditLogs: auditLogsTotal > auditLogs.length,
       chemicalPrepLogs: chemicalPrepLogs,
+      projectTemplates: projectTemplates,
       volumetricFlaskSizes: ECOSYSTEM_CONFIG.VOLUMETRIC_FLASK_SIZES,
       supervisors: roleInfo.supervisors,
       inventory: inventory,
@@ -1522,6 +1568,15 @@ function apiSaveMessageTemplate(payload) {
       invalidateMessageTemplatesCache_();
 
       const actionLabel = resetToDefault ? 'MSG_TEMPLATE_RESET' : 'MSG_TEMPLATE_SAVE';
+      if (typeof recordStaffActivityAudit_ === 'function') {
+        recordStaffActivityAudit_(backendSS, {
+          actorEmail: email,
+          action: actionLabel,
+          targetId: templateKey,
+          before: { channel: def.channel, defaultTitle: def.titleOrSubject },
+          after: { channel: def.channel, titleOrSubject: resetToDefault ? def.titleOrSubject : nextTitle, resetToDefault: resetToDefault }
+        });
+      }
       appendAuditLogRow_(backendSS, email, {
         bookingId: templateKey,
         dateStr: nowStr.slice(0, 10),
@@ -1581,6 +1636,474 @@ function apiGetStaffDashboardSummary() {
         }
       },
       message: `Loaded applicant summary (${rows.length} project(s)).`
+    };
+  });
+}
+
+/**
+ * Admin-Only RPC (v3.6.0 — P4-1): Returns current Academic Calendar entries (Student!Temp)
+ * and recent StaffActivityAudit records.
+ * @returns {Object} Result<T> envelope
+ */
+function apiGetAcademicCalendar() {
+  return executeRpc_(() => {
+    requireAdminAccess_();
+    const studentSS = getStudentSS_();
+    const backendSS = getBackendSS_();
+    const entries = readAcademicCalendarTemp_(studentSS);
+    const auditSheet = backendSS.getSheetByName('StaffActivityAudit');
+    const recentAudit = [];
+    if (auditSheet && auditSheet.getLastRow() >= 2) {
+      const lastRow = auditSheet.getLastRow();
+      const startRow = Math.max(2, lastRow - 49);
+      const rows = auditSheet.getRange(startRow, 1, lastRow - startRow + 1, 6).getValues();
+      rows.reverse().forEach(r => {
+        recentAudit.push({
+          timestamp: r[0] instanceof Date ? Utilities.formatDate(r[0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''),
+          actorEmail: String(r[1] || ''),
+          action: String(r[2] || ''),
+          targetId: String(r[3] || ''),
+          beforeJson: String(r[4] || ''),
+          afterJson: String(r[5] || '')
+        });
+      });
+    }
+    return {
+      data: { entries: entries, recentAudit: recentAudit },
+      message: `Loaded ${entries.length} academic calendar day(s).`
+    };
+  });
+}
+
+/**
+ * Admin-Only RPC (v3.6.0 — P4-1): Read-only Impact Preview for proposed Academic Calendar updates.
+ * @param {{ entries: Array<Object> }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiPreviewAcademicCalendarChanges(payload) {
+  return executeRpc_(() => {
+    requireAdminAccess_();
+    const entries = payload && Array.isArray(payload.entries) ? payload.entries : [];
+    const preview = previewAcademicCalendarChanges_(entries);
+    return {
+      data: preview,
+      message: `Preview complete: ${preview.summary.impactedBookingCount} booking(s) impacted.`
+    };
+  });
+}
+
+/**
+ * Admin-Only RPC (v3.6.0 — P4-1): Commits Academic Calendar updates under ScriptLock
+ * with bulk/per-row resolution actions (NOTIFY / CLEAR / NONE) and StaffActivityAudit log.
+ * @param {{ entries: Array<Object>, resolutions?: Object<string, string> }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiApplyAcademicCalendarChanges(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireAdminAccess_();
+    const result = applyAcademicCalendarChanges_(payload, email, roleInfo);
+    return {
+      data: result,
+      message: `Applied ${result.appliedDates} calendar day(s) (notified=${result.resolutionCounts.notified}, cleared=${result.resolutionCounts.cleared}).`
+    };
+  });
+}
+
+/**
+ * Staff-Only RPC (v3.6.0 — P4-5): Weekly Utilization & Approval Performance Report (Strictly Weekly Scope).
+ * Computes room/project utilization, pending approval aging, average review time, clarification rounds,
+ * and equipment demand for a single 7-day school week (Monday..Sunday).
+ * @param {{ weekStart?: string }} [payload]
+ * @returns {Object} Result<T> envelope
+ */
+function apiGetWeeklyReport(payload) {
+  return executeRpc_(() => {
+    requireStaffAccess_();
+    const now = new Date();
+    const requestedStart = payload && payload.weekStart ? String(payload.weekStart).trim() : '';
+    let mondayDate;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(requestedStart)) {
+      mondayDate = new Date(requestedStart + 'T00:00:00');
+    } else {
+      const todayIso = Utilities.formatDate(now, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+      mondayDate = new Date(todayIso + 'T00:00:00');
+      const dow = mondayDate.getDay();
+      const diff = (dow === 0 ? -6 : 1 - dow);
+      mondayDate.setDate(mondayDate.getDate() + diff);
+    }
+    const sundayDate = new Date(mondayDate.getTime());
+    sundayDate.setDate(sundayDate.getDate() + 6);
+    const weekStart = Utilities.formatDate(mondayDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+    const weekEnd = Utilities.formatDate(sundayDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+
+    const backendSS = getBackendSS_();
+    const queueSheet = backendSS.getSheetByName('Queue');
+    const logsSheet = backendSS.getSheetByName('Logs');
+
+    const firstDecisionMsByBooking = {};
+    if (logsSheet && logsSheet.getLastRow() >= 2) {
+      const logRows = logsSheet.getRange(2, 1, logsSheet.getLastRow() - 1, 7).getValues();
+      logRows.forEach(lr => {
+        const bid = String(lr[2] || '').trim();
+        const act = String(lr[6] || '').toUpperCase();
+        if (!bid) return;
+        if (act.includes('APPROVED') || act.includes('REJECTED') || act.includes('CLARIFICATION')) {
+          const ts = lr[0] ? new Date(lr[0]).getTime() : NaN;
+          if (Number.isFinite(ts) && (!firstDecisionMsByBooking[bid] || ts < firstDecisionMsByBooking[bid])) {
+            firstDecisionMsByBooking[bid] = ts;
+          }
+        }
+      });
+    }
+
+    const roomUtilization = {};
+    const projectUtilization = {};
+    const equipmentDemandMap = {};
+    let totalSessions = 0;
+    let pendingCount = 0;
+    let pendingOver24hCount = 0;
+    let pendingAgeSumHrs = 0;
+    let reviewHoursSum = 0;
+    let reviewMeasuredCount = 0;
+    let totalClarificationRounds = 0;
+
+    if (queueSheet && queueSheet.getLastRow() >= 2) {
+      const width = getQueueReadWidth_(queueSheet);
+      const qRows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+      const nowMs = now.getTime();
+      qRows.forEach((r, idx) => {
+        const rec = parseQueueRow_(r, idx + 2);
+        if (!rec.bookingId || isLabClassBlock_(rec)) return;
+        if (!rec.date || rec.date < weekStart || rec.date > weekEnd) return;
+        totalSessions++;
+
+        if (rec.labRoom && rec.status !== 'REJECTED' && rec.status !== 'EXPIRED') {
+          roomUtilization[rec.labRoom] = (roomUtilization[rec.labRoom] || 0) + 1;
+        }
+        if (rec.projectName) {
+          projectUtilization[rec.projectName] = (projectUtilization[rec.projectName] || 0) + 1;
+        }
+        if (Array.isArray(rec.clarificationLog)) {
+          totalClarificationRounds += rec.clarificationLog.length;
+        }
+        if (Array.isArray(rec.equipment) && rec.status !== 'REJECTED' && rec.status !== 'EXPIRED') {
+          rec.equipment.forEach(eq => {
+            if (!eq || !eq.name) return;
+            const qty = Math.max(1, Number(eq.qty) || 1);
+            equipmentDemandMap[eq.name] = (equipmentDemandMap[eq.name] || 0) + qty;
+          });
+        }
+
+        const createdMs = r[QUEUE_COL.IDX.TIMESTAMP] ? new Date(r[QUEUE_COL.IDX.TIMESTAMP]).getTime() : NaN;
+        if (rec.status === 'PENDING' || rec.status === 'NEEDS CLARIFICATION') {
+          pendingCount++;
+          if (Number.isFinite(createdMs)) {
+            const ageHrs = Math.max(0, (nowMs - createdMs) / 3600000);
+            pendingAgeSumHrs += ageHrs;
+            if (ageHrs >= 24) pendingOver24hCount++;
+          }
+        }
+        if (Number.isFinite(createdMs) && firstDecisionMsByBooking[rec.bookingId]) {
+          const revHrs = Math.max(0, (firstDecisionMsByBooking[rec.bookingId] - createdMs) / 3600000);
+          reviewHoursSum += revHrs;
+          reviewMeasuredCount++;
+        }
+      });
+    }
+
+    const topEquipmentDemand = Object.keys(equipmentDemandMap)
+      .map(name => ({ name: name, totalQty: equipmentDemandMap[name] }))
+      .sort((a, b) => b.totalQty - a.totalQty)
+      .slice(0, 10);
+
+    return {
+      data: {
+        scope: 'WEEKLY',
+        weekStart: weekStart,
+        weekEnd: weekEnd,
+        totalSessions: totalSessions,
+        roomUtilization: roomUtilization,
+        projectUtilization: projectUtilization,
+        pendingCount: pendingCount,
+        pendingOver24hCount: pendingOver24hCount,
+        avgPendingAgeHours: pendingCount > 0 ? Math.round((pendingAgeSumHrs / pendingCount) * 10) / 10 : 0,
+        avgReviewHours: reviewMeasuredCount > 0 ? Math.round((reviewHoursSum / reviewMeasuredCount) * 10) / 10 : 0,
+        totalClarificationRounds: totalClarificationRounds,
+        topEquipmentDemand: topEquipmentDemand
+      },
+      message: `Computed weekly report for ${weekStart} to ${weekEnd}.`
+    };
+  });
+}
+
+/**
+ * Admin-Only RPC (v3.6.0 — P4-6): Term Rollover / PDPA Archive tool.
+ * Supports mode='PREVIEW' (read-only) and mode='EXECUTE' (requires confirmPhrase === 'ARCHIVE_TERM',
+ * copies eligible rows <= cutoffDate to Archive_<timestamp> sheet with optional PDPA email redaction,
+ * removes archived rows from Queue under ScriptLock, and records StaffActivityAudit).
+ * @param {{ mode: 'PREVIEW'|'EXECUTE', cutoffDate: string, redactPdpa?: boolean, confirmPhrase?: string }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiTermRolloverArchive(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireAdminAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid term rollover payload');
+    }
+    const mode = String(payload.mode || 'PREVIEW').toUpperCase().trim();
+    const cutoffDate = String(payload.cutoffDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoffDate)) {
+      throw new Error('VALIDATION_ERROR: cutoffDate must be formatted yyyy-MM-dd');
+    }
+    const redactPdpa = payload.redactPdpa !== false;
+
+    const backendSS = getBackendSS_();
+    const queueSheet = backendSS.getSheetByName('Queue');
+    if (!queueSheet || queueSheet.getLastRow() < 2) {
+      return {
+        data: { mode, cutoffDate, redactPdpa, eligibleCount: 0, archivedCount: 0, archiveSheetName: '' },
+        message: 'No queue rows available to archive.'
+      };
+    }
+
+    const scanEligible = (sheet) => {
+      const width = getQueueReadWidth_(sheet);
+      const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues();
+      const eligible = [];
+      const keep = [];
+      data.forEach((r, idx) => {
+        const dStr = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+        if (dStr && dStr <= cutoffDate) {
+          eligible.push({ rowNum: idx + 2, values: r.slice() });
+        } else {
+          keep.push(r.slice());
+        }
+      });
+      return { width, eligible, keep };
+    };
+
+    if (mode === 'PREVIEW') {
+      const scanned = scanEligible(queueSheet);
+      return {
+        data: {
+          mode: 'PREVIEW',
+          cutoffDate: cutoffDate,
+          redactPdpa: redactPdpa,
+          eligibleCount: scanned.eligible.length,
+          remainingCount: scanned.keep.length
+        },
+        message: `Preview: ${scanned.eligible.length} row(s) eligible for archive on or before ${cutoffDate}.`
+      };
+    }
+
+    if (mode !== 'EXECUTE') {
+      throw new Error('VALIDATION_ERROR: mode must be PREVIEW or EXECUTE');
+    }
+    if (String(payload.confirmPhrase || '').trim() !== 'ARCHIVE_TERM') {
+      throw new Error('VALIDATION_ERROR: Explicit confirmation phrase "ARCHIVE_TERM" is required');
+    }
+
+    return withScriptLock_(15000, () => {
+      const freshQueue = backendSS.getSheetByName('Queue');
+      const scanned = scanEligible(freshQueue);
+      if (scanned.eligible.length === 0) {
+        return {
+          data: { mode: 'EXECUTE', cutoffDate, redactPdpa, archivedCount: 0, archiveSheetName: '' },
+          message: `No bookings found on or before ${cutoffDate}.`
+        };
+      }
+
+      const stamp = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
+      const archiveName = `Archive_${stamp}`;
+      const archSheet = backendSS.insertSheet(archiveName);
+      const headers = freshQueue.getRange(1, 1, 1, scanned.width).getValues()[0];
+      archSheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+
+      const archRows = scanned.eligible.map(item => {
+        const row = item.values.slice();
+        if (redactPdpa) {
+          row[QUEUE_COL.IDX.MEMBER_EMAILS] = '[REDACTED_PDPA]';
+          row[QUEUE_COL.IDX.MEMBERS] = '[REDACTED_PDPA]';
+        }
+        return row;
+      });
+      archSheet.getRange(2, 1, archRows.length, scanned.width).setValues(archRows);
+
+      // Rewrite Queue cleanly with remaining rows
+      const oldLastRow = freshQueue.getLastRow();
+      if (oldLastRow >= 2) {
+        freshQueue.getRange(2, 1, oldLastRow - 1, scanned.width).clearContent();
+      }
+      if (scanned.keep.length > 0) {
+        freshQueue.getRange(2, 1, scanned.keep.length, scanned.width).setValues(scanned.keep);
+      }
+      SpreadsheetApp.flush();
+
+      recordStaffActivityAudit_(backendSS, {
+        actorEmail: email,
+        action: 'TERM_ROLLOVER_ARCHIVE',
+        targetId: archiveName,
+        before: { queueRowCount: scanned.eligible.length + scanned.keep.length, cutoffDate: cutoffDate },
+        after: { archiveSheetName: archiveName, archivedCount: archRows.length, remainingCount: scanned.keep.length, redactPdpa: redactPdpa }
+      });
+      recordUsageStat_('TERM_ROLLOVER_ARCHIVE', 'AdminCalendar', `Archived ${archRows.length} rows to ${archiveName} (redactPdpa=${redactPdpa})`, roleInfo.role, email);
+
+      return {
+        data: {
+          mode: 'EXECUTE',
+          cutoffDate: cutoffDate,
+          redactPdpa: redactPdpa,
+          archivedCount: archRows.length,
+          remainingCount: scanned.keep.length,
+          archiveSheetName: archiveName
+        },
+        message: `Archived ${archRows.length} booking(s) into "${archiveName}"${redactPdpa ? ' with PDPA redaction' : ''}.`
+      };
+    });
+  });
+}
+
+/**
+ * Staff/Admin RPC (v3.6.0 — P4-6): System Health Dashboard telemetry
+ * (schema audit status, Outbox queue counts, active trigger count, cache status, APP_VERSION).
+ * @returns {Object} Result<T> envelope
+ */
+function apiGetSystemHealth() {
+  return executeRpc_(() => {
+    requireStaffAccess_();
+    const audit = runInternalSheetAuditCore_();
+    const backendSS = getBackendSS_();
+    const outboxCounts = { pending: 0, running: 0, failed: 0, dead: 0, done: 0 };
+    const outboxSheet = backendSS.getSheetByName('Outbox');
+    if (outboxSheet && outboxSheet.getLastRow() >= 2) {
+      const rows = outboxSheet.getRange(2, 1, outboxSheet.getLastRow() - 1, OUTBOX_COL.WIDTH).getValues();
+      rows.forEach(r => {
+        const st = String(r[OUTBOX_COL.IDX.STATUS] || '').toUpperCase().trim();
+        if (st === 'PENDING') outboxCounts.pending++;
+        else if (st === 'RUNNING') outboxCounts.running++;
+        else if (st === 'FAILED') outboxCounts.failed++;
+        else if (st === 'DEAD') outboxCounts.dead++;
+        else if (st === 'DONE') outboxCounts.done++;
+      });
+    }
+
+    let triggerHandlers = [];
+    try {
+      if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getProjectTriggers === 'function') {
+        triggerHandlers = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+      }
+    } catch (e) {}
+
+    let cacheStatus = 'OK';
+    try {
+      const c = CacheService.getScriptCache();
+      cacheStatus = (c && c.get(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG)) ? 'WARM' : 'COLD';
+    } catch (e) {
+      cacheStatus = 'UNAVAILABLE';
+    }
+
+    const overallStatus = (audit.overallStatus === 'ERROR' || outboxCounts.dead > 0)
+      ? 'WARNING'
+      : audit.overallStatus;
+
+    return {
+      data: {
+        appVersion: ECOSYSTEM_CONFIG.APP_VERSION,
+        overallStatus: overallStatus,
+        schemaStatus: audit.overallStatus,
+        schemaIssueCount: Array.isArray(audit.issues) ? audit.issues.length : 0,
+        outbox: outboxCounts,
+        triggers: { activeCount: triggerHandlers.length, handlers: triggerHandlers },
+        cacheStatus: cacheStatus,
+        checkedAt: Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss')
+      },
+      message: `System health: ${overallStatus} (${ECOSYSTEM_CONFIG.APP_VERSION}).`
+    };
+  });
+}
+
+/**
+ * Authenticated User RPC (v3.6.0 — P4-6): Lightweight In-App Notification Center.
+ * Strictly enforces role & ownership boundaries:
+ *   - Students see ONLY notifications for their own matched projects (NEEDS CLARIFICATION / recent APPROVED / REJECTED).
+ *   - Staff/Admin see pending review items & clarification replies.
+ *   - Observers (Teacher/HoD) see read-only notifications for their advised projects only.
+ * @returns {Object} Result<T> envelope
+ */
+function apiGetNotifications() {
+  return executeRpc_(() => {
+    const userEmail = getActiveUserEmailOrThrow_();
+    const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
+    const matchedProjects = getMatchedProjects_(userEmail, roleInfo);
+    const projectIndex = buildProjectLookupIndex_(matchedProjects);
+    const backendSS = getBackendSS_();
+    const queueSheet = backendSS.getSheetByName('Queue');
+    const items = [];
+
+    if (queueSheet && queueSheet.getLastRow() >= 2) {
+      const width = getQueueReadWidth_(queueSheet);
+      const qRows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+      qRows.forEach((r, idx) => {
+        const rec = parseQueueRow_(r, idx + 2);
+        if (!rec.bookingId || isLabClassBlock_(rec)) return;
+        const isOwned = matchesProjectLookup_(rec.projectName, projectIndex);
+
+        if (roleInfo.isStaff) {
+          if (rec.status === 'PENDING') {
+            items.push({
+              id: `STAFF_PENDING_${rec.bookingId}`,
+              bookingId: rec.bookingId,
+              type: 'PENDING_REVIEW',
+              title: `Pending Review: ${rec.projectName}`,
+              detail: `${rec.date} ${rec.period} · Waiting for TALT approval`,
+              targetTab: 'approveTab',
+              unread: true
+            });
+          } else if (rec.status === 'NEEDS CLARIFICATION') {
+            items.push({
+              id: `STAFF_CLARIFY_${rec.bookingId}`,
+              bookingId: rec.bookingId,
+              type: 'CLARIFICATION_OPEN',
+              title: `Awaiting Student Clarification: ${rec.projectName}`,
+              detail: `${rec.date} ${rec.period}`,
+              targetTab: 'logsTab',
+              unread: false
+            });
+          }
+        } else if (isOwned) {
+          if (rec.status === 'NEEDS CLARIFICATION') {
+            items.push({
+              id: `STU_CLARIFY_${rec.bookingId}`,
+              bookingId: rec.bookingId,
+              type: 'NEEDS_CLARIFICATION',
+              title: `Action Required: Clarification Needed (${rec.projectName})`,
+              detail: `${rec.date} ${rec.period} — ${rec.feedback || 'Please answer TALT questions'}`,
+              targetTab: 'myBookingsTab',
+              unread: true
+            });
+          } else if (rec.status === 'APPROVED' || rec.status === 'REJECTED') {
+            items.push({
+              id: `STU_DECISION_${rec.bookingId}_${rec.status}`,
+              bookingId: rec.bookingId,
+              type: `DECISION_${rec.status}`,
+              title: `Booking ${rec.status}: ${rec.projectName}`,
+              detail: `${rec.date} ${rec.period}${rec.labRoom ? ' · ' + rec.labRoom : ''}`,
+              targetTab: 'myBookingsTab',
+              unread: rec.status === 'REJECTED'
+            });
+          }
+        }
+      });
+    }
+
+    const unreadCount = items.filter(i => i.unread).length;
+    return {
+      data: {
+        role: roleInfo.role,
+        unreadCount: unreadCount,
+        notifications: items.slice(0, 30)
+      },
+      message: `Loaded ${items.length} notification(s) (${unreadCount} unread).`
     };
   });
 }

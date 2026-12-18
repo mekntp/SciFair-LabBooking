@@ -617,6 +617,13 @@ function apiSubmitStudentBooking(payload) {
       }));
 
       rebuildScheduleSlotRow_(authorPayload.date, authorPayload.period);
+      if ((payload.sessionGroup && String(payload.sessionGroup).trim()) || payload.overnightHold) {
+        upsertBookingOpsRow_(backendSS, bookingId, {
+          sessionGroup: String(payload.sessionGroup || '').trim(),
+          overnightHold: Boolean(payload.overnightHold),
+          actorEmail: userEmail
+        });
+      }
       enqueueOutboxJob_(backendSS, {
         bookingId: bookingId,
         jobType: 'DOC_CREATE',
@@ -1118,6 +1125,15 @@ function apiProcessTaltDecision(decisionPayload) {
         syncClarifications: status === 'NEEDS CLARIFICATION' || nextClarLog.length > 0,
         clarificationItems: clarItems
       });
+      if (typeof recordStaffActivityAudit_ === 'function') {
+        recordStaffActivityAudit_(backendSS, {
+          actorEmail: email,
+          action: 'TALT_DECISION',
+          targetId: prevSnapshot.bookingId || ('ROW_' + targetRow),
+          before: { status: prevSnapshot.status, labRoom: prevSnapshot.labRoom, supervisor: prevSnapshot.supervisor },
+          after: { status: status, labRoom: labRoom, supervisor: supervisor }
+        });
+      }
       recordUsageStat_('DECISION', 'ApprovalQueue', `Row ${targetRow} -> ${status}`, roleInfo.role, email);
 
       return { data: {}, message: `อัปเดตสถานะเป็น ${status} เรียบร้อยแล้ว` };
@@ -2336,6 +2352,229 @@ function apiUpdateChemicalPrepBatch(payload) {
           : action === 'COMPLETE'
             ? `Confirmed completion of batch ${batchId} (${chemName}).`
             : `Updated preparation details for batch ${batchId} (${chemName}).`
+      };
+    });
+  });
+}
+
+/**
+ * Staff-Only RPC (v3.6.0 — P4-3): Updates Day-of Prep/Cleanup/Check-In/Returned timestamp toggles,
+ * Breakage/Incident note, and optional SessionGroup / OvernightHold ("Do Not Clear") flags.
+ * Stored in Backend!BookingOps so Backend!Queue remains strictly 26 columns (A–Z).
+ * @param {{ bookingId: string, checklist?: Object, incidentNote?: string, sessionGroup?: string, overnightHold?: boolean }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiUpdateBookingDayOfOps(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid day-of ops payload');
+    }
+    const bookingId = String(payload.bookingId || '').trim();
+    if (!bookingId) {
+      throw new Error('VALIDATION_ERROR: Missing bookingId');
+    }
+    const actorDisplay = resolveActorDisplayName_(email, null, email);
+
+    return withScriptLock_(15000, () => {
+      const backendSS = getBackendSS_();
+      const queueSheet = backendSS.getSheetByName('Queue');
+      const rec = findQueueRowByBookingId_(queueSheet, bookingId);
+      if (!rec) {
+        throw new Error(`VALIDATION_ERROR: Booking ${bookingId} not found`);
+      }
+      const beforeMap = readBookingOpsMap_(backendSS);
+      const beforeOps = beforeMap[bookingId] || null;
+      const updated = upsertBookingOpsRow_(backendSS, bookingId, {
+        checklist: payload.checklist,
+        incidentNote: payload.incidentNote,
+        sessionGroup: payload.sessionGroup,
+        overnightHold: payload.overnightHold,
+        actorEmail: email,
+        actorDisplay: actorDisplay
+      });
+      SpreadsheetApp.flush();
+
+      recordStaffActivityAudit_(backendSS, {
+        actorEmail: email,
+        action: 'DAY_OF_OPS_UPDATE',
+        targetId: bookingId,
+        before: beforeOps,
+        after: updated
+      });
+      recordUsageStat_('DAY_OF_OPS_UPDATE', 'ChemicalPrep', bookingId, roleInfo.role, email);
+
+      return {
+        data: updated,
+        message: `Updated day-of operations checklist for ${bookingId}.`
+      };
+    });
+  });
+}
+
+/**
+ * Bookable Student/Staff RPC (v3.6.0 — P4-3): Saves a Reusable Project Template
+ * (equipment, chemicals, procedure, waste) to Backend!BookingTemplates.
+ * @param {{ projectKey: string, templateName: string, equipment?: Array, chemicals?: Array, procedure?: string, wasteDisposalItems?: Array }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiSaveBookingTemplate(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireBookableAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid template payload');
+    }
+    const templateName = String(payload.templateName || '').trim().slice(0, 80);
+    if (!templateName) {
+      throw new Error('VALIDATION_ERROR: Template name is required');
+    }
+    const projectKey = String(payload.projectKey || '').trim().slice(0, 120);
+    const equipment = Array.isArray(payload.equipment) ? payload.equipment.slice(0, 40) : [];
+    const chemicals = Array.isArray(payload.chemicals) ? payload.chemicals.slice(0, 40) : [];
+    const procedure = String(payload.procedure || '').trim().slice(0, 12000);
+    const wasteItems = Array.isArray(payload.wasteDisposalItems) ? payload.wasteDisposalItems.slice(0, 25) : [];
+
+    return withScriptLock_(15000, () => {
+      const backendSS = getBackendSS_();
+      const sheet = ensureBookingTemplatesSheet_(backendSS);
+      const templateId = 'TPL-' + Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd') + '-' +
+        String(Utilities.getUuid() || Math.random().toString(36).slice(2)).replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase();
+      const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+      const eqJson = JSON.stringify(equipment);
+      const chJson = JSON.stringify(chemicals);
+      const wJson = JSON.stringify(wasteItems);
+      assertSheetCellBudget_({
+        EquipmentJson: eqJson,
+        ChemicalsJson: chJson,
+        Procedure: procedure,
+        WasteJson: wJson
+      });
+
+      sheet.appendRow([
+        templateId,
+        sanitizeFormulaCell_(projectKey),
+        sanitizeFormulaCell_(templateName),
+        sanitizeFormulaCell_(email),
+        eqJson,
+        chJson,
+        sanitizeFormulaCell_(procedure),
+        wJson,
+        nowStr
+      ]);
+      SpreadsheetApp.flush();
+      recordUsageStat_('SAVE_BOOKING_TEMPLATE', 'BookingForm', `${templateId}: ${templateName}`, roleInfo.role, email);
+
+      return {
+        data: {
+          templateId: templateId,
+          projectKey: projectKey,
+          templateName: templateName,
+          ownerEmail: email,
+          equipment: equipment,
+          chemicals: chemicals,
+          procedure: procedure,
+          wasteDisposalItems: wasteItems,
+          updatedAt: nowStr
+        },
+        message: `Saved reusable project template "${templateName}".`
+      };
+    });
+  });
+}
+
+/**
+ * Staff-Only RPC (v3.6.0 — P4-2): Updates Equipment ConditionStatus, UnavailableQty,
+ * LastInspectedDate, and MaintenanceNotes on Student!Lab Inventory (Equipment rows ONLY).
+ * Non-destructively right-appends missing condition columns. Never modifies Chemical rows.
+ * @param {{ itemName: string, conditionStatus: string, unavailableQty?: number, lastInspectedDate?: string, maintenanceNotes?: string }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiUpdateEquipmentCondition(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid equipment condition payload');
+    }
+    const itemName = String(payload.itemName || '').trim();
+    if (!itemName) {
+      throw new Error('VALIDATION_ERROR: Equipment itemName is required');
+    }
+    const conditionStatus = normalizeEquipmentConditionStatus_(payload.conditionStatus);
+    const unavailableQty = Math.max(0, Math.floor(Number(payload.unavailableQty) || 0));
+    const lastInspectedDate = String(payload.lastInspectedDate || Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd')).trim();
+    const maintenanceNotes = String(payload.maintenanceNotes || '').trim().slice(0, 1000);
+
+    return withScriptLock_(15000, () => {
+      const studentSS = getStudentSS_();
+      const backendSS = getBackendSS_();
+      const invSheet = studentSS.getSheetByName('Lab Inventory');
+      if (!invSheet || invSheet.getLastRow() < 2) {
+        throw new Error('VALIDATION_ERROR: Lab Inventory sheet is empty');
+      }
+
+      // Non-destructively right-append missing condition headers
+      const headerRow = invSheet.getRange(1, 1, 1, invSheet.getLastColumn()).getValues()[0];
+      const existingLower = headerRow.map(h => String(h || '').trim().toLowerCase());
+      const toAppend = ECOSYSTEM_CONFIG.INVENTORY_CONDITION_COLS.filter(c => !existingLower.includes(c.toLowerCase()));
+      if (toAppend.length > 0) {
+        invSheet.getRange(1, headerRow.length + 1, 1, toAppend.length).setValues([toAppend]).setFontWeight('bold');
+      }
+
+      const fullData = invSheet.getDataRange().getValues();
+      const col = mapHeaders_(fullData[0], {
+        category: ['category'],
+        name: ['item / chemical name', 'item name', 'chemical name', 'item', 'name']
+      });
+      const condCols = mapHeaders_(fullData[0], {
+        conditionStatus: ['conditionstatus', 'condition status'],
+        unavailableQty: ['unavailableqty', 'unavailable qty'],
+        lastInspectedDate: ['lastinspecteddate', 'last inspected date'],
+        maintenanceNotes: ['maintenancenotes', 'maintenance notes']
+      });
+
+      let targetRow = -1;
+      let beforeState = null;
+      for (let i = 1; i < fullData.length; i++) {
+        const nameVal = String(fullData[i][col.name] || '').trim();
+        if (nameVal.toLowerCase() === itemName.toLowerCase()) {
+          const catVal = String(fullData[i][col.category] || '').trim().toLowerCase();
+          if (catVal !== 'equipment') {
+            throw new Error('VALIDATION_ERROR: Condition tracking applies to Equipment rows only (not Chemicals)');
+          }
+          targetRow = i + 1;
+          beforeState = {
+            conditionStatus: String(fullData[i][condCols.conditionStatus] || ''),
+            unavailableQty: Number(fullData[i][condCols.unavailableQty]) || 0,
+            lastInspectedDate: formatCellDateIso_(fullData[i][condCols.lastInspectedDate]),
+            maintenanceNotes: String(fullData[i][condCols.maintenanceNotes] || '')
+          };
+          break;
+        }
+      }
+      if (targetRow < 2) {
+        throw new Error(`VALIDATION_ERROR: Equipment "${itemName}" not found in Lab Inventory`);
+      }
+
+      invSheet.getRange(targetRow, condCols.conditionStatus + 1).setValue(conditionStatus);
+      invSheet.getRange(targetRow, condCols.unavailableQty + 1).setValue(unavailableQty);
+      invSheet.getRange(targetRow, condCols.lastInspectedDate + 1).setValue(sanitizeFormulaCell_(lastInspectedDate));
+      invSheet.getRange(targetRow, condCols.maintenanceNotes + 1).setValue(sanitizeFormulaCell_(maintenanceNotes));
+      SpreadsheetApp.flush();
+      invalidateInventoryCache_();
+
+      const afterState = { conditionStatus, unavailableQty, lastInspectedDate, maintenanceNotes };
+      recordStaffActivityAudit_(backendSS, {
+        actorEmail: email,
+        action: 'EQUIPMENT_CONDITION_UPDATE',
+        targetId: itemName,
+        before: beforeState,
+        after: afterState
+      });
+      recordUsageStat_('EQUIPMENT_CONDITION_UPDATE', 'Inventory', `${itemName}: ${conditionStatus} (unavail=${unavailableQty})`, roleInfo.role, email);
+
+      return {
+        data: Object.assign({ itemName: itemName }, afterState),
+        message: `Updated equipment condition for "${itemName}" to ${conditionStatus}.`
       };
     });
   });

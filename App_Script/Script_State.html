@@ -811,6 +811,7 @@
     const navStatsBtn = document.getElementById('navStatsBtn');
     const navProjectsBtn = document.getElementById('navProjectsBtn');
     const navTemplatesBtn = document.getElementById('navTemplatesBtn');
+    const navCalendarBtn = document.getElementById('navCalendarBtn');
     const isAdminOnly = Boolean(showAdmin && String(APP_DATA.userRoleLabel || '').trim() === 'Admin');
 
     if (navWeekBtn && navWeekBtn.classList) navWeekBtn.classList.remove('hidden');
@@ -828,6 +829,7 @@
     if (navStatsBtn && navStatsBtn.classList) navStatsBtn.classList.toggle('hidden', !(showAdmin || isObserver));
     if (navProjectsBtn && navProjectsBtn.classList) navProjectsBtn.classList.toggle('hidden', !showAdmin);
     if (navTemplatesBtn && navTemplatesBtn.classList) navTemplatesBtn.classList.toggle('hidden', !isAdminOnly);
+    if (navCalendarBtn && navCalendarBtn.classList) navCalendarBtn.classList.toggle('hidden', !isAdminOnly);
 
     const projSel = document.getElementById('projectSelect');
     if (projSel && APP_DATA.projects && APP_DATA.projects.length > 0) {
@@ -1111,22 +1113,29 @@
   }
 
   function switchTab(tabId, btn, opts) {
-    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'staffDashboardTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab', 'projectsTab', 'adminTemplatesTab'].forEach(id => {
+    ['weekTab', 'calTab', 'studentTab', 'myBookingsTab', 'staffDashboardTab', 'approveTab', 'chemPrepTab', 'taltTab', 'logsTab', 'statsTab', 'projectsTab', 'adminTemplatesTab', 'adminCalendarTab'].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.classList) el.classList.add('hidden');
     });
     const target = document.getElementById(tabId);
     if (target && target.classList) target.classList.remove('hidden');
     if (tabId === 'staffDashboardTab' && typeof loadStaffDashboard === 'function') loadStaffDashboard();
-    if (tabId === 'chemPrepTab' && typeof renderChemicalPrep === 'function') renderChemicalPrep();
+    if (tabId === 'chemPrepTab') {
+      if (typeof renderChemicalPrep === 'function') renderChemicalPrep();
+      if (typeof renderDayOfOpsPanel === 'function') renderDayOfOpsPanel();
+    }
+    if (tabId === 'studentTab' && typeof refreshProjectTemplatesDropdown === 'function') refreshProjectTemplatesDropdown();
     if (tabId === 'taltTab' && typeof renderBookedLabClassList === 'function') renderBookedLabClassList();
     if (tabId === 'projectsTab' && typeof loadProjectsDirectory === 'function') loadProjectsDirectory();
     if (tabId === 'adminTemplatesTab' && typeof loadAdminMessageTemplates === 'function') loadAdminMessageTemplates();
+    if (tabId === 'adminCalendarTab' && typeof loadAdminCalendarView === 'function') loadAdminCalendarView();
 
     document.querySelectorAll('.tab-btn').forEach(b => {
       if (b && b.classList) b.classList.remove('active');
+      if (b && b.setAttribute) b.setAttribute('aria-selected', 'false');
     });
     if (btn && btn.classList) btn.classList.add('active');
+    if (btn && btn.setAttribute) btn.setAttribute('aria-selected', 'true');
 
     closeProjectPillDropdown();
     if ((!opts || !opts.skipScroll) && typeof window.scrollTo === 'function') {
@@ -1169,6 +1178,104 @@
           ev.preventDefault();
           pair[1]();
           return;
+        }
+      }
+    });
+  }
+
+  /**
+   * P4-6 (v3.6.0): In-App Notification Center + Accessible Modal Focus Trap / Restore
+   * + Keyboard Activation for .block-grid-cell controls.
+   */
+  var lastModalTriggerEl = null;
+
+  function toggleNotificationCenter(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var pop = document.getElementById('notificationCenterPopover');
+    var btn = document.getElementById('btnNotificationCenter');
+    if (!pop) return;
+    var isHidden = pop.classList.contains('hidden');
+    if (isHidden) {
+      pop.classList.remove('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+      refreshNotificationCenter();
+    } else {
+      pop.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function refreshNotificationCenter() {
+    callServer('apiGetNotifications').then(function(res) {
+      if (!res || !res.ok) return;
+      var d = res.data || {};
+      var badge = document.getElementById('notifUnreadBadge');
+      var listEl = document.getElementById('notificationCenterList');
+      var unread = Number(d.unreadCount || 0);
+      if (badge) {
+        badge.textContent = String(unread);
+        badge.classList.toggle('hidden', unread <= 0);
+      }
+      if (!listEl) return;
+      listEl.textContent = '';
+      var items = Array.isArray(d.notifications) ? d.notifications : [];
+      if (items.length === 0) {
+        listEl.textContent = 'You are all caught up.';
+        return;
+      }
+      for (var i = 0; i < items.length; i++) {
+        (function(it) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.style.display = 'block';
+          btn.style.width = '100%';
+          btn.style.textAlign = 'left';
+          btn.style.padding = '8px';
+          btn.style.marginBottom = '6px';
+          btn.style.borderRadius = '6px';
+          btn.style.border = '1px solid #e2e8f0';
+          btn.style.background = it.unread ? '#eff6ff' : '#f8fafc';
+          btn.style.cursor = 'pointer';
+          btn.textContent = (it.unread ? '● ' : '') + it.title + ' — ' + it.detail;
+          btn.addEventListener('click', function() {
+            var pop = document.getElementById('notificationCenterPopover');
+            if (pop) pop.classList.add('hidden');
+            var navBtnMap = {
+              approveTab: 'navApproveBtn',
+              logsTab: 'navLogsBtn',
+              myBookingsTab: 'navMyBookingsBtn'
+            };
+            var navBtn = document.getElementById(navBtnMap[it.targetTab] || 'navMyBookingsBtn');
+            switchTab(it.targetTab || 'myBookingsTab', navBtn);
+          });
+          listEl.appendChild(btn);
+        })(items[i]);
+      }
+    }).catch(function() {});
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', function(ev) {
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.classList && ev.target.classList.contains('block-grid-cell')) {
+        ev.preventDefault();
+        if (typeof ev.target.click === 'function') ev.target.click();
+        return;
+      }
+      if (ev.key === 'Tab') {
+        var openModal = document.querySelector('.modal-backdrop:not(.hidden)[role="dialog"], .modal-overlay:not(.hidden)[role="dialog"], .modal-backdrop:not(.hidden)[role="alertdialog"]');
+        if (openModal) {
+          var focusables = openModal.querySelectorAll('button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+          if (focusables && focusables.length > 0) {
+            var first = focusables[0];
+            var last = focusables[focusables.length - 1];
+            if (ev.shiftKey && document.activeElement === first) {
+              ev.preventDefault();
+              last.focus();
+            } else if (!ev.shiftKey && document.activeElement === last) {
+              ev.preventDefault();
+              first.focus();
+            }
+          }
         }
       }
     });

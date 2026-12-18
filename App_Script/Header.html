@@ -33,8 +33,21 @@
           <polyline points="21 3 21 9 15 9"/>
         </svg>
       </button>
+      <div style="position:relative; display:inline-flex; align-items:center;">
+        <button type="button" id="btnNotificationCenter" class="header-icon-btn" onclick="toggleNotificationCenter(event)" aria-label="Open notifications" aria-haspopup="true" aria-expanded="false" title="In-App Notifications" style="position:relative;">
+          🔔
+          <span id="notifUnreadBadge" class="hidden" style="position:absolute; top:-4px; right:-4px; background:#dc2626; color:#ffffff; border-radius:999px; font-size:10px; font-weight:800; padding:1px 5px; line-height:1.2;">0</span>
+        </button>
+        <div id="notificationCenterPopover" class="hidden" role="region" aria-label="In-App Notifications" style="position:absolute; right:0; top:48px; width:320px; max-height:360px; overflow-y:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 25px rgba(15,23,42,0.18); z-index:1200; padding:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:6px; margin-bottom:8px;">
+            <strong style="font-size:13px; color:#0f3d68;">🔔 Notifications</strong>
+            <button type="button" class="btn btn-secondary btn-compact" onclick="refreshNotificationCenter()" style="min-height:32px; font-size:11px;">Refresh</button>
+          </div>
+          <div id="notificationCenterList" style="font-size:12px; color:#334155;">No notifications.</div>
+        </div>
+      </div>
       <button type="button" id="btnOnboardingGuide" class="tutorial-help-btn" onclick="startGuidedTutorial({ manual: true })" aria-label="Open Interactive Portal Tutorial" title="Interactive Portal Tutorial">?</button>
-      <span class="badge" id="userBadge" onclick="toggleViewMode()" title="">Loading user profile...</span>
+      <span class="badge" id="userBadge" role="button" tabindex="0" onclick="toggleViewMode()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleViewMode();}" title="">Loading user profile...</span>
     </div>
   </div>
 </div>
@@ -48,25 +61,26 @@
 
 <!-- Navigation Tabs Row + Interactive Project Selector Pill (Student / Simulator only) -->
 <div class="nav-bar-row">
-  <div class="tabs" style="margin-bottom:0;">
-    <button class="tab-btn active" id="navWeekBtn" onclick="switchTab('weekTab', this)">Weekly View</button>
-    <button class="tab-btn" id="navCalBtn" onclick="switchTab('calTab', this)">Daily View</button>
-    <button class="tab-btn" id="navBookBtn" onclick="switchTab('studentTab', this)">Lab Booking Form</button>
-    <button class="tab-btn nav-btn-logs" id="navMyBookingsBtn" onclick="switchTab('myBookingsTab', this)">
+  <div class="tabs" role="tablist" aria-label="Portal Navigation" style="margin-bottom:0;">
+    <button class="tab-btn active" id="navWeekBtn" role="tab" aria-selected="true" onclick="switchTab('weekTab', this)">Weekly View</button>
+    <button class="tab-btn" id="navCalBtn" role="tab" aria-selected="false" onclick="switchTab('calTab', this)">Daily View</button>
+    <button class="tab-btn" id="navBookBtn" role="tab" aria-selected="false" onclick="switchTab('studentTab', this)">Lab Booking Form</button>
+    <button class="tab-btn nav-btn-logs" id="navMyBookingsBtn" role="tab" aria-selected="false" onclick="switchTab('myBookingsTab', this)">
       <span>My Bookings</span>
       <span id="myClarifyBadgePill" class="tab-clarify-pill hidden">0 Clarify</span>
     </button>
-    <button class="tab-btn hidden" id="navDashboardBtn" onclick="switchTab('staffDashboardTab', this)">Dashboard</button>
-    <button class="tab-btn hidden" id="navApproveBtn" onclick="switchTab('approveTab', this)">Approval Queue (<span id="pendingCountBadge">0</span>)</button>
-    <button class="tab-btn hidden" id="navChemPrepBtn" onclick="switchTab('chemPrepTab', this)">Chemical Prep (<span id="chemPrepCountBadge">0</span>)</button>
-    <button class="tab-btn hidden" id="navBlockBtn" onclick="switchTab('taltTab', this)">Block Out Lab Class</button>
-    <button class="tab-btn hidden nav-btn-logs" id="navLogsBtn" onclick="switchTab('logsTab', this)">
+    <button class="tab-btn hidden" id="navDashboardBtn" role="tab" aria-selected="false" onclick="switchTab('staffDashboardTab', this)">Dashboard</button>
+    <button class="tab-btn hidden" id="navApproveBtn" role="tab" aria-selected="false" onclick="switchTab('approveTab', this)">Approval Queue (<span id="pendingCountBadge">0</span>)</button>
+    <button class="tab-btn hidden" id="navChemPrepBtn" role="tab" aria-selected="false" onclick="switchTab('chemPrepTab', this)">Chemical Prep (<span id="chemPrepCountBadge">0</span>)</button>
+    <button class="tab-btn hidden" id="navBlockBtn" role="tab" aria-selected="false" onclick="switchTab('taltTab', this)">Block Out Lab Class</button>
+    <button class="tab-btn hidden nav-btn-logs" id="navLogsBtn" role="tab" aria-selected="false" onclick="switchTab('logsTab', this)">
       <span>Booking Logs</span>
       <span id="clarifyBadgePill" class="tab-clarify-pill hidden">0 Clarify</span>
     </button>
-    <button class="tab-btn hidden" id="navStatsBtn" onclick="switchTab('statsTab', this)">Stats</button>
-    <button class="tab-btn hidden" id="navProjectsBtn" onclick="switchTab('projectsTab', this)">All Projects</button>
-    <button class="tab-btn hidden" id="navTemplatesBtn" onclick="switchTab('adminTemplatesTab', this)">Message Templates</button>
+    <button class="tab-btn hidden" id="navStatsBtn" role="tab" aria-selected="false" onclick="switchTab('statsTab', this)">Stats</button>
+    <button class="tab-btn hidden" id="navProjectsBtn" role="tab" aria-selected="false" onclick="switchTab('projectsTab', this)">All Projects</button>
+    <button class="tab-btn hidden" id="navTemplatesBtn" role="tab" aria-selected="false" onclick="switchTab('adminTemplatesTab', this)">Message Templates</button>
+    <button class="tab-btn hidden" id="navCalendarBtn" role="tab" aria-selected="false" onclick="switchTab('adminCalendarTab', this)">Calendar &amp; Audit</button>
   </div>
 
   <div id="activeProjectPillWrap" class="project-pill-wrap hidden">

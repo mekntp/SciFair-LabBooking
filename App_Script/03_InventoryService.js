@@ -528,7 +528,14 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
     stockConcVal: ['stock conc. value', 'stock conc value', 'stock concentration'],
     stockConcUnit: ['stock conc. unit', 'stock conc unit'],
     minGrade: ['min grade', 'min_grade', 'eligible grade'],
-    hazcardUrl: ['hazcard', 'hazcard url', 'cleapss hazcard', 'link', 'url']
+    hazcardUrl: ['hazcard', 'hazcard url', 'cleapss hazcard', 'link', 'url'],
+    conditionStatus: ['conditionstatus', 'condition status', 'equipment status', 'maintenance status'],
+    unavailableQty: ['unavailableqty', 'unavailable qty', 'damaged qty', 'maintenance qty'],
+    lastInspectedDate: ['lastinspecteddate', 'last inspected date', 'last inspected'],
+    maintenanceNotes: ['maintenancenotes', 'maintenance notes', 'condition notes'],
+    defaultHazards: ['default_hazards', 'default hazards', 'hazards'],
+    defaultControlMeasures: ['default_control_measures', 'default control measures', 'control measures'],
+    defaultDisposal: ['default_disposal', 'default disposal', 'disposal']
   });
 
   let nameRichTexts = null;
@@ -543,7 +550,17 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
 
   const resultList = invValues.slice(1).map((r, rowIdx) => {
     const stockInfo = parseInventoryStock_(r[col.totalStock]);
-    const isChem = String(r[col.category] || '').trim().toLowerCase() === 'chemical';
+    const catStr = String(r[col.category] || '').trim();
+    const isChem = catStr.toLowerCase() === 'chemical';
+    const isEquip = catStr.toLowerCase() === 'equipment';
+    const rawCondition = (isEquip && opt.conditionStatus >= 0) ? String(r[opt.conditionStatus] || '').trim() : '';
+    const conditionStatus = isEquip ? normalizeEquipmentConditionStatus_(rawCondition) : '';
+    const rawUnavail = (isEquip && opt.unavailableQty >= 0) ? Number(r[opt.unavailableQty]) : 0;
+    const unavailableQty = (isEquip && Number.isFinite(rawUnavail) && rawUnavail > 0) ? Math.floor(rawUnavail) : 0;
+    const lastInspectedDate = (isEquip && opt.lastInspectedDate >= 0) ? formatCellDateIso_(r[opt.lastInspectedDate]) : '';
+    const maintenanceNotes = (isEquip && opt.maintenanceNotes >= 0) ? String(r[opt.maintenanceNotes] || '').trim() : '';
+    const effectiveStock = computeEffectiveEquipmentStock_(stockInfo, isEquip, conditionStatus, unavailableQty);
+
     const maxConcVal = (isChem && opt.maxConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.maxConcVal]) : null;
     const maxConcUnit = (isChem && opt.maxConcUnit >= 0 && maxConcVal != null) ? normalizeConcUnit_(r[opt.maxConcUnit]) : '';
     const stockConcVal = (isChem && opt.stockConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.stockConcVal]) : null;
@@ -555,20 +572,29 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
     const rtUrl = (nameRichTexts && nameRichTexts[rowIdx]) ? extractRichTextUrl_(nameRichTexts[rowIdx][0]) : '';
     const colHazUrl = (opt.hazcardUrl >= 0) ? String(r[opt.hazcardUrl] || '').trim() : '';
     const hazcardUrl = rtUrl || (/^https?:\/\//i.test(colHazUrl) ? colHazUrl : '');
+    const hazcardCode = isChem ? extractHazcardCode_(colHazUrl, hazcardUrl, String(r[col.notes] || '')) : '';
+    const defaultHazards = (isChem && opt.defaultHazards >= 0) ? String(r[opt.defaultHazards] || '').trim() : '';
+    const defaultControlMeasures = (isChem && opt.defaultControlMeasures >= 0) ? String(r[opt.defaultControlMeasures] || '').trim() : '';
+    const defaultDisposal = (isChem && opt.defaultDisposal >= 0) ? String(r[opt.defaultDisposal] || '').trim() : '';
 
     const rawUnit = String(r[col.unit] || '').trim();
     const units = rawUnit ? rawUnit.split(',').map(u => u.trim()).filter(Boolean) : [];
 
     return {
-      category: String(r[col.category] || '').trim(),
+      category: catStr,
       name: String(r[col.name] || '').trim(),
       type: String(r[col.type] || '').trim(),
-      isUnlimited: stockInfo.isUnlimited,
-      totalStock: stockInfo.isUnlimited ? 'Unlimited' : stockInfo.qty,
+      isUnlimited: effectiveStock.isUnlimited,
+      totalStock: effectiveStock.isUnlimited ? 'Unlimited' : effectiveStock.qty,
+      rawTotalStock: stockInfo.isUnlimited ? 'Unlimited' : stockInfo.qty,
       unit: units[0] || '',
       units: units,
       sheetOrder: rowIdx,
       notes: String(r[col.notes] || '').trim(),
+      conditionStatus: conditionStatus,
+      unavailableQty: unavailableQty,
+      lastInspectedDate: lastInspectedDate,
+      maintenanceNotes: maintenanceNotes,
       formula: cleanFormula,
       molarMass: molarMass,
       maxConcValue: maxConcVal,
@@ -577,8 +603,12 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
       stockConcUnit: stockConcUnit,
       minGrade: gradeMeta.minGrade,
       isTtOnly: gradeMeta.isTtOnly,
-      isHazardous: Boolean(isChem && maxConcVal != null && maxConcUnit),
-      hazcardUrl: hazcardUrl
+      isHazardous: Boolean(isChem && ((maxConcVal != null && maxConcUnit) || defaultHazards || hazcardCode)),
+      hazcardUrl: hazcardUrl,
+      hazcardCode: hazcardCode,
+      defaultHazards: defaultHazards,
+      defaultControlMeasures: defaultControlMeasures,
+      defaultDisposal: defaultDisposal
     };
   }).filter(i => i.name);
 
@@ -809,11 +839,20 @@ function getAvailableStockForSlot_(dateStr, period, excludeRowNum) {
         name: ['item / chemical name', 'item name', 'chemical name', 'item', 'name'],
         totalStock: ['total stock', 'stock', 'quantity', 'qty']
       });
+      const optSlot = mapOptionalHeaders_(invValues[0], {
+        category: ['category'],
+        conditionStatus: ['conditionstatus', 'condition status', 'equipment status', 'maintenance status'],
+        unavailableQty: ['unavailableqty', 'unavailable qty', 'damaged qty', 'maintenance qty']
+      });
       invValues.slice(1).forEach(r => {
         const name = String(r[col.name] || '').trim();
         if (name) {
           const stockInfo = parseInventoryStock_(r[col.totalStock]);
-          stockMap[name] = stockInfo.isUnlimited ? 'Unlimited' : stockInfo.qty;
+          const isEquip = optSlot.category >= 0 && String(r[optSlot.category] || '').trim().toLowerCase() === 'equipment';
+          const cond = (isEquip && optSlot.conditionStatus >= 0) ? normalizeEquipmentConditionStatus_(r[optSlot.conditionStatus]) : 'Available';
+          const unavail = (isEquip && optSlot.unavailableQty >= 0) ? Number(r[optSlot.unavailableQty]) : 0;
+          const eff = computeEffectiveEquipmentStock_(stockInfo, isEquip, cond, Number.isFinite(unavail) && unavail > 0 ? Math.floor(unavail) : 0);
+          stockMap[name] = eff.isUnlimited ? 'Unlimited' : eff.qty;
         }
       });
     }
@@ -861,4 +900,56 @@ function assertStockAvailable_(dateStr, period, equipment, chemicals, excludeRow
   assertItemsCategoryStock_(chemicals, currentStock, 'chemical', (ch, avail) =>
     `สต็อกไม่เพียงพอสำหรับสารเคมี "${ch.name}" คงเหลือเพียง ${avail} ${ch.unit || ''}`
   );
+}
+
+/**
+ * Normalizes equipment ConditionStatus to canonical values (v3.6.0, Equipment only).
+ * @param {*} rawVal
+ * @returns {'Available'|'Under Maintenance'|'Damaged'|'Missing'}
+ */
+function normalizeEquipmentConditionStatus_(rawVal) {
+  const s = String(rawVal || '').trim().toLowerCase();
+  if (!s || s === 'available' || s === 'ok' || s === 'good') return 'Available';
+  if (s === 'under maintenance' || s === 'maintenance' || s === 'repair') return 'Under Maintenance';
+  if (s === 'damaged' || s === 'broken') return 'Damaged';
+  if (s === 'missing' || s === 'lost') return 'Missing';
+  return 'Available';
+}
+
+/**
+ * Computes effective bookable stock for Equipment taking ConditionStatus and UnavailableQty into account.
+ * Never alters Chemical rows.
+ * @param {{ isUnlimited: boolean, qty: number }} stockInfo
+ * @param {boolean} isEquipment
+ * @param {string} conditionStatus
+ * @param {number} unavailableQty
+ * @returns {{ isUnlimited: boolean, qty: number }}
+ */
+function computeEffectiveEquipmentStock_(stockInfo, isEquipment, conditionStatus, unavailableQty) {
+  if (!isEquipment) return stockInfo;
+  const blockedStatuses = ['Damaged', 'Under Maintenance', 'Missing'];
+  if (blockedStatuses.includes(conditionStatus)) {
+    return { isUnlimited: false, qty: 0 };
+  }
+  if (stockInfo.isUnlimited) return stockInfo;
+  const deducted = Math.max(0, Number(stockInfo.qty || 0) - Math.max(0, Number(unavailableQty || 0)));
+  return { isUnlimited: false, qty: deducted };
+}
+
+/**
+ * Extracts a CLEAPSS Hazcard code (e.g. HC047A, HC091) from optional column text, URL, or notes.
+ * @param {string} colVal
+ * @param {string} urlVal
+ * @param {string} notesVal
+ * @returns {string}
+ */
+function extractHazcardCode_(colVal, urlVal, notesVal) {
+  const sources = [colVal, urlVal, notesVal];
+  for (let i = 0; i < sources.length; i++) {
+    const s = String(sources[i] || '').trim();
+    if (!s) continue;
+    const m = s.match(/\b(HC\s*\d{2,3}[A-Z]?)\b/i);
+    if (m) return m[1].replace(/\s+/g, '').toUpperCase();
+  }
+  return '';
 }

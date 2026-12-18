@@ -830,6 +830,9 @@
       if (unit) unit.value = 'g';
     }
     validateChemRowUI(tr);
+    if (meta && tr.closest && tr.closest('#chemBody')) {
+      applyHazcardRiskAutoSuggest(meta);
+    }
   }
 
   function syncChemRowWithMeta(tr, meta, resetConcValue) {
@@ -934,6 +937,9 @@
       }
     }
     validateChemRowUI(tr);
+    if (meta && tr.closest && tr.closest('#chemBody')) {
+      applyHazcardRiskAutoSuggest(meta);
+    }
   }
 
   function autoDetectChemState(input, resetConcValue) {
@@ -1480,6 +1486,8 @@
       notes: document.getElementById('notesField').value,
       riskAssessment: collectRiskAssessmentRows('#riskAssessmentBody'),
       sourceBookingId: (document.getElementById('sourceBookingIdField') ? document.getElementById('sourceBookingIdField').value : '').trim(),
+      sessionGroup: (document.getElementById('sessionGroupField') ? document.getElementById('sessionGroupField').value : '').trim(),
+      overnightHold: Boolean(document.getElementById('overnightHoldCheck') && document.getElementById('overnightHoldCheck').checked),
       requestId: window.STUDENT_EDIT_ROW_NUM ? '' : getOrCreateBookingRequestId()
     };
 
@@ -1500,7 +1508,9 @@
             wasteDisposal: payload.wasteDisposal,
             wasteDisposalItems: payload.wasteDisposalItems,
             notes: payload.notes,
-            riskAssessment: payload.riskAssessment
+            riskAssessment: payload.riskAssessment,
+            sessionGroup: payload.sessionGroup,
+            overnightHold: payload.overnightHold
           })
         ).then(res => {
           setGlobalLoading(false);
@@ -1579,6 +1589,10 @@
         renderWasteTableRows([]);
         document.getElementById('notesField').value = '';
         if (document.getElementById('sourceBookingIdField')) document.getElementById('sourceBookingIdField').value = '';
+        if (document.getElementById('sessionGroupField')) document.getElementById('sessionGroupField').value = '';
+        if (document.getElementById('overnightHoldCheck')) document.getElementById('overnightHoldCheck').checked = false;
+        var hazBannerReset = document.getElementById('chemHazcardSuggestBanner');
+        if (hazBannerReset) { hazBannerReset.textContent = ''; hazBannerReset.classList.add('hidden'); }
         renderClientRiskAssessmentTable('riskAssessmentBody', []);
         document.getElementById('equipBody').innerHTML = '';
         document.getElementById('chemBody').innerHTML = '';
@@ -1596,6 +1610,157 @@
     }).catch(err => {
       hideGlobalSpinner();
       showAlertModal('Server Error', err.message || String(err), 'error');
+    });
+  }
+
+  /**
+   * P4-4 (v3.6.0): Auto-populates Hazcard code, hazard flags, and Risk Assessment
+   * Chemical Hazards suggestions immediately upon selecting a chemical from Lab Inventory.
+   */
+  function applyHazcardRiskAutoSuggest(meta) {
+    if (!meta || !meta.name) return;
+    var hazCode = String(meta.hazcardCode || '').trim();
+    var defHaz = String(meta.defaultHazards || '').trim();
+    var defCtrl = String(meta.defaultControlMeasures || '').trim();
+    var defDisp = String(meta.defaultDisposal || '').trim();
+    var hasAny = Boolean(hazCode || defHaz || defCtrl || defDisp || meta.isHazardous);
+    if (!hasAny) return;
+
+    var banner = document.getElementById('chemHazcardSuggestBanner');
+    if (banner) {
+      var parts = ['CLEAPSS / Hazcard Auto-Suggest for ' + meta.name + (hazCode ? (' [' + hazCode + ']') : '') + ':'];
+      if (defHaz) parts.push('Hazards: ' + defHaz);
+      if (defCtrl) parts.push('Controls: ' + defCtrl);
+      if (defDisp) parts.push('Disposal: ' + defDisp);
+      if (!defHaz && meta.maxConcValue && meta.maxConcUnit) {
+        parts.push('Max allowed conc: ' + meta.maxConcValue + ' ' + meta.maxConcUnit);
+      }
+      banner.textContent = parts.join(' | ');
+      banner.classList.remove('hidden');
+    }
+
+    var riskRows = document.querySelectorAll('#riskAssessmentBody tr');
+    for (var i = 0; i < riskRows.length; i++) {
+      var tr = riskRows[i];
+      var topicText = String(tr.getAttribute('data-topic') || (tr.cells && tr.cells[0] ? tr.cells[0].textContent : '') || '').toLowerCase();
+      if (topicText.indexOf('chemical') >= 0) {
+        var riskInp = tr.querySelector('.risk-input, textarea, input');
+        var inputs = tr.querySelectorAll('textarea, input[type="text"]');
+        var rField = inputs[0] || riskInp;
+        var mField = inputs[1] || null;
+        var riskTag = meta.name + (hazCode ? (' (' + hazCode + ')') : '') + ': ' + (defHaz || 'Follow CLEAPSS Hazcard precautions');
+        if (rField && rField.value.indexOf(meta.name) === -1) {
+          rField.value = rField.value.trim() ? (rField.value.trim() + '; ' + riskTag) : riskTag;
+        }
+        if (mField && defCtrl && mField.value.indexOf(defCtrl) === -1) {
+          var ctrlTag = meta.name + ': ' + defCtrl;
+          mField.value = mField.value.trim() ? (mField.value.trim() + '; ' + ctrlTag) : ctrlTag;
+        }
+        break;
+      }
+    }
+  }
+
+  /**
+   * P4-3 (v3.6.0): Populates Reusable Project Templates selector for the active project.
+   */
+  function refreshProjectTemplatesDropdown() {
+    var sel = document.getElementById('projectTemplateSelect');
+    if (!sel) return;
+    var templates = (typeof APP_DATA !== 'undefined' && Array.isArray(APP_DATA.projectTemplates))
+      ? APP_DATA.projectTemplates : [];
+    var projSel = document.getElementById('projectSelect');
+    var activeKey = projSel ? String(projSel.value || '').trim() : '';
+
+    sel.textContent = '';
+    var defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = templates.length ? '-- Choose saved template (' + templates.length + ') --' : '-- No saved templates yet --';
+    sel.appendChild(defOpt);
+
+    for (var i = 0; i < templates.length; i++) {
+      var t = templates[i];
+      if (activeKey && t.projectKey && t.projectKey !== activeKey && !(currentUser && currentUser.isStaff)) continue;
+      var opt = document.createElement('option');
+      opt.value = t.templateId;
+      opt.textContent = t.templateName + (t.projectKey ? (' [' + t.projectKey + ']') : '');
+      sel.appendChild(opt);
+    }
+  }
+
+  function applySelectedProjectTemplate() {
+    var sel = document.getElementById('projectTemplateSelect');
+    var tid = sel ? sel.value : '';
+    if (!tid) {
+      showToast('Select a saved template first.', 'warn');
+      return;
+    }
+    var templates = (typeof APP_DATA !== 'undefined' && Array.isArray(APP_DATA.projectTemplates))
+      ? APP_DATA.projectTemplates : [];
+    var tpl = null;
+    for (var i = 0; i < templates.length; i++) {
+      if (templates[i].templateId === tid) { tpl = templates[i]; break; }
+    }
+    if (!tpl) {
+      showToast('Template not found.', 'error');
+      return;
+    }
+    var eqBody = document.getElementById('equipBody');
+    var chBody = document.getElementById('chemBody');
+    if (eqBody) {
+      eqBody.textContent = '';
+      var eqs = Array.isArray(tpl.equipment) && tpl.equipment.length ? tpl.equipment : [{}];
+      for (var e = 0; e < eqs.length; e++) addEquipRow(eqs[e]);
+    }
+    if (chBody) {
+      chBody.textContent = '';
+      var chs = Array.isArray(tpl.chemicals) && tpl.chemicals.length ? tpl.chemicals : [{}];
+      for (var c = 0; c < chs.length; c++) addChemRow(chs[c]);
+    }
+    var procEl = document.getElementById('procedureField');
+    if (procEl && tpl.procedure) procEl.value = tpl.procedure;
+    if (Array.isArray(tpl.wasteDisposalItems) && tpl.wasteDisposalItems.length) {
+      renderWasteTableRows(tpl.wasteDisposalItems);
+    }
+    scheduleFormDraftSave();
+    showToast('Loaded template "' + tpl.templateName + '".', 'success');
+  }
+
+  function saveCurrentBookingAsTemplate() {
+    var nameInp = document.getElementById('projectTemplateNameInput');
+    var tplName = nameInp ? nameInp.value.trim() : '';
+    if (!tplName) {
+      showToast('Enter a template name before saving.', 'warn');
+      return;
+    }
+    var projSel = document.getElementById('projectSelect');
+    var projectKey = projSel ? String(projSel.value || '').trim() : '';
+    var equipment = collectEquipRows('#equipBody', false) || [];
+    var chemicals = collectChemRows('#chemBody', false) || [];
+    var procedure = (document.getElementById('procedureField') ? document.getElementById('procedureField').value : '').trim();
+    var wasteRows = collectWasteRows('#wasteBody') || [];
+
+    callServer('apiSaveBookingTemplate', {
+      projectKey: projectKey,
+      templateName: tplName,
+      equipment: equipment,
+      chemicals: chemicals,
+      procedure: procedure,
+      wasteDisposalItems: wasteRows
+    }).then(function(res) {
+      if (!res || !res.ok) {
+        showToast((res && res.message) || 'Failed to save template', 'error');
+        return;
+      }
+      if (nameInp) nameInp.value = '';
+      if (typeof APP_DATA !== 'undefined') {
+        if (!Array.isArray(APP_DATA.projectTemplates)) APP_DATA.projectTemplates = [];
+        APP_DATA.projectTemplates.push(res.data);
+      }
+      refreshProjectTemplatesDropdown();
+      showToast(res.message || 'Saved reusable project template.', 'success');
+    }).catch(function(err) {
+      showToast('Template save error: ' + (err && err.message ? err.message : err), 'error');
     });
   }
 </script>

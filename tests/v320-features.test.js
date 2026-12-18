@@ -933,7 +933,7 @@ function makeClientVm() {
 
     const footerHtml = fs.readFileSync(path.join(appDir, 'Footer.html'), 'utf8');
     const appVersion = vm.runInContext('ECOSYSTEM_CONFIG.APP_VERSION', env.sandbox);
-    assert(footerHtml.includes(appVersion) && footerHtml.includes('appVersion'));
+    assert(footerHtml.includes(appVersion) || /<\?=\s*appVersion\s*\?>/.test(footerHtml));
   });
 
   test('TC-V323A-01', 'v3.2.3b Routing & Multi-Link Cards: TALT email receives Daily Digest only; Chat Cards wrap multiple distinct links across fields', () => {

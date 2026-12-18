@@ -2183,7 +2183,7 @@ function executeOutboxJob_(job) {
     return;
   }
 
-  if (jobType === 'NOTIFY_DECISION' || jobType === 'NOTIFY_DIFF' || jobType === 'NOTIFY_CLARIFY') {
+  if (jobType === 'NOTIFY_DECISION' || jobType === 'NOTIFY_DIFF' || jobType === 'NOTIFY_CLARIFY' || jobType === 'NOTIFY_CALENDAR_IMPACT') {
     const dedupeKey = job.dedupeKey || `${rec.bookingId}|${rec.status}|${rec.revision}`;
     if (typeof hasEmailSentMarker_ === 'function' && hasEmailSentMarker_(dedupeKey)) {
       return;
@@ -2193,6 +2193,22 @@ function executeOutboxJob_(job) {
     }
     if (typeof writeEmailSentMarker_ === 'function') {
       writeEmailSentMarker_(dedupeKey);
+    }
+    if (jobType === 'NOTIFY_CALENDAR_IMPACT') {
+      if (typeof dispatchCalendarImpactEmail_ === 'function') {
+        dispatchCalendarImpactEmail_({
+          bookingId: rec.bookingId,
+          projectName: rec.projectName,
+          memberEmails: rec.memberEmails,
+          teacher: rec.teacher,
+          dateStr: rec.date,
+          period: rec.period,
+          labRoom: rec.labRoom,
+          supervisor: rec.supervisor,
+          impactReason: String(job.lastError || rec.feedback || 'Academic calendar schedule updated')
+        });
+      }
+      return;
     }
     if (jobType === 'NOTIFY_DECISION') {
       dispatchBookingDecisionNotification_({
@@ -2386,4 +2402,529 @@ function reconcileOrphanDocTabs() {
     recordUsageStat_('OUTBOX_RECONCILE', 'OrphanDocCheck', `Requeued ${requeued} of ${scanned} active bookings`, 'System', 'trigger');
   }
   return { scanned: scanned, requeued: requeued };
+}
+
+/**
+ * Redacts sensitive keys (PINs, tokens, secrets, webhooks) before writing JSON to StaffActivityAudit.
+ * @param {*} obj
+ * @returns {*}
+ */
+function redactAuditSensitiveFields_(obj) {
+  if (obj === null || obj === undefined) return obj;
+  if (typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(item => redactAuditSensitiveFields_(item));
+  const out = {};
+  const sensitiveRe = /(pin|token|secret|password|webhook|auth)/i;
+  Object.keys(obj).forEach(k => {
+    if (sensitiveRe.test(k)) {
+      out[k] = '[REDACTED]';
+    } else {
+      out[k] = redactAuditSensitiveFields_(obj[k]);
+    }
+  });
+  return out;
+}
+
+/**
+ * Ensures Backend!StaffActivityAudit exists with canonical 6-column headers (v3.6.0).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureStaffActivityAuditSheet_(optBackendSS) {
+  const backendSS = optBackendSS || getBackendSS_();
+  let sheet = backendSS.getSheetByName('StaffActivityAudit');
+  const headers = ECOSYSTEM_CONFIG.STAFF_ACTIVITY_AUDIT_HEADERS;
+  if (!sheet) {
+    sheet = backendSS.insertSheet('StaffActivityAudit');
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#1e293b').setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  ensureBackendHeaders_(sheet, headers);
+  return sheet;
+}
+
+/**
+ * Appends an immutable Admin/Staff mutation snapshot to Backend!StaffActivityAudit.
+ * Never logs PINs, tokens, or secrets.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {{ actorEmail: string, action: string, targetId: string, before?: *, after?: * }} entry
+ */
+function recordStaffActivityAudit_(backendSS, entry) {
+  try {
+    const ss = backendSS || getBackendSS_();
+    const sheet = ensureStaffActivityAuditSheet_(ss);
+    const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+    const safeBefore = entry && entry.before !== undefined ? JSON.stringify(redactAuditSensitiveFields_(entry.before)) : '';
+    const safeAfter = entry && entry.after !== undefined ? JSON.stringify(redactAuditSensitiveFields_(entry.after)) : '';
+    const cap = (s) => {
+      const str = String(s || '');
+      return str.length > 40000 ? str.slice(0, 39990) + '...[TRUNC]' : str;
+    };
+    sheet.appendRow([
+      nowStr,
+      sanitizeFormulaCell_(String((entry && entry.actorEmail) || '')),
+      sanitizeFormulaCell_(String((entry && entry.action) || '')),
+      sanitizeFormulaCell_(String((entry && entry.targetId) || '')),
+      sanitizeFormulaCell_(cap(safeBefore)),
+      sanitizeFormulaCell_(cap(safeAfter))
+    ]);
+  } catch (e) {
+    Logger.log('[StaffActivityAudit] Warning: ' + (e && e.message ? e.message : e));
+  }
+}
+
+const BOOKING_OPS_HEADERS_ = [
+  'BookingId', 'EquipmentPreppedAt', 'EquipmentPreppedBy',
+  'ChemicalsPreppedAt', 'ChemicalsPreppedBy',
+  'CheckedInOutAt', 'CheckedInOutBy',
+  'LabCleanedAt', 'LabCleanedBy',
+  'ReturnedAt', 'ReturnedBy',
+  'IncidentNote', 'SessionGroup', 'OvernightHold', 'UpdatedAt'
+];
+
+/**
+ * Ensures Backend!BookingOps exists for Day-of Prep/Cleanup checklists, Incident notes,
+ * and non-destructive SessionGroup / OvernightHold flags (keeps Queue strictly 26 cols A-Z).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureBookingOpsSheet_(optBackendSS) {
+  const backendSS = optBackendSS || getBackendSS_();
+  let sheet = backendSS.getSheetByName('BookingOps');
+  if (!sheet) {
+    sheet = backendSS.insertSheet('BookingOps');
+    sheet.getRange(1, 1, 1, BOOKING_OPS_HEADERS_.length).setValues([BOOKING_OPS_HEADERS_]).setFontWeight('bold').setBackground('#0f3d68').setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  ensureBackendHeaders_(sheet, BOOKING_OPS_HEADERS_);
+  return sheet;
+}
+
+/**
+ * Reads Backend!BookingOps into a map keyed by BookingId.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
+ * @returns {Object<string, Object>}
+ */
+function readBookingOpsMap_(optBackendSS) {
+  const backendSS = optBackendSS || getBackendSS_();
+  const sheet = backendSS.getSheetByName('BookingOps');
+  const map = {};
+  if (!sheet || sheet.getLastRow() < 2) return map;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, BOOKING_OPS_HEADERS_.length).getValues();
+  rows.forEach(r => {
+    const id = String(r[0] || '').trim();
+    if (!id) return;
+    map[id] = {
+      bookingId: id,
+      checklist: {
+        equipmentPrepped: { at: String(r[1] || '').trim(), by: String(r[2] || '').trim() },
+        chemicalsPrepped: { at: String(r[3] || '').trim(), by: String(r[4] || '').trim() },
+        checkedInOut: { at: String(r[5] || '').trim(), by: String(r[6] || '').trim() },
+        labCleaned: { at: String(r[7] || '').trim(), by: String(r[8] || '').trim() },
+        returned: { at: String(r[9] || '').trim(), by: String(r[10] || '').trim() }
+      },
+      incidentNote: String(r[11] || '').trim(),
+      sessionGroup: String(r[12] || '').trim(),
+      overnightHold: String(r[13] || '').toUpperCase() === 'TRUE' || r[13] === true,
+      updatedAt: String(r[14] || '').trim()
+    };
+  });
+  return map;
+}
+
+/**
+ * Upserts a BookingOps record for a bookingId. Must be called inside ScriptLock.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {string} bookingId
+ * @param {Object} patch
+ * @returns {Object}
+ */
+function upsertBookingOpsRow_(backendSS, bookingId, patch) {
+  const id = String(bookingId || '').trim();
+  if (!id) throw new Error('VALIDATION_ERROR: Missing bookingId');
+  const sheet = ensureBookingOpsSheet_(backendSS);
+  const lastRow = sheet.getLastRow();
+  let rowNum = -1;
+  let existing = [id, '', '', '', '', '', '', '', '', '', '', '', '', 'FALSE', ''];
+  if (lastRow >= 2) {
+    const data = sheet.getRange(2, 1, lastRow - 1, BOOKING_OPS_HEADERS_.length).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0] || '').trim() === id) {
+        rowNum = i + 2;
+        existing = data[i].slice(0, BOOKING_OPS_HEADERS_.length);
+        break;
+      }
+    }
+  }
+  const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+  const stepCols = {
+    equipmentPrepped: [1, 2],
+    chemicalsPrepped: [3, 4],
+    checkedInOut: [5, 6],
+    labCleaned: [7, 8],
+    returned: [9, 10]
+  };
+  if (patch && patch.checklist && typeof patch.checklist === 'object') {
+    Object.keys(stepCols).forEach(stepKey => {
+      if (Object.prototype.hasOwnProperty.call(patch.checklist, stepKey)) {
+        const val = patch.checklist[stepKey];
+        const [atIdx, byIdx] = stepCols[stepKey];
+        if (val === true) {
+          existing[atIdx] = nowStr;
+          existing[byIdx] = sanitizeFormulaCell_(String(patch.actorDisplay || patch.actorEmail || 'Staff'));
+        } else if (val === false || val === null) {
+          existing[atIdx] = '';
+          existing[byIdx] = '';
+        }
+      }
+    });
+  }
+  if (patch && patch.incidentNote !== undefined) {
+    const note = String(patch.incidentNote || '').trim().slice(0, 2000);
+    existing[11] = sanitizeFormulaCell_(note);
+  }
+  if (patch && patch.sessionGroup !== undefined) {
+    existing[12] = sanitizeFormulaCell_(String(patch.sessionGroup || '').trim().slice(0, 120));
+  }
+  if (patch && patch.overnightHold !== undefined) {
+    existing[13] = patch.overnightHold ? 'TRUE' : 'FALSE';
+  }
+  existing[14] = nowStr;
+
+  if (rowNum >= 2) {
+    sheet.getRange(rowNum, 1, 1, BOOKING_OPS_HEADERS_.length).setValues([existing]);
+  } else {
+    sheet.appendRow(existing);
+  }
+  return {
+    bookingId: id,
+    checklist: {
+      equipmentPrepped: { at: String(existing[1] || ''), by: String(existing[2] || '') },
+      chemicalsPrepped: { at: String(existing[3] || ''), by: String(existing[4] || '') },
+      checkedInOut: { at: String(existing[5] || ''), by: String(existing[6] || '') },
+      labCleaned: { at: String(existing[7] || ''), by: String(existing[8] || '') },
+      returned: { at: String(existing[9] || ''), by: String(existing[10] || '') }
+    },
+    incidentNote: String(existing[11] || ''),
+    sessionGroup: String(existing[12] || ''),
+    overnightHold: String(existing[13] || '').toUpperCase() === 'TRUE',
+    updatedAt: nowStr
+  };
+}
+
+/**
+ * Ensures Backend!BookingTemplates exists for Reusable Project Templates (v3.6.0).
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optBackendSS]
+ * @returns {GoogleAppsScript.Spreadsheet.Sheet}
+ */
+function ensureBookingTemplatesSheet_(optBackendSS) {
+  const backendSS = optBackendSS || getBackendSS_();
+  let sheet = backendSS.getSheetByName('BookingTemplates');
+  const headers = ECOSYSTEM_CONFIG.BOOKING_TEMPLATES_HEADERS;
+  if (!sheet) {
+    sheet = backendSS.insertSheet('BookingTemplates');
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#0f3d68').setFontColor('#ffffff');
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  ensureBackendHeaders_(sheet, headers);
+  return sheet;
+}
+
+/**
+ * Reads current Student!Temp rows as normalized { date, dayType, bellSchedule } entries.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [optStudentSS]
+ * @returns {Array<{ date: string, dayType: string, bellSchedule: string }>}
+ */
+function readAcademicCalendarTemp_(optStudentSS) {
+  const studentSS = optStudentSS || getStudentSS_();
+  const tempSheet = studentSS.getSheetByName('Temp');
+  if (!tempSheet || tempSheet.getLastRow() < 1) return [];
+  const data = tempSheet.getDataRange().getValues();
+  const startRow = (data[0][0] instanceof Date || String(data[0][0] || '').match(/^\d{4}-\d{2}-\d{2}/)) ? 0 : 1;
+  const out = [];
+  for (let i = startRow; i < data.length; i++) {
+    const dateVal = formatCellDateIso_(data[i][0]);
+    if (!dateVal || !/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) continue;
+    out.push({
+      date: dateVal,
+      dayType: String(data[i][1] || '').trim().toUpperCase(),
+      bellSchedule: String(data[i][2] || 'Regular').trim() || 'Regular'
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Normalizes and validates proposed Academic Calendar entries.
+ * @param {Array<Object>} rawEntries
+ * @returns {Array<{ date: string, dayType: string, bellSchedule: string }>}
+ */
+function normalizeAcademicCalendarEntries_(rawEntries) {
+  if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+    throw new Error('VALIDATION_ERROR: Calendar entries must be a non-empty array');
+  }
+  const byDate = {};
+  rawEntries.forEach((item, idx) => {
+    const date = String((item && item.date) || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new Error(`VALIDATION_ERROR: Invalid date "${date}" at row ${idx + 1} (expected yyyy-MM-dd)`);
+    }
+    const dayType = String((item && item.dayType) || '').trim().toUpperCase();
+    if (dayType && !['A', 'B', 'C', 'D', 'E'].includes(dayType)) {
+      throw new Error(`VALIDATION_ERROR: Invalid DayType "${dayType}" for ${date} (expected A–E or blank)`);
+    }
+    const bellSchedule = String((item && item.bellSchedule) || 'Regular').trim() || 'Regular';
+    byDate[date] = { date, dayType, bellSchedule };
+  });
+  return Object.keys(byDate).sort().map(d => byDate[d]);
+}
+
+/**
+ * Read-only Impact Preview for Academic Calendar changes (v3.6.0).
+ * Detects pre-existing bookings affected by:
+ *   1. Day-cycle shifts moving a BLK- Lab Class onto a student-booked lunch slot (P4/P5/P6)
+ *   2. Period timing changes (e.g., Regular 55-min -> 45-min / Wed 30-min)
+ *   3. Removed school dates that already have active bookings
+ * @param {Array<Object>} proposedEntries
+ * @returns {Object}
+ */
+function previewAcademicCalendarChanges_(proposedEntries) {
+  const normalized = normalizeAcademicCalendarEntries_(proposedEntries);
+  const studentSS = getStudentSS_();
+  const backendSS = getBackendSS_();
+  const currentEntries = readAcademicCalendarTemp_(studentSS);
+
+  const curMap = {};
+  currentEntries.forEach(e => { curMap[e.date] = e; });
+  const nextMap = {};
+  normalized.forEach(e => { nextMap[e.date] = e; });
+
+  const dateChanges = [];
+  const allDates = Array.from(new Set(Object.keys(curMap).concat(Object.keys(nextMap)))).sort();
+  allDates.forEach(d => {
+    const oldE = curMap[d] || null;
+    const newE = nextMap[d] || null;
+    if (!oldE && newE) {
+      dateChanges.push({ date: d, changeType: 'ADDED', oldDayType: '', newDayType: newE.dayType, oldBell: '', newBell: newE.bellSchedule });
+    } else if (oldE && !newE) {
+      dateChanges.push({ date: d, changeType: 'REMOVED', oldDayType: oldE.dayType, newDayType: '', oldBell: oldE.bellSchedule, newBell: '' });
+    } else if (oldE.dayType !== newE.dayType || oldE.bellSchedule !== newE.bellSchedule) {
+      dateChanges.push({
+        date: d,
+        changeType: 'MODIFIED',
+        oldDayType: oldE.dayType,
+        newDayType: newE.dayType,
+        oldBell: oldE.bellSchedule,
+        newBell: newE.bellSchedule
+      });
+    }
+  });
+
+  const queueSheet = backendSS.getSheetByName('Queue');
+  const activeRows = [];
+  if (queueSheet && queueSheet.getLastRow() >= 2) {
+    const width = getQueueReadWidth_(queueSheet);
+    const raw = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+    raw.forEach((r, idx) => {
+      const rec = parseQueueRow_(r, idx + 2);
+      if (!rec.bookingId) return;
+      if (rec.status === 'REJECTED' || rec.status === 'EXPIRED') return;
+      activeRows.push(rec);
+    });
+  }
+
+  // Index existing BLK- Lab Class patterns by (dayType|basePeriod) so day-cycle shifts detect lunch collisions
+  const labClassesByDayTypePeriod = {};
+  activeRows.forEach(rec => {
+    if (!isLabClassBlock_(rec)) return;
+    const curDateMeta = curMap[rec.date];
+    const dt = curDateMeta ? curDateMeta.dayType : '';
+    const bp = basePeriod_(rec.period);
+    if (dt && bp) {
+      const key = `${dt}|${bp}`;
+      if (!labClassesByDayTypePeriod[key]) labClassesByDayTypePeriod[key] = [];
+      labClassesByDayTypePeriod[key].push(rec);
+    }
+  });
+
+  const impactedBookings = [];
+  const lunchPeriods = new Set(['P4', 'P5', 'P6']);
+
+  activeRows.forEach(rec => {
+    const oldE = curMap[rec.date] || null;
+    const newE = nextMap[rec.date] || null;
+    const bp = basePeriod_(rec.period);
+    const reasons = [];
+    let impactType = '';
+
+    if (oldE && !newE) {
+      impactType = 'DATE_REMOVED';
+      reasons.push(`School date ${rec.date} removed from academic calendar`);
+    } else if (oldE && newE) {
+      // 1. Day-cycle shift moving a BLK- Lab Class onto a student-booked lunch slot
+      if (oldE.dayType !== newE.dayType && !isLabClassBlock_(rec) && lunchPeriods.has(bp)) {
+        const shiftedBlocks = labClassesByDayTypePeriod[`${newE.dayType}|${bp}`] || [];
+        const sameDateBlocks = activeRows.filter(b => isLabClassBlock_(b) && b.date === rec.date && basePeriod_(b.period) === bp);
+        if (shiftedBlocks.length > 0 || sameDateBlocks.length > 0) {
+          const blkSample = shiftedBlocks[0] || sameDateBlocks[0];
+          impactType = 'DAY_CYCLE_LUNCH_CONFLICT';
+          reasons.push(`Day cycle shifted (${oldE.dayType || '-'} → ${newE.dayType || '-'}), moving Lab Class "${blkSample.projectName}" onto student lunch slot ${bp}`);
+        }
+      }
+      // 2. Period timing change (e.g., 55-min Regular -> 45-min or Wed 30-min)
+      if (oldE.bellSchedule.toLowerCase() !== newE.bellSchedule.toLowerCase()) {
+        if (!impactType) impactType = 'PERIOD_TIMING_CHANGE';
+        reasons.push(`Bell schedule timing changed (${oldE.bellSchedule} → ${newE.bellSchedule})`);
+      }
+    }
+
+    if (reasons.length > 0) {
+      impactedBookings.push({
+        bookingId: rec.bookingId,
+        rowNum: rec.rowNum,
+        date: rec.date,
+        period: rec.period,
+        projectName: rec.projectName,
+        grade: rec.grade,
+        status: rec.status,
+        labRoom: rec.labRoom,
+        supervisor: rec.supervisor,
+        memberEmails: rec.memberEmails,
+        isLabClass: isLabClassBlock_(rec),
+        impactType: impactType,
+        impactReason: reasons.join('; '),
+        defaultAction: 'NOTIFY'
+      });
+    }
+  });
+
+  return {
+    summary: {
+      totalProposedDates: normalized.length,
+      addedDates: dateChanges.filter(c => c.changeType === 'ADDED').length,
+      modifiedDates: dateChanges.filter(c => c.changeType === 'MODIFIED').length,
+      removedDates: dateChanges.filter(c => c.changeType === 'REMOVED').length,
+      impactedBookingCount: impactedBookings.length
+    },
+    dateChanges: dateChanges,
+    impactedBookings: impactedBookings
+  };
+}
+
+/**
+ * Applies Academic Calendar changes under ScriptLock with per-booking resolutions
+ * ('NOTIFY' | 'CLEAR' | 'NONE') and logs a before/after snapshot in Backend!StaffActivityAudit.
+ * @param {{ entries: Array<Object>, resolutions?: Object<string, string> }} payload
+ * @param {string} actorEmail
+ * @param {Object} roleInfo
+ * @returns {Object}
+ */
+function applyAcademicCalendarChanges_(payload, actorEmail, roleInfo) {
+  const normalized = normalizeAcademicCalendarEntries_(payload && payload.entries);
+  const resolutions = (payload && payload.resolutions && typeof payload.resolutions === 'object') ? payload.resolutions : {};
+
+  return withScriptLock_(15000, () => {
+    const studentSS = getStudentSS_();
+    const backendSS = getBackendSS_();
+    const beforeEntries = readAcademicCalendarTemp_(studentSS);
+    const preview = previewAcademicCalendarChanges_(normalized);
+
+    // 1. Update Student!Temp
+    let tempSheet = studentSS.getSheetByName('Temp');
+    if (!tempSheet) tempSheet = studentSS.insertSheet('Temp');
+    tempSheet.clear();
+    tempSheet.getRange(1, 1, 1, 3).setValues([['Date', 'DayType', 'BellSchedule']]).setFontWeight('bold');
+    const tempRows = normalized.map(e => [e.date, e.dayType, e.bellSchedule]);
+    if (tempRows.length > 0) {
+      tempSheet.getRange(2, 1, tempRows.length, 3).setValues(tempRows);
+      tempSheet.getRange(2, 1, tempRows.length, 1).setNumberFormat('yyyy-mm-dd');
+    }
+
+    // 2. Rebuild Student!Schedule from updated Temp
+    populateScheduleFromTemp_();
+
+    // 3. Process per-booking resolutions (NOTIFY / CLEAR / NONE)
+    const queueSheet = backendSS.getSheetByName('Queue');
+    const resolutionCounts = { notified: 0, cleared: 0, ignored: 0 };
+    const affectedSlots = [];
+
+    preview.impactedBookings.forEach(item => {
+      const action = String(resolutions[item.bookingId] || 'NONE').toUpperCase().trim();
+      if (action === 'NOTIFY') {
+        enqueueOutboxJob_(backendSS, {
+          bookingId: item.bookingId,
+          jobType: 'NOTIFY_CALENDAR_IMPACT',
+          dedupeKey: `CAL_IMPACT:${item.bookingId}:${Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmm')}`
+        });
+        resolutionCounts.notified++;
+      } else if (action === 'CLEAR' && queueSheet) {
+        const fresh = findQueueRowByBookingId_(queueSheet, item.bookingId);
+        if (fresh) {
+          const reasonMsg = `Cleared via Academic Calendar update: ${item.impactReason}`;
+          queueSheet.getRange(fresh.rowNum, QUEUE_COL.COL.APPROVAL_STATUS).setValue('REJECTED');
+          queueSheet.getRange(fresh.rowNum, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(reasonMsg));
+          if (fresh.docUrl) {
+            queueSheet.getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+            enqueueOutboxJob_(backendSS, {
+              bookingId: fresh.bookingId,
+              jobType: 'DOC_SYNC',
+              dedupeKey: `DOC_SYNC:${fresh.bookingId}:CAL_CLEAR`
+            });
+          }
+          appendAuditLogRow_(backendSS, actorEmail, {
+            bookingId: fresh.bookingId,
+            dateStr: fresh.date,
+            period: fresh.period,
+            projectName: fresh.projectName,
+            actionLabel: 'CALENDAR_IMPACT_CLEAR',
+            labRoom: fresh.labRoom,
+            supervisor: fresh.supervisor,
+            feedback: reasonMsg,
+            docUrl: fresh.docUrl,
+            tabTitle: fresh.tabTitle
+          });
+          affectedSlots.push({ dateStr: fresh.date, period: fresh.period });
+          resolutionCounts.cleared++;
+        }
+      } else {
+        resolutionCounts.ignored++;
+      }
+    });
+
+    // 4. Rebuild all Schedule slots for dates that still have active bookings
+    if (queueSheet && queueSheet.getLastRow() >= 2) {
+      const width = getQueueReadWidth_(queueSheet);
+      const qRows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+      qRows.forEach((r, idx) => {
+        const rec = parseQueueRow_(r, idx + 2);
+        if (rec.date && rec.period && rec.status !== 'REJECTED' && rec.status !== 'EXPIRED') {
+          affectedSlots.push({ dateStr: rec.date, period: rec.period });
+        }
+      });
+    }
+    if (affectedSlots.length > 0) {
+      rebuildScheduleSlotsBatch_(affectedSlots);
+    }
+
+    SpreadsheetApp.flush();
+
+    // 5. Record Admin activity audit snapshot
+    recordStaffActivityAudit_(backendSS, {
+      actorEmail: actorEmail,
+      action: 'ACADEMIC_CALENDAR_APPLY',
+      targetId: `TEMP_${normalized.length}_DAYS`,
+      before: { dateCount: beforeEntries.length, sample: beforeEntries.slice(0, 10) },
+      after: { dateCount: normalized.length, dateChanges: preview.dateChanges, resolutionCounts: resolutionCounts }
+    });
+    recordUsageStat_('ACADEMIC_CALENDAR_APPLY', 'AdminCalendar', `Updated ${normalized.length} dates; notified=${resolutionCounts.notified}, cleared=${resolutionCounts.cleared}`, (roleInfo && roleInfo.role) || 'Admin', actorEmail);
+
+    return {
+      appliedDates: normalized.length,
+      dateChanges: preview.dateChanges,
+      resolutionCounts: resolutionCounts
+    };
+  });
 }

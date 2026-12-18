@@ -845,6 +845,70 @@ function dispatchStudentClarificationEmail_(info) {
 }
 
 /**
+ * Dispatches an Academic Calendar Impact Notification email (v3.6.0) via Outbox.
+ * Uses MessageTemplates key EMAIL_CALENDAR_IMPACT_NOTICE and alias sender fallback.
+ * @param {Object} info
+ */
+function dispatchCalendarImpactEmail_(info) {
+  const cfg = getConfigMap_();
+  const portalUrl = getPortalWebAppUrl_(cfg);
+  const sig = buildPortalSignature_(portalUrl);
+  const directory = readSupervisorsDirectory_();
+
+  const recipientSet = new Set();
+  String(info.memberEmails || '')
+    .split(/[,;\n]/)
+    .map(e => e.trim().toLowerCase())
+    .filter(e => e && e.includes('@'))
+    .forEach(e => recipientSet.add(e));
+
+  const supEntry = findSupervisorDirectoryEntry_(info.supervisor, directory);
+  if (supEntry && supEntry.email) recipientSet.add(supEntry.email.toLowerCase());
+  const teacherEntry = findSupervisorDirectoryEntry_(info.teacher, directory);
+  if (teacherEntry && teacherEntry.email) recipientSet.add(teacherEntry.email.toLowerCase());
+
+  if (recipientSet.size === 0) {
+    const fallbackAlias = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim().toLowerCase();
+    if (fallbackAlias) recipientSet.add(fallbackAlias);
+  }
+  const recipients = Array.from(recipientSet);
+  if (recipients.length === 0) return;
+
+  const tpl = (typeof resolveMessageTemplate_ === 'function')
+    ? resolveMessageTemplate_('EMAIL_CALENDAR_IMPACT_NOTICE', {
+        bookingId: info.bookingId || '',
+        projectName: info.projectName || '',
+        date: info.dateStr || '',
+        period: info.period || '',
+        impactReason: info.impactReason || 'Academic calendar schedule changed',
+        labRoom: info.labRoom || 'TBD',
+        supervisor: info.supervisor || 'TALT'
+      })
+    : {
+        titleOrSubject: `[SciFairBooking] Schedule Update Impact: ${info.projectName || ''} (${info.dateStr || ''} ${info.period || ''})`,
+        body: `An academic calendar update affects your booking ${info.bookingId || ''} (${info.dateStr || ''} ${info.period || ''}): ${info.impactReason || 'Academic calendar schedule changed'}.`
+      };
+
+  const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId, false);
+  const plainBody =
+    `${tpl.body}\n\n` +
+    `Project: ${info.projectName || ''}\n` +
+    `Session: ${info.dateStr || ''} ${info.period || ''} (${info.labRoom || 'TBD'})\n` +
+    (portalCardUrl ? `Booking Card: ${portalCardUrl}\n\n` : '\n') +
+    sig.text;
+
+  const htmlBody = wrapEmailContainerHtml_(
+    `<p>${escapeEmailHtml_(tpl.body)}</p>` +
+    `<p style="margin:6px 0;"><strong>Project:</strong> ${escapeEmailHtml_(info.projectName || '')}<br>` +
+    `<strong>Session:</strong> ${escapeEmailHtml_((info.dateStr || '') + ' ' + (info.period || ''))} (${escapeEmailHtml_(info.labRoom || 'TBD')})</p>` +
+    (portalCardUrl ? `<p style="margin:12px 0;">${wrapHtmlLink_(portalCardUrl, 'Open Lab Booking Portal')}</p>` : '') +
+    sig.html
+  );
+
+  sendEmailWithAliasFallback_(recipients, tpl.titleOrSubject, plainBody, cfg, htmlBody);
+}
+
+/**
  * Daily 6:45 AM Morning Digest (Time-Driven Trigger Entry Point)
  * Sends strictly to Config!SENDER_ALIAS_EMAIL (talt.muids@mahidol.ac.th) on school days (Day A–E).
  * Includes only APPROVED (today), PENDING, and NEEDS CLARIFICATION student bookings (no Lab Classes).

@@ -1,6 +1,14 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.5.0`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.6.0`.
+
+---
+
+## 2026-12-18 — `v3.6.0`: Phase 4 Admin Calendar Manager, Lab Ops, Weekly Report, Governance & Accessibility
+- **Academic Calendar Manager & `Backend!StaffActivityAudit`:** Built Admin-only `apiGetAcademicCalendar()`, `apiPreviewAcademicCalendarChanges()`, and `apiApplyAcademicCalendarChanges()` with read-only Impact Preview detecting day-cycle lunch collisions (`BLK-` vs student `P4`/`P5`/`P6`) and bell-schedule period timing shifts, plus bulk/per-row resolution (`NOTIFY` via `Backend!Outbox` `NOTIFY_CALENDAR_IMPACT`, `CLEAR`, `NONE`) under `withScriptLock_()`. Added `Backend!StaffActivityAudit` with automatic PIN/token redaction (`redactAuditSensitiveFields_()`).
+- **26-Column Queue Parity Preserved (`Backend!BookingOps` & `Backend!BookingTemplates`):** Stored Day-of Prep/Cleanup/Check-In/Returned timestamps, `IncidentNote`, `SessionGroup`, and `OvernightHold` in dedicated lazy sheet `Backend!BookingOps` (joined onto bookings in `apiGetInitialAppData`) and reusable templates in `Backend!BookingTemplates`, keeping `Backend!Queue` strictly 26 columns (`A–Z`) with zero legacy test breakage.
+- **Equipment-Only Condition Tracking & Hazcard Auto-Suggest:** Added optional right-appended Equipment condition columns (`ConditionStatus`, `UnavailableQty`, `LastInspectedDate`, `MaintenanceNotes`) strictly ignoring Chemical rows (no chemical expiry/lot tracking), and optional chemical risk auto-suggest columns (`Default_Hazards`, `Default_Control_Measures`, `Default_Disposal`) with instant Risk Assessment auto-population.
+- **Weekly Report, Governance & Single-Language WCAG Pass:** Added weekly-only `apiGetWeeklyReport()`, Admin-only `apiTermRolloverArchive()` (preview + `ARCHIVE_TERM` confirmation + optional PDPA redaction), `apiGetSystemHealth()`, role-isolated `apiGetNotifications()`, and a complete WCAG accessibility pass (`lang="en"`, modal `role="dialog"` + focus trap + no accidental backdrop close on review/edit forms, `role="tablist"`, `<label for>`, keyboard-enabled controls, `scrollIntoView()`, non-color status cues, `44×44px` mobile targets, zero backticks / raw closing tags / `alert()` / `confirm()`, zero Bilingual toggle).
 
 ---
 

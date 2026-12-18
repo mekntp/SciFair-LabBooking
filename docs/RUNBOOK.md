@@ -92,3 +92,13 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
    - Production `/exec`: `https://script.google.com/a/macros/mahidol.ac.th/s/<PRODUCTION_DEPLOYMENT_ID>/exec`
 2. **Local Code Rollback:** `git checkout v3.2.5` or copy frozen snapshot from `Archive/v3.2.5/` before running `clasp push --force`.
 3. **Spreadsheet Data Recovery:** Restore pre-cutover Google Drive copies of Student View & Backend workbooks.
+
+---
+
+## 7. End-of-Term Rollover & PDPA Archive Procedure (`v3.6.0`, Admin-Only)
+
+1. **Backup First:** Make a dated Google Drive copy of both Workbook A (`STUDENT_SHEET_ID`) and Workbook B (`BACKEND_SHEET_ID`).
+2. **Open Calendar & Audit Tab:** Sign in as `Admin` (`nattapat.poo@mahidol.ac.th`) and open **Calendar & Audit** (`navCalendarBtn`).
+3. **Preview Rollover:** In the **Term Rollover & PDPA Archive** panel, choose the **Cutoff Date** (`yyyy-MM-dd`), keep **Redact Student Emails (PDPA)** checked (replaces archived `Member Emails` and `Members` with `[REDACTED_PDPA]`), and click **🔍 Preview Rollover** (`apiTermRolloverArchive({ mode: 'PREVIEW', ... })`).
+4. **Confirm & Execute:** Verify the eligible row count, type the exact confirmation phrase `ARCHIVE_TERM`, and click **🗄️ Execute Archive Rollover**.
+5. **Verify Audit Trail:** Confirm the new `Archive_<yyyyMMdd-HHmmss>` sheet exists in Workbook B (`BACKEND_SHEET_ID`), archived rows are removed from active `Queue`, and a `TERM_ROLLOVER_ARCHIVE` snapshot appears in `Backend!StaffActivityAudit`.

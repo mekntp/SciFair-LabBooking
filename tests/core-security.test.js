@@ -503,7 +503,10 @@ function runCoreSecurityTests() {
       'apiSubmitStudentClarification', 'apiSubmitChemicalPrepBatch', 'apiUpdateChemicalPrepBatch', 'apiCleanupDummyTestData',
       'apiAdminExportDataCategory', 'apiAdminPreviewImportData', 'apiAdminCommitImportData',
       'apiKickOutbox', 'apiRetryBookingSync',
-      'apiGetMessageTemplates', 'apiSaveMessageTemplate', 'apiGetStaffDashboardSummary'
+      'apiGetMessageTemplates', 'apiSaveMessageTemplate', 'apiGetStaffDashboardSummary',
+      'apiGetAcademicCalendar', 'apiPreviewAcademicCalendarChanges', 'apiApplyAcademicCalendarChanges',
+      'apiUpdateBookingDayOfOps', 'apiSaveBookingTemplate', 'apiUpdateEquipmentCondition',
+      'apiGetWeeklyReport', 'apiTermRolloverArchive', 'apiGetSystemHealth', 'apiGetNotifications'
     ]);
     const staffMenuOpsAllowlist = new Set([
       'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
