@@ -586,10 +586,15 @@
     );
     if (!ok) return;
 
+    const slotRec = (window.SLOT_DETAIL_CURRENT && Number(window.SLOT_DETAIL_CURRENT.rowNum) === Number(rowNum))
+      ? window.SLOT_DETAIL_CURRENT
+      : ((APP_DATA.myBookings || []).concat(APP_DATA.activeBookings || [], APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum)) || null);
+    const bookingId = slotRec && slotRec.bookingId ? String(slotRec.bookingId).trim() : '';
+
     setGlobalLoading(true, 'Cancelling Booking...', 'Releasing slot and inventory');
     const cancelBtn = document.getElementById('slotCancelBookingBtn');
     const exec = withButtonLock(cancelBtn, 'Cancelling...', () =>
-      callServer('apiStudentCancelBooking', { rowNum: Number(rowNum), reason: 'Cancelled via Student Portal' })
+      callServer('apiStudentCancelBooking', { rowNum: Number(rowNum), bookingId: bookingId, reason: 'Cancelled via Student Portal' })
     );
     exec.then(res => {
       setGlobalLoading(false);
@@ -613,6 +618,7 @@
     closeSlotModal();
     switchTab('studentTab', document.getElementById('navBookBtn'));
     window.STUDENT_EDIT_ROW_NUM = Number(rowNum);
+    window.STUDENT_EDIT_BOOKING_ID = String(b.bookingId || '').trim();
 
     const banner = document.getElementById('studentEditBanner');
     const bannerTxt = document.getElementById('studentEditBannerText');
@@ -873,11 +879,16 @@
       return;
     }
 
+    const slotRec = (window.SLOT_DETAIL_CURRENT && Number(window.SLOT_DETAIL_CURRENT.rowNum) === Number(rowNum))
+      ? window.SLOT_DETAIL_CURRENT
+      : ((APP_DATA.myBookings || []).concat(APP_DATA.activeBookings || [], APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(rowNum)) || null);
+    const bookingId = slotRec && slotRec.bookingId ? String(slotRec.bookingId).trim() : '';
+
     const btn = document.getElementById('clarifySubmitBtn');
     showGlobalSpinner('Submitting Clarification...', 'Updating booking status, Google Doc tab & notifying Staff...');
 
     withButtonLock(btn, 'Submitting...', () =>
-      callServer('apiSubmitStudentClarification', { rowNum: Number(rowNum), itemAnswers: itemAnswers, clarificationNote: note })
+      callServer('apiSubmitStudentClarification', { rowNum: Number(rowNum), bookingId: bookingId, itemAnswers: itemAnswers, clarificationNote: note })
     ).then(res => {
       hideGlobalSpinner();
       if (res && res.ok) {

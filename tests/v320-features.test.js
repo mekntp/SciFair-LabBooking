@@ -703,7 +703,7 @@ function makeClientVm() {
     assert.throws(() => envAuthErr.sandbox.authorizeGmailAliasOnce(), /Authorization required/, 'authorizeGmailAliasOnce must remain uncaught');
 
     const env1 = loadGasEnv();
-    assert.match(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, /^v3\.3\./);
+    assert.match(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
     const authRes = env1.sandbox.authorizeGmailAliasOnce();
     assert(authRes.ok && authRes.aliases.includes('talt.muids@mahidol.ac.th'));
 
@@ -853,6 +853,7 @@ function makeClientVm() {
 
     const ansRes = envStu.sandbox.apiSubmitStudentClarification({
       rowNum: 2,
+      bookingId: String(envStu.sheetsData.Queue[1][0]),
       itemAnswers: [
         { key: 'eq:0', label: 'Equipment #1: [Prep] Autoclave (Qty: 1)', answer: 'Yes, 500 mL Pyrex bottle fits.' },
         { key: 'proc', label: 'Experiment Procedure', answer: '15 psi for 15 min.' }
@@ -961,6 +962,7 @@ function makeClientVm() {
     // 2. Student Edit -> Google Chat Space card + Student email ONLY (no TALT email)
     const editRes = envStu.sandbox.apiStudentUpdateBooking({
       rowNum: 2,
+      bookingId: String(envStu.sheetsData.Queue[1][0]),
       equipment: [{ fromLab: 'Yes', name: '[Prep] Autoclave', qty: 1 }],
       chemicals: [],
       procedure: 'Updated sterilization procedure',
@@ -979,7 +981,7 @@ function makeClientVm() {
     assert.strictEqual(envStu.sentChats[1].payload.cardsV2[0].card.header.title, '✏️ Booking Updated');
 
     // 3. Student Cancel -> Google Chat Space card + Student email ONLY (no TALT email)
-    const cancelRes = envStu.sandbox.apiStudentCancelBooking({ rowNum: 2, reason: 'Schedule conflict' });
+    const cancelRes = envStu.sandbox.apiStudentCancelBooking({ rowNum: 2, bookingId: String(envStu.sheetsData.Queue[1][0]), reason: 'Schedule conflict' });
     assert.strictEqual(cancelRes.ok, true, cancelRes.message);
     assert.strictEqual(envStu.sheetsData.Queue[1][11], 'REJECTED');
     assert.strictEqual(envStu.sentGmail.length, 2, 'Student cancel notifies student only');
@@ -1004,10 +1006,8 @@ function makeClientVm() {
     assert(blkCard.sections[0].widgets[1].textParagraph.text.includes('Chem Lab 2'));
     assert(blkCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('https://script.google.com/'));
 
-    const saveBadRes = envStaff.sandbox.apiAdminSaveGChatWebhook('https://evil.example.com/hook');
-    assert.strictEqual(saveBadRes.ok, false, 'Non-Google-Chat webhook URL must be rejected');
-    const saveOkRes = envStaff.sandbox.apiAdminSaveGChatWebhook('https://chat.googleapis.com/v1/spaces/NEWSPACE/messages?key=k&token=t');
-    assert.strictEqual(saveOkRes.ok, true, saveOkRes.message);
+    assert.strictEqual(typeof envStaff.sandbox.apiAdminSaveGChatWebhook, 'undefined', 'Dead apiAdminSaveGChatWebhook RPC must be removed');
+    envStaff.sandbox.PropertiesService.getScriptProperties().setProperty('GCHAT_TALT_WEBHOOK_URL', 'https://chat.googleapis.com/v1/spaces/NEWSPACE/messages?key=k&token=t');
     const pingRes = envStaff.sandbox.apiAdminTestGChatWebhook();
     assert.strictEqual(pingRes.ok, true, pingRes.message);
     assert.strictEqual(envStaff.sentChats[1].url, 'https://chat.googleapis.com/v1/spaces/NEWSPACE/messages?key=k&token=t');

@@ -2,13 +2,36 @@
   /**
    * @file Script_BookingForm.html
    * @purpose Project/date/period dropdowns, live stock checks, Equipment/Chemical row builders, CLEAPSS concentration limits & grade gating, deterministic apparatus warnings, Autoclave rules, Wed P8 confirm, Auto-Save Draft, Book Again prefill, and submit/edit handlers.
-   * @exports isClientLabRequest, normalizeClientConcUnit, convertClientConc, formatCompactClientNum, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, getBookingDraftStorageKey, updateDraftBanner, saveFormDraftNow, scheduleFormDraftSave, restoreFormDraftIfAvailable, clearFormDraft, initBookingDraftListeners, onProjectChange, refreshChemicalPickerCatalogForProject, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, stripAutoclavePrefix, isAutoclaveName, extractAutoclavePurpose, resolveClientStockKey, buildInventoryPickerOptions, toggleAutoclaveTouchInfo, toggleFromLabTouchInfo, syncAutoclaveRowUI, syncEquipRowUnitUI, clearCarryForwardIfItemChanged, createEquipRowElement, addEquipRow, addEditEquipRow, onQuickPickEquip, toggleEquipInput, updateRowStockHint, onChemUnitSelectChange, createChemRowElement, addChemRow, addEditChemRow, onQuickPickChem, toggleChemInput, onChemStateChange, syncChemRowWithMeta, autoDetectChemState, validateChemRowUI, validateAllChemRowsInForm, toggleWedP8ProceedButton, isWednesdayShortP8Session, collectEquipRows, collectChemRows, checkBookingEquipmentCompleteness, duplicateBookingToForm, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit, addWasteRow, removeWasteRow, renderWasteTableRows, collectWasteRows, validateWasteRowsInForm, syncAutoclaveIncubatorFernBanner, collectRiskAssessmentRows, collectUnlistedLabRequests
+   * @exports generateBookingRequestId, resetBookingRequestId, getOrCreateBookingRequestId, isClientLabRequest, normalizeClientConcUnit, convertClientConc, formatCompactClientNum, findClientChemMeta, formatClientChemOptionLabel, getActiveProjectGradeNum, getBookingDraftStorageKey, updateDraftBanner, saveFormDraftNow, scheduleFormDraftSave, restoreFormDraftIfAvailable, clearFormDraft, initBookingDraftListeners, onProjectChange, refreshChemicalPickerCatalogForProject, populateBookingDateDropdown, onBookingDateChange, refreshSlotStock, stripAutoclavePrefix, isAutoclaveName, extractAutoclavePurpose, resolveClientStockKey, buildInventoryPickerOptions, toggleAutoclaveTouchInfo, toggleFromLabTouchInfo, syncAutoclaveRowUI, syncEquipRowUnitUI, clearCarryForwardIfItemChanged, createEquipRowElement, addEquipRow, addEditEquipRow, onQuickPickEquip, toggleEquipInput, updateRowStockHint, onChemUnitSelectChange, createChemRowElement, addChemRow, addEditChemRow, onQuickPickChem, toggleChemInput, onChemStateChange, syncChemRowWithMeta, autoDetectChemState, validateChemRowUI, validateAllChemRowsInForm, toggleWedP8ProceedButton, isWednesdayShortP8Session, collectEquipRows, collectChemRows, checkBookingEquipmentCompleteness, duplicateBookingToForm, cancelStudentEditMode, handleStudentSubmit, executeStudentBookingSubmission, showBookingResultModal, closeBookingResultModal, openWedP8ConfirmModal, closeWedP8ConfirmModal, confirmWedP8AndSubmit, addWasteRow, removeWasteRow, renderWasteTableRows, collectWasteRows, validateWasteRowsInForm, syncAutoclaveIncubatorFernBanner, collectRiskAssessmentRows, collectUnlistedLabRequests
    * @dependencies Script_State.html, Script_CalendarViews.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.4.0)
    */
 
   let DRAFT_SAVE_TIMER = null;
   let DRAFT_LISTENERS_ATTACHED = false;
+
+  function generateBookingRequestId() {
+    if (typeof window !== 'undefined' && window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function resetBookingRequestId() {
+    if (typeof window !== 'undefined') {
+      window.CURRENT_BOOKING_REQUEST_ID = '';
+    }
+  }
+
+  function getOrCreateBookingRequestId() {
+    if (typeof window !== 'undefined') {
+      if (!window.CURRENT_BOOKING_REQUEST_ID) {
+        window.CURRENT_BOOKING_REQUEST_ID = generateBookingRequestId();
+      }
+      return window.CURRENT_BOOKING_REQUEST_ID;
+    }
+    return generateBookingRequestId();
+  }
 
   function isClientLabRequest(rawVal) {
     const v = String(rawVal || '').trim().toLowerCase();
@@ -216,6 +239,7 @@
   }
 
   function scheduleFormDraftSave() {
+    resetBookingRequestId();
     if (window.STUDENT_EDIT_ROW_NUM || isObserverView()) return;
     if (DRAFT_SAVE_TIMER && typeof clearTimeout === 'function') clearTimeout(DRAFT_SAVE_TIMER);
     if (typeof setTimeout === 'function') {
@@ -226,6 +250,7 @@
   }
 
   function clearFormDraft(silent) {
+    resetBookingRequestId();
     const key = getBookingDraftStorageKey();
     try {
       if (key && typeof localStorage !== 'undefined') localStorage.removeItem(key);
@@ -352,6 +377,7 @@
   }
 
   function onProjectChange() {
+    resetBookingRequestId();
     const projSel = document.getElementById('projectSelect');
     const idx = projSel ? projSel.value : '';
     const proj = APP_DATA.projects ? APP_DATA.projects[idx] : null;
@@ -1346,6 +1372,8 @@
 
   function cancelStudentEditMode() {
     window.STUDENT_EDIT_ROW_NUM = null;
+    window.STUDENT_EDIT_BOOKING_ID = '';
+    resetBookingRequestId();
     const banner = document.getElementById('studentEditBanner');
     if (banner && banner.classList) banner.classList.add('hidden');
     const dateSel = document.getElementById('dateSelect');
@@ -1451,16 +1479,21 @@
       wasteDisposalItems: wasteCheck.items,
       notes: document.getElementById('notesField').value,
       riskAssessment: collectRiskAssessmentRows('#riskAssessmentBody'),
-      sourceBookingId: (document.getElementById('sourceBookingIdField') ? document.getElementById('sourceBookingIdField').value : '').trim()
+      sourceBookingId: (document.getElementById('sourceBookingIdField') ? document.getElementById('sourceBookingIdField').value : '').trim(),
+      requestId: window.STUDENT_EDIT_ROW_NUM ? '' : getOrCreateBookingRequestId()
     };
 
     const continueSubmission = function() {
       if (window.STUDENT_EDIT_ROW_NUM) {
         const btn = document.getElementById('submitBtn');
+        const editRowNum = Number(window.STUDENT_EDIT_ROW_NUM);
+        const fallbackRec = (APP_DATA.myBookings || []).concat(APP_DATA.activeBookings || [], APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === editRowNum);
+        const editBookingId = String(window.STUDENT_EDIT_BOOKING_ID || (fallbackRec && fallbackRec.bookingId) || '').trim();
         setGlobalLoading(true, 'Saving Booking Changes...', 'Updating Queue, Doc & sending diff email');
         withButtonLock(btn, 'Saving Changes...', () =>
           callServer('apiStudentUpdateBooking', {
-            rowNum: Number(window.STUDENT_EDIT_ROW_NUM),
+            rowNum: editRowNum,
+            bookingId: editBookingId,
             equipment: equipment,
             chemicals: chemicals,
             procedure: payload.procedure,
@@ -1525,6 +1558,9 @@
   }
 
   function executeStudentBookingSubmission(payload) {
+    if (payload && !payload.requestId) {
+      payload.requestId = getOrCreateBookingRequestId();
+    }
     const btn = document.getElementById('submitBtn');
     showGlobalSpinner('Submitting Lab Booking...', 'Generating Google Doc tab & reserving slot stock');
 
@@ -1533,6 +1569,7 @@
     ).then(res => {
       hideGlobalSpinner();
       if (res && res.ok) {
+        resetBookingRequestId();
         const bookingId = (res.data && res.data.bookingId) || res.bookingId;
         const docUrl = (res.data && res.data.docUrl) || res.docUrl;
         const tabTitle = (res.data && res.data.tabTitle) || '';

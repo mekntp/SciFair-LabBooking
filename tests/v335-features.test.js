@@ -196,7 +196,8 @@ function loadV335GasEnv(opts = {}) {
     PROPOSAL_GENERATOR_SHEET_ID: 'PRP_ID',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/DEV/dev',
     SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
-    ADMIN_GATEWAY_PIN: '9999'
+    ADMIN_GATEWAY_PIN: '9999',
+    GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
   };
 
   const sandbox = {
@@ -283,26 +284,26 @@ function runV335Tests() {
     const bulkAppRes = env.sandbox.apiBulkManageBookingLogs({ action: 'APPROVED', rowNums: [2] });
     assert.strictEqual(bulkAppRes.ok, false, 'Bulk Approve must be rejected');
 
-    const delStuRes = env.sandbox.apiBulkManageBookingLogs({ action: 'DELETE_FROM_LOGS', rowNums: [2], adminPin: '9999' });
+    const delStuRes = env.sandbox.apiBulkManageBookingLogs({ action: 'DELETE_FROM_LOGS', bookingIds: ['t.stu1'], rowNums: [2], adminPin: '9999' });
     assert.strictEqual(delStuRes.ok, false, 'Deleting student bookings must be rejected even with PIN');
 
-    const assignStuRes = env.sandbox.apiBulkManageBookingLogs({ action: 'ASSIGN_TALT', rowNums: [2], supervisor: 'Mr.Mek' });
+    const assignStuRes = env.sandbox.apiBulkManageBookingLogs({ action: 'ASSIGN_TALT', bookingIds: ['t.stu1'], rowNums: [2], supervisor: 'Mr.Mek' });
     assert.strictEqual(assignStuRes.ok, false, 'Bulk Assign TALT applies to BLK- Lab Classes only');
 
-    const badPinDel = env.sandbox.apiBulkManageBookingLogs({ action: 'DELETE_FROM_LOGS', rowNums: [3], adminPin: '0000' });
+    const badPinDel = env.sandbox.apiBulkManageBookingLogs({ action: 'DELETE_FROM_LOGS', bookingIds: ['BLK-01'], rowNums: [3], adminPin: '0000' });
     assert.strictEqual(badPinDel.ok, false, 'Delete Lab Class requires valid Admin PIN');
 
-    const assignOk = env.sandbox.apiBulkManageBookingLogs({ action: 'ASSIGN_TALT', rowNums: [3], supervisor: 'Mek' });
+    const assignOk = env.sandbox.apiBulkManageBookingLogs({ action: 'ASSIGN_TALT', bookingIds: ['BLK-01'], rowNums: [3], supervisor: 'Mek' });
     assert.strictEqual(assignOk.ok, true, assignOk.message);
     assert.strictEqual(env.backendSheets.Queue._rows[2][10], 'Mr.Mek');
 
-    const bulkRejOk = env.sandbox.apiBulkManageBookingLogs({ action: 'REJECT', rowNums: [2], feedback: 'Cancelled bulk test' });
+    const bulkRejOk = env.sandbox.apiBulkManageBookingLogs({ action: 'REJECT', bookingIds: ['t.stu1'], rowNums: [2], feedback: 'Cancelled bulk test' });
     assert.strictEqual(bulkRejOk.ok, true, bulkRejOk.message);
     assert.strictEqual(env.backendSheets.Queue._rows[1][11], 'REJECTED');
     assert.strictEqual(env.sentEmails.length, 0, 'Bulk actions must send 0 emails');
     assert.strictEqual(env.sentChats.length, 0, 'Bulk actions must send 0 Space messages');
 
-    const delBlkOk = env.sandbox.apiBulkManageBookingLogs({ action: 'DELETE_FROM_LOGS', rowNums: [3], adminPin: '9999' });
+    const delBlkOk = env.sandbox.apiBulkManageBookingLogs({ action: 'DELETE_FROM_LOGS', bookingIds: ['BLK-01'], rowNums: [3], adminPin: '9999' });
     assert.strictEqual(delBlkOk.ok, true, delBlkOk.message);
     assert.strictEqual(env.backendSheets.Queue._rows.length, 2, 'Only BLK- row deleted; student row preserved');
   });
@@ -314,13 +315,13 @@ function runV335Tests() {
     const env = loadV335GasEnv({ queueRows: [header, stuRow, blkRow] });
 
     const conflictRes = env.sandbox.apiProcessTaltDecision({
-      rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mr.Mek', feedback: '', equipment: [], chemicals: []
+      rowNum: 2, bookingId: 't.stu1', status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mr.Mek', feedback: '', equipment: [], chemicals: []
     });
     assert.strictEqual(conflictRes.ok, false, 'TALT supervising BLK- class must be hard-blocked');
     assert(conflictRes.message.includes('Lab Class'));
 
     const okRes = env.sandbox.apiProcessTaltDecision({
-      rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Ms.Fern', feedback: '', equipment: [], chemicals: []
+      rowNum: 2, bookingId: 't.stu1', status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Ms.Fern', feedback: '', equipment: [], chemicals: []
     });
     assert.strictEqual(okRes.ok, true, okRes.message);
   });
@@ -368,6 +369,7 @@ function runV335Tests() {
     const envStaff = loadV335GasEnv({ queueRows: env.backendSheets.Queue._rows });
     const decRes = envStaff.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: subRes.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Ms.Fern',
@@ -397,7 +399,7 @@ function runV335Tests() {
     assert.strictEqual(env.backendSheets.Queue._rows[1][11], 'EXPIRED', 'Past-date NEEDS CLARIFICATION must transition to EXPIRED');
     assert.strictEqual(initRes.data.clarificationCount, 0, 'Expired row must not count in clarificationCount');
 
-    const relRes = env.sandbox.apiManageLabClassBlock({ rowNum: 3, action: 'release', reason: 'Holiday' });
+    const relRes = env.sandbox.apiManageLabClassBlock({ rowNum: 3, bookingId: 'BLK-01', action: 'release', reason: 'Holiday' });
     assert.strictEqual(relRes.ok, true);
     assert(env.backendSheets.Queue._rows[2][15].includes('Lab Class released by Mr.Mek'), 'Release note must use display name, not email');
     assert(!env.backendSheets.Queue._rows[2][15].includes('@'));
@@ -639,7 +641,7 @@ function runV335Tests() {
     assert(elements['riskAssessmentBody'].innerHTML.includes('risk-topic-sub') && elements['riskAssessmentBody'].innerHTML.includes('risk-topic-example'));
     assert(elements['riskAssessmentBody'].innerHTML.includes('Sharps &amp; Glassware Hazards'));
     const logsBodyHtml = elements['allBookingsLogBody'].innerHTML;
-    assert(logsBodyHtml.includes('log-cell-clamp') && logsBodyHtml.includes('Details') && logsBodyHtml.includes("openObserverQueueDetail(2, 'chemicals')"));
+    assert(logsBodyHtml.includes('log-cell-clamp') && logsBodyHtml.includes('Details') && logsBodyHtml.includes('data-action="open-observer-detail"') && logsBodyHtml.includes('data-rownum="2"') && logsBodyHtml.includes('data-focus="chemicals"'));
     assert(vm.runInContext("getTutorialLocalStorageKey('student')", cSandbox).startsWith('scifair_tut_v2:'));
     assert(vm.runInContext('TUTORIAL_STEPS_BY_TRACK.staff.some(s => s.tabId === "chemPrepTab")', cSandbox), 'Staff tutorial must include Chemical Prep step');
     assert(vm.runInContext('TUTORIAL_STEPS_BY_TRACK.student.some(s => s.targetSelector === "#riskAssessmentSectionWrap")', cSandbox), 'Student tutorial must include Risk Assessment step');
@@ -1158,6 +1160,7 @@ function runV335Tests() {
     // Approving 2nd team into Bio Lab 2 P8 (cap=1, already has 1 approved) triggers needsConfirm with Partial P8 Cap note
     const decRes = env.sandbox.apiProcessTaltDecision({
       rowNum: 3,
+      bookingId: String(qRows[2][0]),
       status: 'APPROVED',
       labRoom: 'Bio Lab 2',
       supervisor: 'Mr.Mek',
@@ -1169,6 +1172,7 @@ function runV335Tests() {
     // 4. Bulk Assign TALT must reject partial P8 setup blocks
     const bulkSupRes = env.sandbox.apiBulkManageBookingLogs({
       action: 'ASSIGN_TALT',
+      bookingIds: [String(p8Row[0])],
       rowNums: [p8RowNum],
       supervisor: 'Mr.Mek'
     });

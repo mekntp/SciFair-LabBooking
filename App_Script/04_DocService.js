@@ -57,16 +57,20 @@ function formatBookingDisplayDate_(dateStr) {
 }
 
 /**
- * Extracts Google Doc ID and optional ?tab= ID from a Google Doc URL.
+ * Extracts Google Doc ID and optional ?tab= ID strictly from a canonical Google Docs URL.
+ * Rejects non-Google-Docs origins and non-document Drive paths.
  * @param {string} docUrl
  * @returns {{ docId: string, tabId: string }}
  */
 function extractDocAndTabIdFromUrl_(docUrl) {
   const urlStr = String(docUrl || '').trim();
-  const docMatch = urlStr.match(/[-\w]{25,}/);
-  const tabMatch = urlStr.match(/[?&]tab=([^&#]+)/);
+  const docMatch = urlStr.match(/^https:\/\/docs\.google\.com\/document\/d\/([A-Za-z0-9_-]{25,})(?:[/?#]|$)/);
+  if (!docMatch) {
+    return { docId: '', tabId: '' };
+  }
+  const tabMatch = urlStr.match(/[?&]tab=([A-Za-z0-9._-]+)/);
   return {
-    docId: docMatch ? docMatch[0] : '',
+    docId: docMatch[1],
     tabId: tabMatch ? tabMatch[1] : ''
   };
 }
@@ -1050,7 +1054,15 @@ function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
       }
     });
 
-    const missing = [...targets].filter(email => !existingSet.has(email.toLowerCase()));
+    const missing = [...targets].filter(email => {
+      const norm = String(email || '').toLowerCase().trim();
+      if (!norm || existingSet.has(norm)) return false;
+      if (typeof isEmailAllowed_ !== 'function' || !isEmailAllowed_(norm)) {
+        Logger.log(`[DocService] Blocked silent Doc share for disallowed domain/email: ${norm}`);
+        return false;
+      }
+      return true;
+    });
     if (missing.length === 0) return;
 
     const useSilentDriveApi = typeof Drive !== 'undefined' && Drive.Permissions && typeof Drive.Permissions.create === 'function';

@@ -510,14 +510,15 @@ function runV312Tests() {
     }
   }
 
-  test('TC-V312-01', 'appsscript.json includes mail.google.com + gmail.send and APP_VERSION is v3.2.0a', () => {
+  test('TC-V312-01', 'appsscript.json includes mail.google.com + script.send_mail (omits gmail.send) and APP_VERSION is semver', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(APP_SCRIPT_DIR, 'appsscript.json'), 'utf8'));
     const scopes = new Set(manifest.oauthScopes || []);
-    assert(scopes.has('https://www.googleapis.com/auth/gmail.send'), 'Missing gmail.send scope');
+    assert(!scopes.has('https://www.googleapis.com/auth/gmail.send'), 'Redundant gmail.send scope must be omitted');
     assert(scopes.has('https://mail.google.com/'), 'Missing mail.google.com scope for Send-As alias');
+    assert(scopes.has('https://www.googleapis.com/auth/script.send_mail'), 'Missing script.send_mail scope for MailApp fallback');
     const env = makeV312TestEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.match(cfgObj.APP_VERSION, /^v3\.3\./);
+    assert.match(cfgObj.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
     env.sandbox.sendDailyTaltDigest();
   });
 
@@ -564,6 +565,7 @@ function runV312Tests() {
     // Now Edit the booking from Booking Logs adding a chemical -> restores Chemicals table from Master Template!
     const editRes = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: subRes.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mek',
@@ -714,6 +716,7 @@ function runV312Tests() {
     // Silent Edit on row 2
     const silentRes = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: 't.log1',
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Fay',
@@ -729,6 +732,7 @@ function runV312Tests() {
     // Diff Email Edit on row 2: change Supervisor & Equipment ONLY (Room & Status stay unchanged)
     const emailRes = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: 't.log1',
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Turner',
@@ -761,16 +765,16 @@ function runV312Tests() {
 
     // Wrong student blocked
     const envWrong = makeV312TestEnv({ activeEmail: 'student2@student.mahidol.ac.th', initialQueueRows: queueSeed });
-    const unauthRes = envWrong.sandbox.apiSubmitStudentClarification({ rowNum: 2, clarificationNote: 'I mean 0.5M' });
+    const unauthRes = envWrong.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: 'I mean 0.5M' });
     assert.strictEqual(unauthRes.ok, false);
     assert(unauthRes.message.includes('AUTH_DENIED'), 'Expected AUTH_DENIED, got: ' + unauthRes.message);
 
     // Authorized student succeeds
     const envStu = makeV312TestEnv({ activeEmail: 'student1@student.mahidol.ac.th', initialQueueRows: queueSeed });
-    const blankNoteRes = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, clarificationNote: '   ' });
+    const blankNoteRes = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: '   ' });
     assert.strictEqual(blankNoteRes.ok, false);
 
-    const clarOk = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, clarificationNote: 'Updated to 0.5M HCl (25mL).' });
+    const clarOk = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: 'Updated to 0.5M HCl (25mL).' });
     assert.strictEqual(clarOk.ok, true, clarOk.message);
 
     // Queue transitioned back to PENDING and appears in Admin pendingQueue!

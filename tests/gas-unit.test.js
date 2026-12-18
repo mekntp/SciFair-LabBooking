@@ -42,10 +42,7 @@ const serviceScopeMap = {
   'SpreadsheetApp': 'https://www.googleapis.com/auth/spreadsheets',
   'DocumentApp': 'https://www.googleapis.com/auth/documents',
   'DriveApp': 'https://www.googleapis.com/auth/drive',
-  'GmailApp': [
-    'https://mail.google.com/',
-    'https://www.googleapis.com/auth/gmail.send'
-  ],
+  'GmailApp': 'https://mail.google.com/',
   'MailApp': 'https://www.googleapis.com/auth/script.send_mail',
   'Session': 'https://www.googleapis.com/auth/userinfo.email',
   'ScriptApp': 'https://www.googleapis.com/auth/script.scriptapp',
@@ -57,13 +54,19 @@ const jsSource = fs.readdirSync(appDir)
   .map(f => fs.readFileSync(path.join(appDir, f), 'utf8'))
   .join('\n');
 
+const expectedAllowedScopes = new Set();
 for (const [svc, requiredScopes] of Object.entries(serviceScopeMap)) {
   if (new RegExp(`\\b${svc}\\b`).test(jsSource)) {
     const scopeList = Array.isArray(requiredScopes) ? requiredScopes : [requiredScopes];
     scopeList.forEach(reqScope => {
+      expectedAllowedScopes.add(reqScope);
       assert(scopes.has(reqScope), `Missing OAuth scope ${reqScope} for ${svc}`);
     });
   }
 }
-console.log('PASS: TC-OAUTH-009 All Workspace services have matching OAuth scopes in appsscript.json');
+assert.strictEqual(scopes.has('https://www.googleapis.com/auth/gmail.send'), false, 'Redundant gmail.send scope must be omitted when mail.google.com + script.send_mail are used');
+const unexpectedExtraScopes = [...scopes].filter(s => !expectedAllowedScopes.has(s));
+assert.deepStrictEqual(unexpectedExtraScopes, [], `Unexpected extra OAuth scopes in appsscript.json: ${unexpectedExtraScopes.join(', ')}`);
+console.log('PASS: TC-OAUTH-009 All Workspace services match exact least-privilege OAuth scopes in appsscript.json (no extra scopes)');
 require(path.resolve(__dirname, 'v331-features.test.js'));
+require(path.resolve(__dirname, 'v340-hardening.test.js'));

@@ -37,11 +37,11 @@ Execute `setupScriptProperties_({...})` once from the bound Backend Apps Script 
 - `TEST_DOC_ID` (`<TEST_SANDBOX_DOC_ID>`)
 - `PROPOSAL_GENERATOR_SHEET_ID` (`<PROPOSAL_GENERATOR_ID>`)
 - `WEBAPP_DEV_URL`, `SUPERADMIN_EMAIL`, `ADMIN_GATEWAY_PIN`, `SUPPORT_CONTACT_EMAIL`
-- Optional webhook secret: `GCHAT_TALT_WEBHOOK_URL` (also editable inside Stealth Admin Gateway for Staff)
+- Optional webhook secret: `GCHAT_TALT_WEBHOOK_URL` (stored exclusively in `ScriptProperties` — never in `Backend!Config`)
 
 Then hard-refresh the Apps Script Editor and run:
-1. `authorizeGmailAliasOnce()` — grants `https://mail.google.com/` + `gmail.send` for `talt.muids@mahidol.ac.th`.
-2. `testTaltChatWebhookOnce()` — verifies outgoing TALT Google Chat card delivery.
+1. `authorizeGmailAliasOnce()` (in `05_NotificationService.js`) — grants `https://mail.google.com/` + `https://www.googleapis.com/auth/script.send_mail` for `talt.muids@mahidol.ac.th`. *(Note: `https://www.googleapis.com/auth/gmail.send` was removed from `appsscript.json` in `v3.4.0`; pushing/deploying `v3.4.0` triggers a one-time OAuth re-consent prompt for the script owner.)*
+2. `testTaltChatWebhookOnce()` (in `05_NotificationService.js`) — verifies outgoing TALT Google Chat card delivery.
 
 ---
 
@@ -84,6 +84,6 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 ## 5. Rollback Procedure
 
 1. **Cloud Web App Instant Rollback:** Apps Script Editor -> **Deploy -> Manage deployments -> Edit** -> revert active deployment back to Version **`@5` (`v3.2.5 Stable`)**:
-   - Production `/exec`: `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`
+   - Production `/exec`: `https://script.google.com/a/macros/mahidol.ac.th/s/<PRODUCTION_DEPLOYMENT_ID>/exec`
 2. **Local Code Rollback:** `git checkout v3.2.5` or copy frozen snapshot from `Archive/v3.2.5/` before running `clasp push --force`.
 3. **Spreadsheet Data Recovery:** Restore pre-cutover Google Drive copies of Student View & Backend workbooks.

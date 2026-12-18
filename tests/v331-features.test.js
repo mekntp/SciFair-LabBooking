@@ -506,6 +506,7 @@ function runV331Tests() {
     chSaved[1].approval = 'Approved';
     const decRes = staffEnv.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: String(staffEnv.backendSheets['Queue']._rows[1][0]),
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mek',
@@ -961,13 +962,16 @@ function runV331Tests() {
     assert.strictEqual(deniedRes.code, 'AUTH_DENIED');
 
     caller = 'nattapat.poo@mahidol.ac.th';
-    const nonBlkRes = sandbox.apiManageLabClassBlock({ rowNum: 2, action: 'update', classTitle: 'Hijack', date: '2026-12-01', period: 'P5', labRoom: 'Bio Lab 1' });
+    const stuBookingId = String(backendSheets['Queue']._rows[1][0]);
+    const blkBookingId = String(backendSheets['Queue']._rows[blkRowNum - 1][0]);
+    const nonBlkRes = sandbox.apiManageLabClassBlock({ rowNum: 2, bookingId: stuBookingId, action: 'update', classTitle: 'Hijack', date: '2026-12-01', period: 'P5', labRoom: 'Bio Lab 1' });
     assert.strictEqual(nonBlkRes.ok, false);
     assert(nonBlkRes.message.includes('BLK-'), nonBlkRes.message);
 
     // Update & reschedule BLK slot from Dec 01 P5 -> Dec 02 Wed P8 (auto maps to P8 (30min))
     const updRes = sandbox.apiManageLabClassBlock({
       rowNum: blkRowNum,
+      bookingId: blkBookingId,
       action: 'update',
       classTitle: 'AP Bio Enzyme Lab',
       date: '2026-12-02',
@@ -1031,7 +1035,7 @@ function runV331Tests() {
     assert(h.elements['allBookingsLogBody'].innerHTML.includes('openLabClassManageModal(3)'));
 
     // Release BLK slot -> Schedule returns OPEN and stock is freed
-    const relRes = sandbox.apiManageLabClassBlock({ rowNum: blkRowNum, action: 'release', reason: 'Class cancelled' });
+    const relRes = sandbox.apiManageLabClassBlock({ rowNum: blkRowNum, bookingId: blkBookingId, action: 'release', reason: 'Class cancelled' });
     assert.strictEqual(relRes.ok, true, relRes.message);
     assert.strictEqual(studentSheets['Schedule'].getDataRange().getValues()[2][5], 'OPEN');
   });

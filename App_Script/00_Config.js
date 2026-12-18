@@ -88,23 +88,21 @@ function setupScriptProperties_(configObj) {
 }
 
 /**
- * Resolves the TALT Google Chat Space Incoming Webhook URL from ScriptProperties
- * (with optional Config sheet fallback). Returns empty string if unconfigured.
- * @param {Object} [cfg]
+ * Resolves the TALT Google Chat Space Incoming Webhook URL strictly from ScriptProperties.
+ * Never falls back to the Config sheet. Returns empty string if unconfigured.
  * @returns {string}
  */
-function getTaltChatWebhookUrl_(cfg) {
+function getTaltChatWebhookUrl_() {
   try {
     const propVal = PropertiesService.getScriptProperties().getProperty('GCHAT_TALT_WEBHOOK_URL');
     if (propVal && String(propVal).trim()) return String(propVal).trim();
   } catch (e) {}
-  const fromCfg = cfg && cfg.GCHAT_TALT_WEBHOOK_URL ? String(cfg.GCHAT_TALT_WEBHOOK_URL).trim() : '';
-  return fromCfg;
+  return '';
 }
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.3.8',
+  APP_VERSION: 'v3.4.0',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -167,6 +165,29 @@ const ECOSYSTEM_CONFIG = {
   CACHE_KEY_CONFIG: 'CONFIG_MAP_V30',
   CACHE_KEY_TUTORIAL: 'TUTORIAL_STATUS_MAP_V335B',
   CACHE_TTL_SECONDS: 21600, // 6 Hours
+  ALLOWED_HAZCARD_HOSTS: [
+    'science.cleapss.org.uk',
+    'www.cleapss.org.uk',
+    'cleapss.org.uk',
+    'drive.google.com',
+    'docs.google.com',
+    'pubchem.ncbi.nlm.nih.gov'
+  ],
+  INPUT_LIMITS: {
+    MAX_SHEET_CELL_CHARS: 45000,
+    MAX_PROCEDURE_CHARS: 12000,
+    MAX_NOTES_CHARS: 4000,
+    MAX_FEEDBACK_CHARS: 4000,
+    MAX_CLARIFICATION_ITEMS: 25,
+    MAX_CLARIFICATION_ANSWER_CHARS: 2000,
+    MAX_WASTE_ROWS: 25,
+    MAX_WASTE_FIELD_CHARS: 600,
+    MAX_EQUIPMENT_ITEMS: 40,
+    MAX_CHEMICAL_ITEMS: 40,
+    MAX_ITEM_NAME_CHARS: 200,
+    MAX_ITEM_REMARK_CHARS: 500,
+    MAX_RISK_FIELD_CHARS: 1500
+  },
   VOLUMETRIC_FLASK_SIZES: [10, 100, 250, 500, 1000],
   LAB_INVENTORY_NEW_COLS: [
     'Formula', 'Molar Mass', 'Max Conc. Value', 'Max Conc. Unit',
@@ -243,7 +264,7 @@ function getConfigMap_(forceRefresh = false) {
     const key = String(data[i][0] || '').trim();
     const val = String(data[i][1] || '').trim();
     const type = String(data[i][2] || 'STRING').toUpperCase().trim();
-    if (!key) continue;
+    if (!key || key === 'GCHAT_TALT_WEBHOOK_URL') continue;
 
     if (type === 'NUMBER') {
       configMap[key] = Number(val) || 0;
@@ -283,8 +304,7 @@ function createConfigSheetIfMissing_(backendSS) {
     ['SENDER_ALIAS_EMAIL', ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS, 'STRING', 'Gmail Send-As alias used for outgoing notifications', nowStr],
     ['WEBAPP_EXEC_URL', ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL, 'STRING', 'Production Web App /exec URL used in automated emails (falls back to /dev if blank)', nowStr],
     ['SUPERADMIN_EMAIL', ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL, 'STRING', 'Primary architect and emergency fallback email', nowStr],
-    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr],
-    ['GCHAT_TALT_WEBHOOK_URL', '', 'STRING', 'TALT Google Chat Space Webhook URL (or ScriptProperties fallback)', nowStr]
+    ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr]
   ];
 
   if (!sheet) {

@@ -2,17 +2,33 @@
   /**
    * @file Script_StaffWorkflows.html
    * @purpose Approval Queue (Staff review vs Teacher/HoD read-only View Details), Review Booking Form modal ("Does the lab have?" quick pills + TALT chemical dilution badge), Chemical Preparation Batch Tally & Flask Splitter, Curriculum Room Blocker, Booking Logs + status count pills + inline Edit modal, and Stats dashboard.
-   * @exports renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, setBlockSlotOpenSlots, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, syncManageBlkP8CapacityUI, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, formatLogItemsCompactCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable, populateBulkTaltSelect, toggleBookingLogRowSelection, toggleAllVisibleBookingLogs, clearSelectedBookingLogs, updateBulkToolbarSelectionUI, exportSelectedLogsJson, promptBulkInlineInput
+   * @exports ALLOWED_CLIENT_HAZCARD_HOSTS, isAllowedClientHazcardUrl, renderChemNameWithHazcard, setModalDocLinkBtn, renderApprovalQueue, computeSlotOccupancyCounts, getApprovalColorClass, syncApprovalSelectColor, buildItemApprovalSelectHtml, computeClientRevChemTaltBadgeHtml, toggleReviewClarifyInput, enterReviewClarifyMode, buildClarifyHistoryRowsHtml, exitReviewClarifyMode, setReviewModalBusy, onReviewSupRadioChange, onReviewLabHavePillClick, openReviewBookingModal, closeReviewBookingModal, submitReviewDecision, setBlockSlotOpenSlots, renderBlockSlots, addBlockEquipRow, submitRoomBlock, shiftBlockWeek, toggleBlockGridSlot, renderBlockWeekGrid, renderBookedLabClassList, previewAndMassEditSubject, syncManageBlkP8CapacityUI, addManageBlkEquipRow, openLabClassManageModal, closeLabClassManageModal, saveLabClassBlockChanges, releaseLabClassFromModal, releaseLabClassBlock, splitClientVolumetricFlasks, parseClientItemConcAndVol, calculateClientChemBatch, renderChemicalPrep, renderSingleChemPrepCardHtml, onChemPrepSelectionChange, submitChemicalPrepBatchFor, renderChemPrepStatsPanel, openChemPrepReceiptModalById, openChemPrepReceiptModal, closeChemPrepReceiptModal, renderStatsAndLogs, getStatusTagClass, formatLogItemsCell, formatLogItemsCompactCell, setLogStatusFilter, renderAllBookingsLogTable, filterLogsNeedClarification, resetBookingLogFilters, populateEditDropdowns, openEditBookingModal, closeEditBookingModal, collectEditBookingFormState, promptEditBookingEmailChoice, cancelEditEmailPrompt, saveEditBookingFromLog, renderAuditLogsTable, populateBulkTaltSelect, toggleBookingLogRowSelection, toggleAllVisibleBookingLogs, clearSelectedBookingLogs, updateBulkToolbarSelectionUI, exportSelectedLogsJson, promptBulkInlineInput, runBulkLogAction, findDelegatedStaffActionEl, readDataAttr, bindStaffWorkflowDelegation
    * @dependencies Script_State.html, Script_CalendarViews.html, Script_BookingForm.html
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.4.0)
    */
 
   // --- 4. Staff Approval Queue & Review Booking Form Modal ---
+  const ALLOWED_CLIENT_HAZCARD_HOSTS = [
+    'science.cleapss.org.uk',
+    'www.cleapss.org.uk',
+    'cleapss.org.uk',
+    'drive.google.com',
+    'docs.google.com',
+    'pubchem.ncbi.nlm.nih.gov'
+  ];
+
+  function isAllowedClientHazcardUrl(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    const m = s.match(/^https:\/\/([A-Za-z0-9.-]+)(?:\/[^\s<>"'\x60]*)?$/);
+    if (!m) return false;
+    return ALLOWED_CLIENT_HAZCARD_HOSTS.includes(m[1].toLowerCase());
+  }
+
   function renderChemNameWithHazcard(name, extraMeta) {
     const safeName = escapeHtml(name || '');
     const meta = extraMeta || (typeof findClientChemMeta === 'function' ? findClientChemMeta(name) : null);
     const url = meta && meta.hazcardUrl ? String(meta.hazcardUrl).trim() : '';
-    if (/^https?:\/\//i.test(url)) {
+    if (isAllowedClientHazcardUrl(url)) {
       return ("<a href=\"" + (escapeHtml(url)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Open CLEAPSS Hazcard\" style=\"color:#0369a1; text-decoration:underline; text-underline-offset:2px;\">" + (safeName) + "<\/a>");
     }
     return safeName;
@@ -150,8 +166,8 @@
     const noCls = (curVal === 'Bring own' || curVal === 'Declined') ? 'active-no' : '';
     const pillsHtml =
       "<div class=\"rev-lab-pills\" role=\"group\" aria-label=\"Does the lab have?\">" +
-        ("<button type=\"button\" class=\"rev-lab-pill " + (yesCls) + "\" data-have=\"Yes\" title=\"Yes \u2014 lab has stock (sets Approved)\" onclick=\"onReviewLabHavePillClick(this, 'Yes')\">Yes<\/button>") +
-        ("<button type=\"button\" class=\"rev-lab-pill " + (noCls) + "\" data-have=\"No\" title=\"" + (askedLab ? 'No extra stock \u2014 student brings own' : 'Student brings own') + "\" onclick=\"onReviewLabHavePillClick(this, 'No')\">No<\/button>") +
+        ("<button type=\"button\" class=\"rev-lab-pill " + (yesCls) + "\" data-have=\"Yes\" title=\"Yes \u2014 lab has stock (sets Approved)\" onclick=\"onReviewLabHavePillClick(this, this.getAttribute('data-have'))\">Yes<\/button>") +
+        ("<button type=\"button\" class=\"rev-lab-pill " + (noCls) + "\" data-have=\"No\" title=\"" + (askedLab ? 'No extra stock \u2014 student brings own' : 'Student brings own') + "\" onclick=\"onReviewLabHavePillClick(this, this.getAttribute('data-have'))\">No<\/button>") +
       "<\/div>";
     return pillsHtml + ("<select class=\"rev-item-approval " + (cls) + "\" onchange=\"syncApprovalSelectColor(this)\">") + opts.map(o =>
       ("<option value=\"" + (escapeHtml(o)) + "\" " + (o === curVal ? 'selected' : '') + ">" + (escapeHtml(o)) + "<\/option>")
@@ -329,7 +345,15 @@
       return ("\n        <label class=\"radio-pill\">\n          <input type=\"radio\" name=\"revRoom\" value=\"" + (escapeHtml(r)) + "\" " + (checked) + ">\n          <span>" + (escapeHtml(r)) + " " + (capTag) + "<\/span>\n        <\/label>\n      ");
     }).join('');
 
-    const taltList = APP_DATA.taltRadioOrder || ['Fern', 'Kris', 'Mek', 'Win', 'Mai'];
+    const taltList = (Array.isArray(APP_DATA.taltRadioOrder) && APP_DATA.taltRadioOrder.length > 0)
+      ? APP_DATA.taltRadioOrder
+      : (APP_DATA.supervisors || [])
+          .filter(s => {
+            const r = String(s.role || '').toUpperCase().trim();
+            return r === 'TA' || r === 'LABTECH' || r === 'ADMIN';
+          })
+          .map(s => String(s.name || s.displayName || '').trim())
+          .filter(Boolean);
     const teacherSupervisors = (APP_DATA.supervisors || []).filter(s => {
       const r = String(s.role || '').toUpperCase().trim();
       return r === 'TEACHER' || r === 'HOD';
@@ -409,7 +433,7 @@
         const qtyDisp = formatClientItemQtyWithUnit(eq, false);
         const cKey = ("eq_" + (idx));
         const label = ("Equipment: " + (eq.name) + " (" + (qtyDisp) + ")");
-        return ("\n          <tr data-idx=\"" + (idx) + "\" class=\"" + (rowClass) + "\">\n            <td>\n              " + (askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab<\/span>' : '<span class="txt-bring-own">No, Bring own<\/span>') + "\n              <div class=\"rev-item-avail-text " + (avail.cls) + "\" style=\"font-size:10.5px; margin-top:2px;\">" + (escapeHtml(avail.label)) + "<\/div>\n            <\/td>\n            <td><b>" + (escapeHtml(eq.name)) + "<\/b>" + (unlistedBadge) + (prevBadge) + "<\/td>\n            <td>" + (escapeHtml(qtyDisp)) + "<\/td>\n            <td>" + (buildItemApprovalSelectHtml(defApp, askedLab)) + "<\/td>\n            <td><input type=\"text\" class=\"rev-item-remark\" value=\"" + (escapeHtml(eq.remark || '')) + "\" placeholder=\"Item comment...\"><\/td>\n            <td class=\"rev-clarify-col hidden\">\n              <label class=\"rev-clarify-check-label\"><input type=\"checkbox\" id=\"revClarCheck_" + (cKey) + "\" class=\"rev-clar-check\" data-key=\"" + (cKey) + "\" data-label=\"" + (escapeHtml(label)) + "\" onchange=\"toggleReviewClarifyInput('" + (cKey) + "')\"> Clarify<\/label>\n              \x3ctextarea id=\"revClarQ_" + (cKey) + "\" class=\"rev-clar-q hidden\" rows=\"2\" placeholder=\"Question... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\"><\/textarea>\n            <\/td>\n          <\/tr>\n        ");
+        return ("\n          <tr data-idx=\"" + (idx) + "\" class=\"" + (rowClass) + "\">\n            <td>\n              " + (askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab<\/span>' : '<span class="txt-bring-own">No, Bring own<\/span>') + "\n              <div class=\"rev-item-avail-text " + (avail.cls) + "\" style=\"font-size:10.5px; margin-top:2px;\">" + (escapeHtml(avail.label)) + "<\/div>\n            <\/td>\n            <td><b>" + (escapeHtml(eq.name)) + "<\/b>" + (unlistedBadge) + (prevBadge) + "<\/td>\n            <td>" + (escapeHtml(qtyDisp)) + "<\/td>\n            <td>" + (buildItemApprovalSelectHtml(defApp, askedLab)) + "<\/td>\n            <td><input type=\"text\" class=\"rev-item-remark\" value=\"" + (escapeHtml(eq.remark || '')) + "\" placeholder=\"Item comment...\"><\/td>\n            <td class=\"rev-clarify-col hidden\">\n              <label class=\"rev-clarify-check-label\"><input type=\"checkbox\" id=\"revClarCheck_" + (cKey) + "\" class=\"rev-clar-check\" data-action=\"toggle-rev-clarify\" data-key=\"" + (cKey) + "\" data-label=\"" + (escapeHtml(label)) + "\"> Clarify<\/label>\n              \x3ctextarea id=\"revClarQ_" + (cKey) + "\" class=\"rev-clar-q hidden\" rows=\"2\" placeholder=\"Question... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\"><\/textarea>\n            <\/td>\n          <\/tr>\n        ");
       }).join('');
     }
 
@@ -440,7 +464,7 @@
         const qtyDisp = ("" + (ch.qty) + " " + (ch.unit || '')).trim();
         const cKey = ("ch_" + (idx));
         const label = ("Chemical: " + (ch.name) + " (" + (qtyDisp) + ")");
-        return ("\n          <tr data-idx=\"" + (idx) + "\" class=\"" + (rowClass) + "\">\n            <td>\n              " + (askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab<\/span>' : '<span class="txt-bring-own">No, Bring own<\/span>') + "\n              <div class=\"rev-item-avail-text " + (avail.cls) + "\" style=\"font-size:10.5px; margin-top:2px;\">" + (escapeHtml(avail.label)) + "<\/div>\n            <\/td>\n            <td><b>" + (renderChemNameWithHazcard(ch.name)) + "<\/b>" + (unlistedBadge) + (prevBadge) + "<\/td>\n            <td>" + (escapeHtml(stDisp)) + (taltBadgeHtml) + "<\/td>\n            <td>" + (escapeHtml(qtyDisp)) + "<\/td>\n            <td>" + (buildItemApprovalSelectHtml(defApp, askedLab)) + "<\/td>\n            <td><input type=\"text\" class=\"rev-item-remark\" value=\"" + (escapeHtml(ch.remark || '')) + "\" placeholder=\"Chem comment...\"><\/td>\n            <td class=\"rev-clarify-col hidden\">\n              <label class=\"rev-clarify-check-label\"><input type=\"checkbox\" id=\"revClarCheck_" + (cKey) + "\" class=\"rev-clar-check\" data-key=\"" + (cKey) + "\" data-label=\"" + (escapeHtml(label)) + "\" onchange=\"toggleReviewClarifyInput('" + (cKey) + "')\"> Clarify<\/label>\n              \x3ctextarea id=\"revClarQ_" + (cKey) + "\" class=\"rev-clar-q hidden\" rows=\"2\" placeholder=\"Question... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\"><\/textarea>\n            <\/td>\n          <\/tr>\n        ");
+        return ("\n          <tr data-idx=\"" + (idx) + "\" class=\"" + (rowClass) + "\">\n            <td>\n              " + (askedLab ? '<span style="color:#15803d; font-weight:700;">Ask the lab<\/span>' : '<span class="txt-bring-own">No, Bring own<\/span>') + "\n              <div class=\"rev-item-avail-text " + (avail.cls) + "\" style=\"font-size:10.5px; margin-top:2px;\">" + (escapeHtml(avail.label)) + "<\/div>\n            <\/td>\n            <td><b>" + (renderChemNameWithHazcard(ch.name)) + "<\/b>" + (unlistedBadge) + (prevBadge) + "<\/td>\n            <td>" + (escapeHtml(stDisp)) + (taltBadgeHtml) + "<\/td>\n            <td>" + (escapeHtml(qtyDisp)) + "<\/td>\n            <td>" + (buildItemApprovalSelectHtml(defApp, askedLab)) + "<\/td>\n            <td><input type=\"text\" class=\"rev-item-remark\" value=\"" + (escapeHtml(ch.remark || '')) + "\" placeholder=\"Chem comment...\"><\/td>\n            <td class=\"rev-clarify-col hidden\">\n              <label class=\"rev-clarify-check-label\"><input type=\"checkbox\" id=\"revClarCheck_" + (cKey) + "\" class=\"rev-clar-check\" data-action=\"toggle-rev-clarify\" data-key=\"" + (cKey) + "\" data-label=\"" + (escapeHtml(label)) + "\"> Clarify<\/label>\n              \x3ctextarea id=\"revClarQ_" + (cKey) + "\" class=\"rev-clar-q hidden\" rows=\"2\" placeholder=\"Question... (Ctrl+Enter for new line)\" onkeydown=\"handleClarifyTextareaKeydown(event)\"><\/textarea>\n            <\/td>\n          <\/tr>\n        ");
       }).join('');
     }
 
@@ -607,6 +631,9 @@
 
     callServer('apiProcessTaltDecision', {
       rowNum: rowNum,
+      bookingId: REVIEW_CURRENT_ITEM ? String(REVIEW_CURRENT_ITEM.bookingId || '').trim() : '',
+      expectedStatus: REVIEW_CURRENT_ITEM ? String(REVIEW_CURRENT_ITEM.status || '').trim() : '',
+      expectedUpdatedAt: REVIEW_CURRENT_ITEM ? String(REVIEW_CURRENT_ITEM.updatedAt || REVIEW_CURRENT_ITEM.timestamp || '').trim() : '',
       status: status,
       labRoom: labRoom,
       supervisor: supervisor,
@@ -632,7 +659,12 @@
         showToast(("Booking updated to " + (status) + "."), 'success', 9000);
         loadInitialData();
       } else {
-        showAlertModal('Decision Update Failed', (res ? res.message : 'Unknown error'), 'error');
+        const errMsg = res ? String(res.message || 'Unknown error') : 'Unknown error';
+        showAlertModal('Decision Update Failed', errMsg, 'error');
+        if (errMsg.includes('CONFLICT_RELOAD') || errMsg.includes('STALE_ROW_RELOAD')) {
+          closeReviewBookingModal();
+          loadInitialData();
+        }
       }
     }).catch(err => {
       hideGlobalSpinner();
@@ -768,7 +800,7 @@
         const blkBadge = existingBlks.length > 0
           ? ("<span title=\"" + (escapeHtml(existingBlks.map(b => ("" + (b.labRoom) + ": " + (b.projectName))).join(' | '))) + "\" style=\"font-size:10px; margin-left:4px;\">\ud83d\udd12" + (existingBlks.length) + "<\/span>")
           : '';
-        return ("<div class=\"block-grid-cell " + (isSel ? 'selected' : '') + "\" onclick=\"toggleBlockGridSlot(this,'" + (escapeHtml(dStr)) + "','" + (escapeHtml(p)) + "')\">" + (escapeHtml(p)) + (blkBadge) + "<\/div>");
+        return ("<div class=\"block-grid-cell " + (isSel ? 'selected' : '') + "\" data-action=\"toggle-block-grid-slot\" data-date=\"" + (escapeHtml(dStr)) + "\" data-period=\"" + (escapeHtml(p)) + "\">" + (escapeHtml(p)) + (blkBadge) + "<\/div>");
       }).join('');
       cols.push(("<div class=\"week-day-col\"><div class=\"week-day-head\"><strong>" + (escapeHtml(formatFrontendDate(dStr))) + "<\/strong><\/div><div style=\"display:flex; flex-direction:column; gap:5px; padding:6px;\">" + (cells) + "<\/div><\/div>"));
     }
@@ -859,6 +891,7 @@
     callServer('apiMassUpdateLabClassSubject', {
       matchTitle: matchTitle,
       subject: subject,
+      bookingIds: matching.map(m => String(m.bookingId || '').trim()),
       rowNums: matching.map(m => Number(m.rowNum))
     }).then(res => {
       hideGlobalSpinner();
@@ -911,6 +944,7 @@
       return;
     }
 
+    window.MANAGE_BLK_CURRENT_ITEM = rec;
     document.getElementById('manageBlkRowNum').value = String(rec.rowNum);
     document.getElementById('manageBlkModalTitle').innerText = ("\ud83c\udfeb Manage Lab Class: " + (rec.bookingId));
     document.getElementById('manageBlkModalSub').innerText = ("" + (formatFrontendDate(rec.date)) + " (" + (rec.period) + ") \u2022 " + (rec.labRoom || 'Unassigned'));
@@ -981,6 +1015,7 @@
   }
 
   function closeLabClassManageModal() {
+    window.MANAGE_BLK_CURRENT_ITEM = null;
     const modal = document.getElementById('labClassManageModal');
     if (modal && modal.classList) modal.classList.add('hidden');
   }
@@ -988,6 +1023,10 @@
   function saveLabClassBlockChanges() {
     if (isObserverView() || !effectiveIsTalt()) return;
     const rowNum = Number(document.getElementById('manageBlkRowNum').value);
+    const blkRec = (window.MANAGE_BLK_CURRENT_ITEM && Number(window.MANAGE_BLK_CURRENT_ITEM.rowNum) === rowNum)
+      ? window.MANAGE_BLK_CURRENT_ITEM
+      : ((APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === rowNum) || null);
+    const bookingId = blkRec && blkRec.bookingId ? String(blkRec.bookingId).trim() : '';
     const classTitle = document.getElementById('manageBlkTitle').value.trim();
     const subject = document.getElementById('manageBlkSubject') ? document.getElementById('manageBlkSubject').value : '';
     const date = document.getElementById('manageBlkDate').value;
@@ -1014,6 +1053,7 @@
     withButtonLock(saveBtn, '\u23f3 Saving...', () =>
       callServer('apiManageLabClassBlock', {
         rowNum,
+        bookingId,
         action: 'update',
         classTitle,
         subject,
@@ -1062,6 +1102,7 @@
     showGlobalSpinner('Releasing Lab Class Slot...', 'Restoring OPEN Schedule slot');
     callServer('apiManageLabClassBlock', {
       rowNum: Number(rowNum),
+      bookingId: rec && rec.bookingId ? String(rec.bookingId).trim() : '',
       action: 'release',
       reason: 'Released via Staff Lab Class Manager'
     }).then(res => {
@@ -1253,7 +1294,7 @@
       }
     }
     const expandBtn = showExpand
-      ? ("<button type=\"button\" class=\"log-expand-btn\" onclick=\"openObserverQueueDetail(" + (Number(rowNum)) + ", '" + (escapeHtml(focusKey)) + "')\" title=\"Open modal & scroll to " + (label) + "\">Expand &#8599;<\/button>")
+      ? ("<button type=\"button\" class=\"log-expand-btn\" data-action=\"open-observer-detail\" data-rownum=\"" + (Number(rowNum)) + "\" data-focus=\"" + (escapeHtml(focusKey)) + "\" title=\"Open modal & scroll to " + (escapeHtml(label)) + "\">Expand &#8599;<\/button>")
       : '';
     return ("<div class=\"log-item-row\"><div style=\"min-width:0; flex:1;\">" + (previewHtml) + "<\/div>" + (expandBtn) + "<\/div>");
   }
@@ -1290,7 +1331,7 @@
         { val: 'EXPIRED', label: 'Expired' },
         { val: 'UNAVAILABLE (Lab Class)', label: 'Lab Class' }
       ];
-      pillsBox.innerHTML = specs.map(sp => ("\n        <button type=\"button\" class=\"filter-pill " + (statusF === sp.val ? 'active' : '') + "\" onclick=\"setLogStatusFilter('" + (escapeHtml(sp.val)) + "')\">\n          <span>" + (escapeHtml(sp.label)) + "<\/span>\n          <span class=\"filter-pill-count\">" + (counts[sp.val] || 0) + "<\/span>\n        <\/button>\n      ")).join('');
+      pillsBox.innerHTML = specs.map(sp => ("\n        <button type=\"button\" class=\"filter-pill " + (statusF === sp.val ? 'active' : '') + "\" data-action=\"set-log-status-filter\" data-status=\"" + (escapeHtml(sp.val)) + "\">\n          <span>" + (escapeHtml(sp.label)) + "<\/span>\n          <span class=\"filter-pill-count\">" + (counts[sp.val] || 0) + "<\/span>\n        <\/button>\n      ")).join('');
     }
 
     const tbody = document.getElementById('allBookingsLogBody');
@@ -1344,22 +1385,24 @@
     }
 
     window.LOG_VISIBLE_ROW_NUMS = rows.map(r => Number(r.rowNum));
+    window.LOG_VISIBLE_BOOKING_IDS = rows.map(r => String(r.bookingId || '').trim()).filter(Boolean);
     tbody.innerHTML = rows.map(r => {
       const rNum = Number(r.rowNum);
+      const bId = String(r.bookingId || '').trim();
       const supDisplay = getSupervisorDisplayName(r.supervisor);
       const eqHtml = formatLogItemsCompactCell(r.equipment, r.equipmentSummary, false, rNum, 'equipment');
       const chHtml = formatLogItemsCompactCell(r.chemicals, r.chemicalsSummary, true, rNum, 'chemicals');
       const stCls = getStatusTagClass(r.status);
-      const isBlkRow = String(r.bookingId || '').startsWith('BLK-') || r.status === 'UNAVAILABLE (Lab Class)';
-      const isChecked = window.SELECTED_LOG_ROWS && window.SELECTED_LOG_ROWS.has(rNum);
+      const isBlkRow = bId.startsWith('BLK-') || r.status === 'UNAVAILABLE (Lab Class)';
+      const isChecked = Boolean(bId && window.SELECTED_LOG_ROWS && window.SELECTED_LOG_ROWS.has(bId));
       const chkCell = isObserver
         ? ''
-        : ("<td class=\"log-chk-col\" style=\"text-align:center;\"><input type=\"checkbox\" class=\"log-row-chk\" data-rownum=\"" + (rNum) + "\" " + (isChecked ? 'checked' : '') + " onchange=\"toggleBookingLogRowSelection(" + (rNum) + ", this.checked)\" aria-label=\"Select " + (escapeHtml(r.bookingId)) + "\"><\/td>");
+        : ("<td class=\"log-chk-col\" style=\"text-align:center;\"><input type=\"checkbox\" class=\"log-row-chk\" data-action=\"toggle-log-row\" data-booking-id=\"" + (escapeHtml(bId)) + "\" data-rownum=\"" + (rNum) + "\" " + (isChecked ? 'checked' : '') + " aria-label=\"Select " + (escapeHtml(bId)) + "\"><\/td>");
       const subjChip = (isBlkRow && r.subject) ? ("<div style=\"margin-top:2px;\"><span class=\"badge-chip\" style=\"background:#ede9fe; color:#5b21b6;\">" + (escapeHtml(r.subject)) + "<\/span><\/div>") : '';
       const maskedFeedback = maskSupervisorEmailsInText(r.feedback || '-');
       const hasFeedbackText = Boolean(maskedFeedback && maskedFeedback !== '-');
       const fbCellHtml = hasFeedbackText
-        ? ("<div class=\"log-item-row\"><div class=\"log-cell-clamp log-cell-clamp-3\" style=\"flex:1; min-width:0;\" title=\"" + (escapeHtml(maskedFeedback)) + "\">" + (escapeHtml(maskedFeedback)) + "<\/div><button type=\"button\" class=\"log-expand-btn\" onclick=\"openObserverQueueDetail(" + (rNum) + ", 'feedback')\" title=\"Open modal & scroll to Feedback\">Expand &#8599;<\/button><\/div>")
+        ? ("<div class=\"log-item-row\"><div class=\"log-cell-clamp log-cell-clamp-3\" style=\"flex:1; min-width:0;\" title=\"" + (escapeHtml(maskedFeedback)) + "\">" + (escapeHtml(maskedFeedback)) + "<\/div><button type=\"button\" class=\"log-expand-btn\" data-action=\"open-observer-detail\" data-rownum=\"" + (rNum) + "\" data-focus=\"feedback\" title=\"Open modal & scroll to Feedback\">Expand &#8599;<\/button><\/div>")
         : '<span style="color:#94a3b8;">-<\/span>';
       const actionBtn = isObserver
         ? ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">View Details<\/button>")
@@ -1384,18 +1427,26 @@
     if (prev) sel.value = prev;
   }
 
-  function toggleBookingLogRowSelection(rowNum, checked) {
+  function toggleBookingLogRowSelection(bookingIdOrRow, checked) {
     if (!window.SELECTED_LOG_ROWS) window.SELECTED_LOG_ROWS = new Set();
-    if (checked) window.SELECTED_LOG_ROWS.add(Number(rowNum));
-    else window.SELECTED_LOG_ROWS.delete(Number(rowNum));
+    let id = String(bookingIdOrRow == null ? '' : bookingIdOrRow).trim();
+    if (/^\d+$/.test(id)) {
+      const found = (APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === Number(id));
+      id = found && found.bookingId ? String(found.bookingId).trim() : '';
+    }
+    if (!id) return;
+    if (checked) window.SELECTED_LOG_ROWS.add(id);
+    else window.SELECTED_LOG_ROWS.delete(id);
     updateBulkToolbarSelectionUI();
   }
 
   function toggleAllVisibleBookingLogs(checked) {
     if (!window.SELECTED_LOG_ROWS) window.SELECTED_LOG_ROWS = new Set();
-    (window.LOG_VISIBLE_ROW_NUMS || []).forEach(rNum => {
-      if (checked) window.SELECTED_LOG_ROWS.add(Number(rNum));
-      else window.SELECTED_LOG_ROWS.delete(Number(rNum));
+    (window.LOG_VISIBLE_BOOKING_IDS || []).forEach(bId => {
+      const id = String(bId || '').trim();
+      if (!id) return;
+      if (checked) window.SELECTED_LOG_ROWS.add(id);
+      else window.SELECTED_LOG_ROWS.delete(id);
     });
     document.querySelectorAll('#allBookingsLogBody .log-row-chk').forEach(c => { c.checked = Boolean(checked); });
     updateBulkToolbarSelectionUI();
@@ -1416,13 +1467,16 @@
   }
 
   function exportSelectedLogsJson() {
-    const rowNums = window.SELECTED_LOG_ROWS ? Array.from(window.SELECTED_LOG_ROWS) : [];
-    if (rowNums.length === 0) {
+    const selectedIds = window.SELECTED_LOG_ROWS
+      ? Array.from(window.SELECTED_LOG_ROWS).map(x => String(x || '').trim()).filter(Boolean)
+      : [];
+    if (selectedIds.length === 0) {
       showAlertModal('No Selection', 'Select at least one row to export.', 'warn');
       return;
     }
-    const recs = (APP_DATA.allQueueRecords || []).filter(r => rowNums.includes(Number(r.rowNum)));
-    const payload = { schemaVersion: APP_DATA.appVersion || 'v3.3.7a', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
+    const idSet = new Set(selectedIds);
+    const recs = (APP_DATA.allQueueRecords || []).filter(r => idSet.has(String(r.bookingId || '').trim()));
+    const payload = { schemaVersion: APP_DATA.appVersion || 'v3.4.0', exportedAt: new Date().toISOString(), count: recs.length, records: recs };
     if (typeof downloadTextAsFile === 'function') {
       downloadTextAsFile(("scifair_selected_logs_" + (recs.length) + ".json"), JSON.stringify(payload, null, 2), 'application/json');
       showToast(("Exported " + (recs.length) + " selected log record(s) to JSON."), 'success', 5000);
@@ -1456,13 +1510,28 @@
 
   async function runBulkLogAction(action) {
     if (isObserverView() || !effectiveIsTalt()) return;
-    const rowNums = window.SELECTED_LOG_ROWS ? Array.from(window.SELECTED_LOG_ROWS) : [];
-    if (rowNums.length === 0) {
+    const bookingIds = window.SELECTED_LOG_ROWS
+      ? Array.from(window.SELECTED_LOG_ROWS).map(x => String(x || '').trim()).filter(Boolean)
+      : [];
+    if (bookingIds.length === 0) {
       showAlertModal('No Rows Selected', 'Check at least one Booking Log row first.', 'warn');
       return;
     }
-    const selectedRecs = (APP_DATA.allQueueRecords || []).filter(r => rowNums.includes(Number(r.rowNum)));
-    const payload = { action: action, rowNums: rowNums };
+    const recById = {};
+    (APP_DATA.allQueueRecords || []).forEach(r => {
+      const id = String(r.bookingId || '').trim();
+      if (id) recById[id] = r;
+    });
+    const missingIds = bookingIds.filter(id => !recById[id]);
+    if (missingIds.length > 0) {
+      clearSelectedBookingLogs();
+      showAlertModal('Stale Selection Detected', 'STALE_ROW_RELOAD: Selected booking(s) changed or were removed (' + missingIds.join(', ') + '). Reloading logs...', 'warn');
+      loadInitialData();
+      return;
+    }
+    const selectedRecs = bookingIds.map(id => recById[id]);
+    const rowNums = selectedRecs.map(r => Number(r.rowNum));
+    const payload = { action: action, bookingIds: bookingIds, rowNums: rowNums };
 
     if (['ASSIGN_TALT', 'ASSIGN_SUBJECT', 'RELEASE_LAB_CLASS', 'DELETE_FROM_LOGS'].includes(action)) {
       const nonBlk = selectedRecs.filter(r => !String(r.bookingId || '').startsWith('BLK-'));
@@ -1502,7 +1571,12 @@
           showToast(res.message || 'Bulk action completed.', 'success', 9000);
           loadInitialData();
         } else {
-          showAlertModal('Bulk Action Failed', (res ? res.message : 'Unable to complete bulk action'), 'error');
+          const errMsg = res ? String(res.message || 'Unable to complete bulk action') : 'Unable to complete bulk action';
+          showAlertModal('Bulk Action Failed', errMsg, 'error');
+          if (errMsg.includes('STALE_ROW_RELOAD') || errMsg.includes('CONFLICT_RELOAD')) {
+            clearSelectedBookingLogs();
+            loadInitialData();
+          }
         }
       })
       .catch(err => {
@@ -1534,7 +1608,7 @@
     const supSel = document.getElementById('editBookingSup');
     if (supSel) {
       supSel.innerHTML = '<option value="">(Unassigned)<\/option>';
-      const taltOrder = (APP_DATA.taltRadioOrder || ['Fern', 'Kris', 'Mek', 'Win', 'Mai']).map(n => n.toLowerCase());
+      const taltOrder = (Array.isArray(APP_DATA.taltRadioOrder) ? APP_DATA.taltRadioOrder : []).map(n => String(n || '').toLowerCase());
       const allSups = (APP_DATA.supervisors || []).slice();
       const taltSups = [];
       const otherSups = [];
@@ -1575,6 +1649,7 @@
       return;
     }
 
+    window.EDIT_CURRENT_ITEM = rec;
     populateEditDropdowns();
     document.getElementById('editRowNum').value = String(rec.rowNum);
     document.getElementById('editModalTitle').innerText = ("\u270f\ufe0f Edit Booking: " + (rec.bookingId));
@@ -1622,14 +1697,22 @@
   }
 
   function closeEditBookingModal() {
+    window.EDIT_CURRENT_ITEM = null;
     cancelEditEmailPrompt();
     const modal = document.getElementById('editBookingModal');
     if (modal && modal.classList) modal.classList.add('hidden');
   }
 
   function collectEditBookingFormState() {
+    const rowNum = Number(document.getElementById('editRowNum').value);
+    const curItem = (window.EDIT_CURRENT_ITEM && Number(window.EDIT_CURRENT_ITEM.rowNum) === rowNum)
+      ? window.EDIT_CURRENT_ITEM
+      : ((APP_DATA.allQueueRecords || []).find(r => Number(r.rowNum) === rowNum) || null);
     return {
-      rowNum: Number(document.getElementById('editRowNum').value),
+      rowNum: rowNum,
+      bookingId: curItem && curItem.bookingId ? String(curItem.bookingId).trim() : '',
+      expectedStatus: curItem && curItem.status ? String(curItem.status).trim() : '',
+      expectedUpdatedAt: curItem ? String(curItem.updatedAt || curItem.timestamp || '').trim() : '',
       status: document.getElementById('editBookingStatus').value,
       labRoom: document.getElementById('editBookingRoom').value,
       supervisor: document.getElementById('editBookingSup').value,
@@ -1694,7 +1777,12 @@
           showToast(res.message || 'Booking changes saved.', 'success', 9000);
           loadInitialData();
         } else {
-          showAlertModal('Save Failed', (res ? res.message : 'Unable to save booking changes'), 'error');
+          const errMsg = res ? String(res.message || 'Unable to save booking changes') : 'Unable to save booking changes';
+          showAlertModal('Save Failed', errMsg, 'error');
+          if (errMsg.includes('CONFLICT_RELOAD') || errMsg.includes('STALE_ROW_RELOAD')) {
+            closeEditBookingModal();
+            loadInitialData();
+          }
         }
       })
       .catch(err => {
@@ -2068,7 +2156,7 @@
       lockedHtml = ("<div class=\"chem-prep-block-title\">Prepared &amp; Locked Batches (" + (g.lockedBatches.length) + ")<\/div>") +
         g.lockedBatches.map(b => {
           const reqs = Array.isArray(b.includedRequests) ? b.includedRequests : [];
-          const reqRows = reqs.map(rq => ("\n            <li class=\"chem-prep-item-row locked\">\n              <div class=\"chem-prep-item-left\">\n                <input type=\"checkbox\" checked disabled title=\"Locked in " + (escapeHtml(b.batchId)) + "\">\n                <div>\n                  <button type=\"button\" class=\"chem-prep-receipt-link\" onclick=\"openChemPrepReceiptModalById('" + (escapeHtml(rq.bookingId)) + "', " + (Number(rq.rowNum || 0)) + ")\">" + (escapeHtml(rq.bookingId)) + " &bull; " + (escapeHtml(rq.projectName || '-')) + "<\/button>\n                  <span style=\"color:#64748b; font-size:11.5px;\">(" + (escapeHtml(formatFrontendDate(rq.date || ''))) + " " + (escapeHtml(rq.period || '')) + ")<\/span>\n                <\/div>\n              <\/div>\n              <div style=\"font-size:12px;\">\n                Requested <b>" + (escapeHtml(String(rq.reqVolMl || 0))) + "mL<\/b> of <b>" + (escapeHtml(String(rq.reqConc || ''))) + (escapeHtml(rq.reqUnit || '')) + "<\/b>\n                &rarr; <b>" + (escapeHtml(formatCompactClientNum(rq.maxEqVolMl || 0))) + "mL<\/b> max conc\n              <\/div>\n            <\/li>\n          ")).join('');
+          const reqRows = reqs.map(rq => ("\n            <li class=\"chem-prep-item-row locked\">\n              <div class=\"chem-prep-item-left\">\n                <input type=\"checkbox\" checked disabled title=\"Locked in " + (escapeHtml(b.batchId)) + "\">\n                <div>\n                  <button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(rq.bookingId)) + "\" data-rownum=\"" + (Number(rq.rowNum || 0)) + "\">" + (escapeHtml(rq.bookingId)) + " &bull; " + (escapeHtml(rq.projectName || '-')) + "<\/button>\n                  <span style=\"color:#64748b; font-size:11.5px;\">(" + (escapeHtml(formatFrontendDate(rq.date || ''))) + " " + (escapeHtml(rq.period || '')) + ")<\/span>\n                <\/div>\n              <\/div>\n              <div style=\"font-size:12px;\">\n                Requested <b>" + (escapeHtml(String(rq.reqVolMl || 0))) + "mL<\/b> of <b>" + (escapeHtml(String(rq.reqConc || ''))) + (escapeHtml(rq.reqUnit || '')) + "<\/b>\n                &rarr; <b>" + (escapeHtml(formatCompactClientNum(rq.maxEqVolMl || 0))) + "mL<\/b> max conc\n              <\/div>\n            <\/li>\n          ")).join('');
           return ("\n            <div class=\"chem-prep-locked-batch\">\n              <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px;\">\n                <div><span class=\"status-tag st-APPROVED\">\u2713 " + (escapeHtml(b.batchId)) + "<\/span> <b>" + (escapeHtml(b.soluteUsedText || '')) + "<\/b> in <b>" + (escapeHtml(b.flaskSplit || '')) + "<\/b><\/div>\n                <div style=\"color:#64748b;\">Prepared " + (escapeHtml(b.preparedAt || '')) + " by " + (escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')) + "<\/div>\n              <\/div>\n              <div style=\"font-size:11.5px; color:#334155; margin-bottom:6px;\">" + (escapeHtml(b.prepNote || '')) + "<\/div>\n              <ul class=\"chem-prep-list\">" + (reqRows) + "<\/ul>\n            <\/div>\n          ");
         }).join('');
     }
@@ -2089,7 +2177,7 @@
 
       const activeRowsHtml = g.activeItems.map(it => {
         const checkedAttr = selSet.has(it.itemKey) ? 'checked' : '';
-        return ("\n          <li class=\"chem-prep-item-row\">\n            <div class=\"chem-prep-item-left\">\n              <input type=\"checkbox\" class=\"chem-prep-check\" " + (checkedAttr) + " onchange=\"onChemPrepSelectionChange(" + (gIdx) + ", '" + (escapeHtml(it.itemKey)) + "', this.checked)\">\n              <div>\n                <button type=\"button\" class=\"chem-prep-receipt-link\" onclick=\"openChemPrepReceiptModal(" + (it.rowNum) + ")\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n                <div style=\"font-size:11.5px; color:#64748b;\">" + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ") &bull; " + (escapeHtml(it.labRoom || 'Room TBD')) + "<\/div>\n              <\/div>\n            <\/div>\n            <div style=\"text-align:right; font-size:12px;\">\n              <div>Requested: <b>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + "<\/b> @ <b>" + (escapeHtml(it.concentration)) + "<\/b><\/div>\n              <div style=\"color:#0369a1; font-weight:700;\">Usage: " + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL of " + (escapeHtml(String(meta.maxConcValue))) + (escapeHtml(meta.maxConcUnit)) + "<\/div>\n            <\/div>\n          <\/li>\n        ");
+        return ("\n          <li class=\"chem-prep-item-row\">\n            <div class=\"chem-prep-item-left\">\n              <input type=\"checkbox\" class=\"chem-prep-check\" " + (checkedAttr) + " data-action=\"toggle-chem-prep-item\" data-group-idx=\"" + (Number(gIdx)) + "\" data-item-key=\"" + (escapeHtml(it.itemKey)) + "\">\n              <div>\n                <button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(it.bookingId)) + "\" data-rownum=\"" + (Number(it.rowNum || 0)) + "\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n                <div style=\"font-size:11.5px; color:#64748b;\">" + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ") &bull; " + (escapeHtml(it.labRoom || 'Room TBD')) + "<\/div>\n              <\/div>\n            <\/div>\n            <div style=\"text-align:right; font-size:12px;\">\n              <div>Requested: <b>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + "<\/b> @ <b>" + (escapeHtml(it.concentration)) + "<\/b><\/div>\n              <div style=\"color:#0369a1; font-weight:700;\">Usage: " + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL of " + (escapeHtml(String(meta.maxConcValue))) + (escapeHtml(meta.maxConcUnit)) + "<\/div>\n            <\/div>\n          <\/li>\n        ");
       }).join('');
 
       const canLock = Boolean(batchCalc && batchCalc.ok && selectedActive.length > 0);
@@ -2101,7 +2189,7 @@
       const pendingUsage = Math.round(g.pendingItems.reduce((s, it) => s + (Number(it.maxEqVolMl) || 0), 0) * 10000) / 10000;
       const approvedUsage = batchCalc ? batchCalc.totalUsageMl : 0;
       const forecastSplit = splitClientVolumetricFlasks(approvedUsage + pendingUsage);
-      const pendingRowsHtml = g.pendingItems.map(it => ("\n        <li class=\"chem-prep-item-row\" style=\"opacity:0.78; background:#fffbeb; border-color:#fde68a;\">\n          <div class=\"chem-prep-item-left\">\n            <input type=\"checkbox\" disabled title=\"Approve booking first before locking prep batch\">\n            <div>\n              <button type=\"button\" class=\"chem-prep-receipt-link\" onclick=\"openChemPrepReceiptModal(" + (it.rowNum) + ")\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n              <div style=\"font-size:11.5px; color:#92400e;\">" + (escapeHtml(it.status)) + " &bull; " + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ")<\/div>\n            <\/div>\n          <\/div>\n          <div style=\"text-align:right; font-size:12px;\">\n            <div>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + " @ " + (escapeHtml(it.concentration)) + "<\/div>\n            <div style=\"color:#b45309; font-weight:700;\">Forecast: +" + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL<\/div>\n          <\/div>\n        <\/li>\n      ")).join('');
+      const pendingRowsHtml = g.pendingItems.map(it => ("\n        <li class=\"chem-prep-item-row\" style=\"opacity:0.78; background:#fffbeb; border-color:#fde68a;\">\n          <div class=\"chem-prep-item-left\">\n            <input type=\"checkbox\" disabled title=\"Approve booking first before locking prep batch\">\n            <div>\n              <button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(it.bookingId)) + "\" data-rownum=\"" + (Number(it.rowNum || 0)) + "\">" + (escapeHtml(it.bookingId)) + " &bull; " + (escapeHtml(it.projectName)) + "<\/button>\n              <div style=\"font-size:11.5px; color:#92400e;\">" + (escapeHtml(it.status)) + " &bull; " + (escapeHtml(formatFrontendDate(it.date))) + " (" + (escapeHtml(it.period)) + ")<\/div>\n            <\/div>\n          <\/div>\n          <div style=\"text-align:right; font-size:12px;\">\n            <div>" + (escapeHtml(String(it.qty))) + " " + (escapeHtml(it.unit)) + " @ " + (escapeHtml(it.concentration)) + "<\/div>\n            <div style=\"color:#b45309; font-weight:700;\">Forecast: +" + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL<\/div>\n          <\/div>\n        <\/li>\n      ")).join('');
       pendingHtml = ("\n        <div class=\"chem-prep-block-title\" style=\"color:#b45309;\">Unapproved Forecast \u2014 PENDING / Clarification (" + (g.pendingItems.length) + ") &bull; Combined Forecast Flask: " + (escapeHtml(forecastSplit.flaskSplitLabel)) + " (" + (escapeHtml(formatCompactClientNum(approvedUsage + pendingUsage))) + " mL)<\/div>\n        <ul class=\"chem-prep-list\">" + (pendingRowsHtml) + "<\/ul>\n      ");
     }
 
@@ -2234,4 +2322,75 @@
 
     box.innerHTML = kpiHtml + ("\n      <div class=\"table-responsive\">\n        <table>\n          <thead><tr><th>Batch ID<\/th><th>Chemical<\/th><th>Max Conc<\/th><th>Flask(s)<\/th><th>Solute / Stock<\/th><th>Usage / Remaining<\/th><\/tr><\/thead>\n          <tbody>" + (rowsHtml) + "<\/tbody>\n        <\/table>\n      <\/div>\n    ");
   }
+
+  function findDelegatedStaffActionEl(target) {
+    let cur = target;
+    while (cur) {
+      if (cur.getAttribute && cur.getAttribute('data-action')) return cur;
+      if (cur.dataset && cur.dataset.action) return cur;
+      cur = cur.parentElement || cur._parent || null;
+    }
+    return null;
+  }
+
+  function readDataAttr(el, attrName, datasetKey) {
+    if (!el) return '';
+    if (el.getAttribute) {
+      const v = el.getAttribute(attrName);
+      if (v !== null && v !== undefined) return String(v);
+    }
+    if (el.dataset && el.dataset[datasetKey] !== undefined) {
+      return String(el.dataset[datasetKey]);
+    }
+    return '';
+  }
+
+  function bindStaffWorkflowDelegation() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    if (typeof window !== 'undefined' && window.__STAFF_WORKFLOW_DELEGATION_BOUND__) return;
+    if (typeof window !== 'undefined') window.__STAFF_WORKFLOW_DELEGATION_BOUND__ = true;
+
+    document.addEventListener('click', function(ev) {
+      const el = findDelegatedStaffActionEl(ev && ev.target);
+      if (!el) return;
+      const action = readDataAttr(el, 'data-action', 'action');
+      if (action === 'open-chem-prep-receipt') {
+        const bId = readDataAttr(el, 'data-booking-id', 'bookingId');
+        const rNum = Number(readDataAttr(el, 'data-rownum', 'rownum')) || 0;
+        if (bId) openChemPrepReceiptModalById(bId, rNum);
+        else if (rNum >= 2) openChemPrepReceiptModal(rNum);
+      } else if (action === 'toggle-block-grid-slot') {
+        const dStr = readDataAttr(el, 'data-date', 'date');
+        const pStr = readDataAttr(el, 'data-period', 'period');
+        if (dStr && pStr) toggleBlockGridSlot(el, dStr, pStr);
+      } else if (action === 'open-observer-detail') {
+        const rNum = Number(readDataAttr(el, 'data-rownum', 'rownum'));
+        const focusKey = readDataAttr(el, 'data-focus', 'focus');
+        if (Number.isInteger(rNum) && rNum >= 2) openObserverQueueDetail(rNum, focusKey || undefined);
+      } else if (action === 'set-log-status-filter') {
+        setLogStatusFilter(readDataAttr(el, 'data-status', 'status'));
+      }
+    });
+
+    document.addEventListener('change', function(ev) {
+      const el = findDelegatedStaffActionEl(ev && ev.target);
+      if (!el) return;
+      const action = readDataAttr(el, 'data-action', 'action');
+      if (action === 'toggle-log-row') {
+        const bId = readDataAttr(el, 'data-booking-id', 'bookingId');
+        toggleBookingLogRowSelection(bId, Boolean(el.checked));
+      } else if (action === 'toggle-chem-prep-item') {
+        const gIdx = Number(readDataAttr(el, 'data-group-idx', 'groupIdx'));
+        const itemKey = readDataAttr(el, 'data-item-key', 'itemKey');
+        if (Number.isInteger(gIdx) && gIdx >= 0 && itemKey) {
+          onChemPrepSelectionChange(gIdx, itemKey, Boolean(el.checked));
+        }
+      } else if (action === 'toggle-rev-clarify') {
+        const cKey = readDataAttr(el, 'data-key', 'key');
+        if (cKey) toggleReviewClarifyInput(cKey);
+      }
+    });
+  }
+
+  bindStaffWorkflowDelegation();
 </script>

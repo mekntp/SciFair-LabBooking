@@ -28,11 +28,11 @@ function createGasEnv(options = {}) {
   const docCalls = [];
   const cacheStore = options.cacheStore || {};
   const scriptProps = Object.assign({
-    STUDENT_SHEET_ID: '1TTiKa7pUucoJRWJfhbU4QKkm1JDEdKUq-kgscZCDqlE',
-    BACKEND_SHEET_ID: '1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs',
-    TEMPLATE_DOC_ID: '15t3zceeERnrByaNzc7v2ezr6_fO89ulsTu-4UdeCfy4',
-    TEST_DOC_ID: '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68',
-    PROPOSAL_GENERATOR_SHEET_ID: '1i6dYBz6-cuTEbXGVgGDAD1DKYUp-M9Y1PuhAfkQKDQQ',
+    STUDENT_SHEET_ID: 'SYNTH_STUDENT_SHEET_0000000001',
+    BACKEND_SHEET_ID: 'SYNTH_BACKEND_SHEET_0000000002',
+    TEMPLATE_DOC_ID: 'SYNTH_TEMPLATE_DOC_00000000003',
+    TEST_DOC_ID: 'SYNTH_TEST_SANDBOX_DOC_0000004',
+    PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PROPOSAL_SHEET_000000005',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
     SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
@@ -82,7 +82,7 @@ function createGasEnv(options = {}) {
     ['MIN_ADVANCE_BOOKING_DAYS', '0', 'NUMBER', 'Min advance days', '2026-11-20 10:00:00'],
     ['ENABLE_ADVANCE_LEAD_TIME_LOCK', 'true', 'BOOLEAN', 'Lock toggle', '2026-11-20 10:00:00'],
     ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Domains', '2026-11-20 10:00:00'],
-    ['WHITELIST_EMAILS', 'mekntp@gmail.com', 'COMMA_LIST', 'Whitelist', '2026-11-20 10:00:00'],
+    ['WHITELIST_EMAILS', 'qa.whitelist.placeholder@example.org', 'COMMA_LIST', 'Whitelist', '2026-11-20 10:00:00'],
     ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-11-20 10:00:00'],
     ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-11-20 10:00:00'],
     ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-20 10:00:00']
@@ -147,8 +147,8 @@ function createGasEnv(options = {}) {
     },
     SpreadsheetApp: {
       openById: (id) => {
-        if (id === '1TTiKa7pUucoJRWJfhbU4QKkm1JDEdKUq-kgscZCDqlE') return makeWorkbook(studentSheets);
-        if (id === '1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs') return makeWorkbook(backendSheets);
+        if (id === 'SYNTH_STUDENT_SHEET_0000000001') return makeWorkbook(studentSheets);
+        if (id === 'SYNTH_BACKEND_SHEET_0000000002') return makeWorkbook(backendSheets);
         throw new Error('Unknown Spreadsheet ID: ' + id);
       },
       flush: () => { flushCalls.push(lockEvents.length); },
@@ -252,7 +252,7 @@ function runCoreSecurityTests() {
     const env = createGasEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
     assert.match(cfgObj.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
-    env.sandbox.createConfigSheetIfMissing_(env.sandbox.SpreadsheetApp.openById('1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs'));
+    env.sandbox.createConfigSheetIfMissing_(env.sandbox.SpreadsheetApp.openById('SYNTH_BACKEND_SHEET_0000000002'));
     const cfgRows = env.backendSheets.Config._rows;
     const verRow = cfgRows.find(r => r[0] === 'APP_VERSION');
     assert.strictEqual(verRow[1], cfgObj.APP_VERSION);
@@ -313,7 +313,7 @@ function runCoreSecurityTests() {
       projectName: 'Spoofed',
       grade: 'G11',
       members: 'Hacker',
-      memberEmails: 'evil@gmail.com',
+      memberEmails: 'evil@untrusted-example.org',
       teacher: 'Fake',
       docUrl: 'https://docs.google.com/document/d/1evilDocId000000000000000000/edit',
       date: '2026-12-01',
@@ -343,7 +343,7 @@ function runCoreSecurityTests() {
       docUrl: 'https://docs.google.com/document/d/1evilDocId000000000000000000/edit',
       memberEmails: 'hacker@evil.com',
       date: '2026-12-01',
-      period: 'P6',
+      period: 'P8',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 1 }],
       chemicals: [],
       procedure: 'Spend $10 on $1 agar',
@@ -373,6 +373,7 @@ function runCoreSecurityTests() {
     const okEnv = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', tryLockSucceeds: true });
     const okRes = okEnv.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: 'SF-SEED-001',
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Mai',
@@ -491,7 +492,7 @@ function runCoreSecurityTests() {
   test('Public GAS functions match two-category allowlist and enforce executeRpc_ / opening guards', () => {
     const webRpcAllowlist = new Set([
       'doGet', 'include',
-      'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminSaveGChatWebhook', 'apiAdminTestGChatWebhook', 'apiRunInternalSheetAudit',
+      'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminTestGChatWebhook', 'apiRunInternalSheetAudit',
       'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus',
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock',
       'apiMassUpdateLabClassSubject', 'apiBulkManageBookingLogs', 'apiProcessTaltDecision', 'apiUpdateBookingFromLog',
@@ -561,7 +562,7 @@ function runCoreSecurityTests() {
     const okPin = envAdmin.sandbox.apiVerifyAdminGatewayPin('9999');
     assert.strictEqual(okPin.ok, true, okPin.message);
     assert(okPin.data.adminToken && okPin.data.adminToken.startsWith('ADM-'), 'Must return ephemeral adminToken');
-    assert(okPin.data.ecosystemLinks && okPin.data.ecosystemLinks.backendSheetUrl.includes('1Bdj5O1RgzYusMrTzQLwsquegabgRlqVc9ytuy2grTKs'));
+    assert(okPin.data.ecosystemLinks && okPin.data.ecosystemLinks.backendSheetUrl.includes('SYNTH_BACKEND_SHEET_0000000002'));
   });
 
   // 12. Phase 0 (v3.3.8) Security Hotfix Regression Tests
@@ -569,6 +570,7 @@ function runCoreSecurityTests() {
     const env = createGasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
     const forgeRes = env.sandbox.apiStudentUpdateBooking({
       rowNum: 2,
+      bookingId: 'SF-SEED-001',
       equipment: [{
         fromLab: 'Yes',
         name: 'Hotplate',
@@ -612,6 +614,7 @@ function runCoreSecurityTests() {
     });
     const editLockedRes = lockedEnv.sandbox.apiStudentUpdateBooking({
       rowNum: 2,
+      bookingId: 'SF-LOCK-001',
       equipment: [],
       chemicals: [{ fromLab: 'Yes', name: 'HCl', state: 'Liquid', qty: 20, unit: 'mL' }],
       procedure: 'Updated',
@@ -634,6 +637,7 @@ function runCoreSecurityTests() {
     // Total stock is 5; other booking holds 2 -> max allowed for row 2 is 3. Requesting 4 must fail.
     const overRes = env.sandbox.apiStudentUpdateBooking({
       rowNum: 2,
+      bookingId: 'SF-SEED-001',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate', qty: 4 }],
       chemicals: [],
       procedure: 'Updated',
@@ -672,6 +676,7 @@ function runCoreSecurityTests() {
     const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
     const res = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: 'SF-SEED-001',
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Mai',

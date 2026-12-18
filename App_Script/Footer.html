@@ -1,4 +1,4 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.3.8) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.4.0) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
@@ -127,19 +127,12 @@
       const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
       document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
       document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.3.8';
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.4.0';
       document.getElementById('stealthAdvanceDays').innerText = ("" + (data.minAdvanceDays ?? 0) + " school day(s)");
       document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
       document.getElementById('stealthQueueStats').innerText = ("" + ((data.allQueueRecords || []).length) + " total records (" + ((data.pendingQueue || []).length) + " pending)");
       document.getElementById('stealthProjectsCount').innerText = ("" + ((data.projects || []).length) + " active project teams");
       document.getElementById('stealthInventoryCount').innerText = ("" + ((data.inventory || []).length) + " items registered in stock");
-
-      const gchatStatusEl = document.getElementById('stealthGChatStatus');
-      if (gchatStatusEl) {
-        const isSet = Boolean(res.data && res.data.gchatConfigured);
-        gchatStatusEl.innerText = isSet ? '\u2705 Configured' : '\u26a0\ufe0f Not Set';
-        gchatStatusEl.style.color = isSet ? '#15803d' : '#b45309';
-      }
 
       const linksBox = document.getElementById('stealthEcosystemLinks');
       const links = (res.data && res.data.ecosystemLinks) || {};
@@ -317,14 +310,17 @@
             return;
           }
           const d = res.data;
+          const esc = (typeof escapeHtml === 'function')
+            ? escapeHtml
+            : (v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'));
           if (previewBox) {
             previewBox.classList.remove('hidden');
             previewBox.innerHTML =
-              ("<div><b>Category:<\/b> " + (d.category) + "<\/div>") +
-              ("<div style=\"color:#15803d;\"><b>Ready to Add (Missing):<\/b> " + (d.toAddCount) + "<\/div>") +
-              ("<div style=\"color:#b45309;\"><b>Skipped (Duplicates):<\/b> " + (d.skippedCount) + "<\/div>") +
-              ("<div style=\"color:#dc2626;\"><b>Invalid:<\/b> " + (d.invalidCount) + "<\/div>") +
-              (d.invalidSamples && d.invalidSamples.length ? ("<div style=\"margin-top:4px; color:#991b1b;\">First invalid: " + (d.invalidSamples[0].reason) + "<\/div>") : '');
+              ("<div><b>Category:<\/b> " + (esc(d.category)) + "<\/div>") +
+              ("<div style=\"color:#15803d;\"><b>Ready to Add (Missing):<\/b> " + (Number(d.toAddCount) || 0) + "<\/div>") +
+              ("<div style=\"color:#b45309;\"><b>Skipped (Duplicates):<\/b> " + (Number(d.skippedCount) || 0) + "<\/div>") +
+              ("<div style=\"color:#dc2626;\"><b>Invalid:<\/b> " + (Number(d.invalidCount) || 0) + "<\/div>") +
+              (d.invalidSamples && d.invalidSamples.length ? ("<div style=\"margin-top:4px; color:#991b1b;\">First invalid: " + (esc(d.invalidSamples[0].reason)) + "<\/div>") : '');
           }
           if (commitBtn) commitBtn.classList.toggle('hidden', !(d.toAddCount > 0));
         })

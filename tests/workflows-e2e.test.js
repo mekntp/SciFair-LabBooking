@@ -563,6 +563,7 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('nattapat.poo@mahidol.ac.th');
     const dec = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: String(env.sheetsData.Queue[1][0]),
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
@@ -594,9 +595,11 @@ function createWorkflowEnv(overrides = {}) {
     });
 
     // Staff requests clarification
+    const wf4BookingId = String(env.sheetsData.Queue[1][0]);
     env.setActor('nattapat.poo@mahidol.ac.th');
     const clar = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: wf4BookingId,
       status: 'NEEDS CLARIFICATION',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
@@ -614,6 +617,7 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('student1@student.mahidol.edu');
     const ans = env.sandbox.apiSubmitStudentClarification({
       rowNum: 2,
+      bookingId: wf4BookingId,
       itemAnswers: [{ key: 'proc', label: 'Experiment Procedure', answer: '80C for 10 min' }]
     });
     assert.strictEqual(ans.ok, true, ans.message);
@@ -625,6 +629,7 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('nattapat.poo@mahidol.ac.th');
     const app = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: wf4BookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
@@ -653,6 +658,7 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('nattapat.poo@mahidol.ac.th');
     const rej = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: String(env.sheetsData.Queue[1][0]),
       status: 'REJECTED',
       labRoom: '',
       supervisor: '',
@@ -690,10 +696,12 @@ function createWorkflowEnv(overrides = {}) {
       wasteDisposal: 'Sink'
     });
 
+    const wf6BookingId = String(env.sheetsData.Queue[1][0]);
     env.setActor('nattapat.poo@mahidol.ac.th');
     const beforeCount = env.sentGmail.length;
     const silentEdit = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: wf6BookingId,
       labRoom: 'Bio Lab 1',
       supervisor: 'Ms.Nan',
       status: 'APPROVED',
@@ -708,6 +716,7 @@ function createWorkflowEnv(overrides = {}) {
 
     const diffEdit = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: wf6BookingId,
       labRoom: 'Bio Lab 2',
       supervisor: 'Ms.Nan',
       status: 'APPROVED',

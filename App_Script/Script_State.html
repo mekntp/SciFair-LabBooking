@@ -862,6 +862,10 @@
   }
 
   function loadInitialData() {
+    window.SELECTED_LOG_ROWS = new Set();
+    if (typeof clearSelectedBookingLogs === 'function') {
+      try { clearSelectedBookingLogs(); } catch (e) {}
+    }
     return callServer('apiGetInitialAppData')
       .then(res => {
         hideGlobalSpinner();
@@ -900,8 +904,9 @@
   function initForm(data) {
     APP_DATA = data;
     window.APP_DATA = data;
+    window.SELECTED_LOG_ROWS = new Set();
 
-    const ver = data.appVersion || 'v3.3.7a';
+    const ver = data.appVersion || 'v3.4.0';
     document.querySelectorAll('#appVersionBadge, #footerVersionBadge, .version-pill').forEach(el => {
       if (el && (!el.classList || !el.classList.contains('no-sync'))) el.innerText = ver;
     });

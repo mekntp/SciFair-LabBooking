@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, BACKEND_LOGS_HEADERS_, MANAGED_TRIGGER_HANDLERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, computeBookingRevision_, assertBookingConcurrency_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, validateManualQueueStatusEdit_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -211,24 +211,100 @@ function extractUniqueScheduleDates_(schedSheet) {
 }
 
 /**
- * Loads a Backend!Queue row, ensures canonical headers, parses the 21-column record,
- * and enforces project ownership unless Staff bypass is granted.
+ * Computes a deterministic FNV-1a 32-bit revision token over mutable booking fields
+ * for optimistic concurrency checks without requiring extra Queue columns.
+ * @param {Array} fields
+ * @returns {string}
+ */
+function computeBookingRevision_(fields) {
+  const raw = JSON.stringify(fields);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return 'r' + h.toString(16).padStart(8, '0');
+}
+
+/**
+ * Enforces optimistic concurrency preconditions (expectedStatus and/or expectedUpdatedAt)
+ * on reviewer/staff booking mutations.
+ * @param {Object} existingRec
+ * @param {Object} payload
+ */
+function assertBookingConcurrency_(existingRec, payload) {
+  if (!payload || typeof payload !== 'object') return;
+  if (payload.expectedStatus !== undefined && payload.expectedStatus !== null && String(payload.expectedStatus).trim() !== '') {
+    const expStatus = String(payload.expectedStatus).trim();
+    if (existingRec.status !== expStatus) {
+      throw new Error(`CONFLICT_RELOAD: Booking ${existingRec.bookingId} status is already "${existingRec.status}" (expected "${expStatus}"). Another reviewer updated it first — please reload.`);
+    }
+  }
+  if (payload.expectedUpdatedAt !== undefined && payload.expectedUpdatedAt !== null && String(payload.expectedUpdatedAt).trim() !== '') {
+    const expUpd = String(payload.expectedUpdatedAt).trim();
+    if (existingRec.updatedAt !== expUpd && existingRec.revision !== expUpd) {
+      throw new Error(`CONFLICT_RELOAD: Booking ${existingRec.bookingId} was modified by another user since it was loaded. Please reload and review the latest changes.`);
+    }
+  }
+}
+
+/**
+ * Resolves and verifies a Backend!Queue row by stable bookingId (never trusting rowNum alone),
+ * ensures canonical headers, parses the 25-column record, and enforces project ownership unless Staff bypass is granted.
  * @param {GoogleAppsScript.Spreadsheet.Sheet} queueSheet
- * @param {number} row
+ * @param {number|null} row
  * @param {Array<Object>} matchedProjects
  * @param {boolean} allowStaffBypass
  * @param {string} [actionVerb]
- * @returns {Object} Parsed booking record
+ * @param {string} expectedBookingId
+ * @returns {Object} Parsed booking record (with verified rec.rowNum)
  */
-function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass, actionVerb) {
+function loadOwnedBookingRow_(queueSheet, row, matchedProjects, allowStaffBypass, actionVerb, expectedBookingId) {
   if (!queueSheet) throw new Error('ไม่พบแท็บ Queue ใน Backend Workbook');
   ensureBackendHeaders_(queueSheet, BACKEND_QUEUE_HEADERS_);
-  if (row > queueSheet.getLastRow()) {
-    throw new Error('VALIDATION_ERROR: Target booking does not exist');
+  const wantId = String(expectedBookingId || '').trim();
+  if (!wantId) {
+    throw new Error('STALE_ROW_RELOAD: Booking ID is required to verify row identity. Please reload bookings and try again.');
   }
+
+  const lastRow = queueSheet.getLastRow();
   const rowWidth = Math.max(25, queueSheet.getLastColumn ? queueSheet.getLastColumn() : 25);
-  const r = queueSheet.getRange(row, 1, 1, rowWidth).getValues()[0];
-  const rec = parseQueueRow_(r, row);
+  const hasExplicitRow = row !== null && row !== undefined && row !== '' && Number(row) !== 0;
+
+  let rec = null;
+  if (hasExplicitRow) {
+    const rowInt = Number(row);
+    if (!Number.isInteger(rowInt) || rowInt < 2) {
+      throw new Error('VALIDATION_ERROR: Invalid booking reference');
+    }
+    if (rowInt > lastRow) {
+      throw new Error(`STALE_ROW_RELOAD: Target booking row ${rowInt} (${wantId}) shifted or was removed. Please reload.`);
+    }
+    const r = queueSheet.getRange(rowInt, 1, 1, rowWidth).getValues()[0];
+    rec = parseQueueRow_(r, rowInt);
+    if (!rec.bookingId || rec.bookingId !== wantId) {
+      throw new Error(`STALE_ROW_RELOAD: Row ${rowInt} no longer matches booking ${wantId} (found ${rec.bookingId || 'empty'}). Please reload.`);
+    }
+  } else {
+    if (lastRow < 2) {
+      throw new Error(`STALE_ROW_RELOAD: Booking ${wantId} was not found in Queue. Please reload.`);
+    }
+    const allRows = queueSheet.getRange(2, 1, lastRow - 1, rowWidth).getValues();
+    let foundIdx = -1;
+    for (let i = 0; i < allRows.length; i++) {
+      if (String(allRows[i][0] || '').trim() === wantId) {
+        if (foundIdx !== -1) {
+          throw new Error(`STALE_ROW_RELOAD: Duplicate bookingId ${wantId} found in Queue. Please reload.`);
+        }
+        foundIdx = i;
+      }
+    }
+    if (foundIdx === -1) {
+      throw new Error(`STALE_ROW_RELOAD: Booking ${wantId} was not found in Queue. Please reload.`);
+    }
+    rec = parseQueueRow_(allRows[foundIdx], foundIdx + 2);
+  }
+
   const isOwner = (matchedProjects || []).some(p =>
     rec.projectName.startsWith(`${p.projectId}:`) || rec.projectName === p.name
   );
@@ -720,10 +796,32 @@ function parseQueueRow_(r, rowNum) {
     });
   });
 
+  const tsStr = r[1] instanceof Date ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[1] || '');
+  const labRoomStr = String(r[9] || '').trim();
+  const supStr = String(r[10] || '').trim();
+  const statusStr = String(r[11] || '').trim();
+  const normEq = normItems(equipRaw);
+  const normCh = normItems(chemRaw);
+  const fbStr = String(r[15] || '').trim();
+  const procStr = String(r[17] || '').trim();
+  const wasteStr = String(r[18] || '').trim();
+  const notesStr = String(r[19] || '').trim();
+  const clarLog = Array.isArray(clarifyRaw) ? clarifyRaw : [];
+  const subjStr = String(r[21] || '').trim();
+  const riskArr = parseJsonSafe_(r[22], []);
+  const openSlotsVal = parseOpenSlotsValue_(r[24]);
+  const revision = computeBookingRevision_([
+    bookingId, tsStr, rDate, period, statusStr, labRoomStr, supStr, fbStr,
+    normEq, normCh, procStr, wasteStr, notesStr, clarLog, subjStr, riskArr, openSlotsVal
+  ]);
+  const updatedAt = tsStr ? `${tsStr}|${revision}` : revision;
+
   return {
     rowNum: rowNum,
     bookingId: bookingId,
-    timestamp: r[1] instanceof Date ? Utilities.formatDate(r[1], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm') : String(r[1] || ''),
+    timestamp: tsStr,
+    updatedAt: updatedAt,
+    revision: revision,
     date: rDate,
     period: period,
     projectName: String(r[4] || '').trim(),
@@ -731,23 +829,23 @@ function parseQueueRow_(r, rowNum) {
     members: String(r[6] || '').trim(),
     memberEmails: String(r[7] || '').trim(),
     teacher: String(r[8] || '').trim(),
-    labRoom: String(r[9] || '').trim(),
-    supervisor: String(r[10] || '').trim(),
-    status: String(r[11] || '').trim(),
-    equipment: normItems(equipRaw),
-    chemicals: normItems(chemRaw),
+    labRoom: labRoomStr,
+    supervisor: supStr,
+    status: statusStr,
+    equipment: normEq,
+    chemicals: normCh,
     docUrl: String(r[14] || '').trim(),
-    feedback: String(r[15] || '').trim(),
+    feedback: fbStr,
     tabTitle: String(r[16] || '').trim() ||
       (bookingId && !bookingId.startsWith('BLK-') && rDate && period ? formatBookingTabTitle_(rDate, period) : ''),
-    procedure: String(r[17] || '').trim(),
-    wasteDisposal: String(r[18] || '').trim(),
-    notes: String(r[19] || '').trim(),
-    clarificationLog: Array.isArray(clarifyRaw) ? clarifyRaw : [],
-    subject: String(r[21] || '').trim(),
-    riskAssessment: parseJsonSafe_(r[22], []),
+    procedure: procStr,
+    wasteDisposal: wasteStr,
+    notes: notesStr,
+    clarificationLog: clarLog,
+    subject: subjStr,
+    riskAssessment: riskArr,
     sourceBookingId: String(r[23] || '').trim(),
-    openSlots: parseOpenSlotsValue_(r[24])
+    openSlots: openSlotsVal
   };
 }
 
@@ -942,10 +1040,24 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
 
 /**
  * 6. Automated Triggers Configuration
+ * Explicit allowlist of triggers managed by this application so unrelated project triggers are preserved.
  */
+const MANAGED_TRIGGER_HANDLERS_ = Object.freeze([
+  'onBackendEdit',
+  'hidePastWeekRows',
+  'sendDailyTaltDigest'
+]);
+
 function setupTriggers_() {
   const backendSS = getBackendSS_();
-  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.getProjectTriggers().forEach(t => {
+    const handler = (t && typeof t.getHandlerFunction === 'function')
+      ? String(t.getHandlerFunction() || '').trim()
+      : '';
+    if (MANAGED_TRIGGER_HANDLERS_.includes(handler)) {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
 
   ScriptApp.newTrigger('onBackendEdit').forSpreadsheet(backendSS).onEdit().create();
   ScriptApp.newTrigger('hidePastWeekRows').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(8).create();
@@ -953,64 +1065,133 @@ function setupTriggers_() {
 }
 
 /**
- * Backend Spreadsheet On-Edit Trigger
+ * Validates a manual Queue!L (Approval Status) edit inside withScriptLock_(),
+ * enforcing the same transition, pending-item, safety, conflict, stock, and capacity rules as RPC mutations.
+ * @param {GoogleAppsScript.Spreadsheet.Sheet} sheet
+ * @param {number} row
+ * @param {Object} parsedRec
+ * @param {string} prevStatus
+ */
+function validateManualQueueStatusEdit_(sheet, row, parsedRec, prevStatus) {
+  const status = parsedRec.status;
+  if (!ECOSYSTEM_CONFIG.QUEUE_STATUSES.includes(status)) {
+    throw new Error(`VALIDATION_ERROR: Invalid booking status "${status}"`);
+  }
+  const isBlk = String(parsedRec.bookingId || '').startsWith('BLK-') || prevStatus === 'UNAVAILABLE (Lab Class)';
+  if (isBlk && !['UNAVAILABLE (Lab Class)', 'REJECTED'].includes(status)) {
+    throw new Error('VALIDATION_ERROR: Lab Class blocks (BLK-) can only be UNAVAILABLE (Lab Class) or REJECTED');
+  }
+  if (!isBlk && status === 'UNAVAILABLE (Lab Class)') {
+    throw new Error('VALIDATION_ERROR: Student bookings cannot be set to UNAVAILABLE (Lab Class)');
+  }
+  if (status === 'REJECTED' && !parsedRec.feedback) {
+    throw new Error('VALIDATION_ERROR: Feedback (Col P) is required when setting status to REJECTED');
+  }
+  if (status === 'NEEDS CLARIFICATION' && !parsedRec.feedback && parsedRec.clarificationLog.length === 0) {
+    throw new Error('VALIDATION_ERROR: Feedback (Col P) is required when setting status to NEEDS CLARIFICATION');
+  }
+  if (status === 'APPROVED') {
+    if (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(parsedRec.labRoom) || !parsedRec.supervisor) {
+      throw new Error('VALIDATION_ERROR: Approved bookings require a valid Lab Room (Col J) and Assigned Supervisor (Col K)');
+    }
+    const pendingItems = parsedRec.equipment.concat(parsedRec.chemicals).filter(it => {
+      const isDistilled = it && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(it.name);
+      if (isDistilled) return false;
+      const app = String((it && it.approval) || (typeof isLabRequest_ === 'function' && isLabRequest_(it) ? 'Pending' : 'Bring own')).trim();
+      return app === 'Pending';
+    });
+    if (pendingItems.length > 0) {
+      const names = pendingItems.map(it => it.name || 'Unnamed item').join(', ');
+      throw new Error(`VALIDATION_ERROR: Cannot set booking to APPROVED while item(s) still have Pending approval status: ${names}`);
+    }
+    if (typeof validateBookingEquipmentRules_ === 'function') {
+      validateBookingEquipmentRules_(parsedRec.period, parsedRec.equipment);
+    }
+    const activeChems = parsedRec.chemicals.filter(ch => String(ch.approval || '').trim() !== 'Declined');
+    if (activeChems.length > 0 && typeof validateBookingChemicalRules_ === 'function') {
+      validateBookingChemicalRules_(activeChems, parsedRec.grade, true);
+    }
+    if (typeof assertStockAvailable_ === 'function') {
+      assertStockAvailable_(parsedRec.date, parsedRec.period, parsedRec.equipment, activeChems, row);
+    }
+    const allQueue = sheet.getDataRange().getValues().slice(1);
+    const conflicts = findTaltSlotConflicts_(allQueue, parsedRec.date, parsedRec.period, parsedRec.supervisor, row);
+    if (conflicts.labClassConflicts.length > 0) {
+      throw new Error(`VALIDATION_ERROR: ${parsedRec.supervisor} is already supervising a Lab Class (${conflicts.labClassConflicts[0].projectName}) during ${parsedRec.date} (${parsedRec.period})`);
+    }
+    const cfg = getConfigMap_();
+    const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+    const maxCap = getEffectiveRoomCap_(allQueue, parsedRec.date, parsedRec.period, parsedRec.labRoom, defaultCap);
+    const roomCount = countApprovedRoomBookings_(allQueue, parsedRec.date, parsedRec.period, parsedRec.labRoom, row);
+    if (roomCount >= maxCap) {
+      throw new Error(`VALIDATION_ERROR: ${parsedRec.labRoom} has reached capacity (${roomCount}/${maxCap}) for ${parsedRec.date} (${parsedRec.period}). Use the Portal Approval Queue to review/override.`);
+    }
+  }
+}
+
+/**
+ * Backend Spreadsheet On-Edit Trigger (Locked, server-validated & fail-safe)
  */
 function onBackendEdit(e) {
-  if (!e || !e.range) return;
-  const sheet = e.range.getSheet();
-  if (sheet.getName() !== 'Queue') return;
+  try {
+    if (!e || !e.range) return;
+    const sheet = e.range.getSheet();
+    if (!sheet || sheet.getName() !== 'Queue') return;
 
-  const row = e.range.getRow();
-  const col = e.range.getColumn();
-  if (row < 2) return;
+    const row = e.range.getRow();
+    const col = e.range.getColumn();
+    if (row < 2) return;
 
-  const rowValues = sheet.getRange(row, 1, 1, 16).getValues()[0];
-  const dateStr = formatCellDateIso_(rowValues[2]);
-  const period = String(rowValues[3]).trim();
-  const labRoom = String(rowValues[9]).trim();
-  const status = String(rowValues[11]).trim();
+    if (col === 10 || col === 11) {
+      withScriptLock_(10000, () => {
+        if (row > sheet.getLastRow()) return;
+        const rowValues = sheet.getRange(row, 1, 1, 16).getValues()[0];
+        const dateStr = formatCellDateIso_(rowValues[2]);
+        const period = String(rowValues[3] || '').trim();
+        const labRoom = String(rowValues[9] || '').trim();
+        if (col === 10) {
+          updateSupervisorDropdownForRow_(sheet, row, dateStr, period, labRoom);
+        }
+        rebuildScheduleSlotRow_(dateStr, period);
+      });
+      return;
+    }
 
-  if (col === 10) {
-    updateSupervisorDropdownForRow_(sheet, row, dateStr, period, labRoom);
-    rebuildScheduleSlotRow_(dateStr, period);
-    return;
-  }
+    if (col === 12) {
+      const rawOld = (e && e.oldValue !== undefined && e.oldValue !== null) ? String(e.oldValue).trim() : '';
+      const revertStatus = ECOSYSTEM_CONFIG.QUEUE_STATUSES.includes(rawOld) ? rawOld : 'PENDING';
+      const triggerUser = (e && e.user && typeof e.user.getEmail === 'function') ? e.user.getEmail() : '';
 
-  if (col === 11) {
-    rebuildScheduleSlotRow_(dateStr, period);
-    return;
-  }
-
-  if (col === 12) {
-    if (status === 'APPROVED') {
-      const cfg = getConfigMap_();
-      const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
-      const allQueue = sheet.getDataRange().getValues().slice(1);
-      const maxCap = getEffectiveRoomCap_(allQueue, dateStr, period, labRoom, defaultCap);
-      const roomCount = countApprovedRoomBookings_(allQueue, dateStr, period, labRoom);
-      if (roomCount > maxCap) {
+      const outcome = withScriptLock_(15000, () => {
+        if (row > sheet.getLastRow()) return { ok: false, skipped: true };
+        const rowWidth = Math.max(25, sheet.getLastColumn ? sheet.getLastColumn() : 25);
+        const rowValues = sheet.getRange(row, 1, 1, rowWidth).getValues()[0];
+        const parsedRec = parseQueueRow_(rowValues, row);
         try {
-          const ui = SpreadsheetApp.getUi();
-          const resp = ui.alert(
-            'Room Capacity Warning',
-            `${labRoom} now has ${roomCount} approved projects for ${dateStr} (${period}) (soft cap: ${maxCap}). Click OK to override, or Cancel to revert to PENDING.`,
-            ui.ButtonSet.OK_CANCEL
-          );
-          if (resp !== ui.Button.OK) {
-            sheet.getRange(row, 12).setValue('PENDING');
-            return;
-          }
+          validateManualQueueStatusEdit_(sheet, row, parsedRec, rawOld);
+        } catch (valErr) {
+          sheet.getRange(row, 12).setValue(revertStatus);
+          Logger.log('[onBackendEdit] Reverted invalid manual status edit on row ' + row + ': ' + valErr.message);
+          return { ok: false, revertedTo: revertStatus, reason: valErr.message };
+        }
+        const prevSnap = {
+          status: rawOld,
+          labRoom: parsedRec.labRoom,
+          supervisor: parsedRec.supervisor,
+          feedback: parsedRec.feedback
+        };
+        finalizeBookingStatusChange_(e.source || getBackendSS_(), sheet, row, parsedRec.status, triggerUser, prevSnap);
+        return { ok: true, status: parsedRec.status };
+      });
+
+      if (outcome && !outcome.ok && !outcome.skipped && outcome.reason) {
+        try {
+          SpreadsheetApp.getUi().alert('Status Edit Reverted', outcome.reason + `\n\nReverted to: ${outcome.revertedTo}`);
         } catch (uiErr) {}
       }
     }
-    const triggerUser = (e && e.user && typeof e.user.getEmail === 'function') ? e.user.getEmail() : '';
-    const prevSnap = {
-      status: (e && e.oldValue) ? String(e.oldValue).trim() : '',
-      labRoom: labRoom,
-      supervisor: String(rowValues[10] || '').trim(),
-      feedback: String(rowValues[15] || '').trim()
-    };
-    finalizeBookingStatusChange_(e.source, sheet, row, status, triggerUser, prevSnap);
+  } catch (err) {
+    Logger.log('[onBackendEdit] Fail-safe trigger guard caught error: ' + (err && err.message ? err.message : err));
   }
 }
 

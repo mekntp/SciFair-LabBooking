@@ -1,7 +1,7 @@
 /**
  * @file 03_InventoryService.js
  * @purpose Real-time consumables & equipment stock deduction, Autoclave/Wed P8 validation, CLEAPSS chemical concentration limits, unit conversion, and TALT prep batch math engine.
- * @exports parseInventoryStock_, isLabRequest_, isDistilledWaterItem_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, extractRichTextUrl_, getLabInventoryList_, normalizeItemMultiUnit_, sortItemsByInventoryOrder_, stripEquipmentPurposePrefix_, isAutoclaveItem_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
+ * @exports parseInventoryStock_, isLabRequest_, isDistilledWaterItem_, normalizeConcUnit_, parseChemicalMetaNumber_, parseMinGradeMeta_, convertConcentration_, formatChemConcDisplay_, splitVolumetricFlasks_, computeRequestMaxEquivVolume_, formatPrepNum_, calculateChemicalPrepBatch_, parseRequestedChemConc_, findChemicalInventoryMeta_, validateBookingChemicalRules_, isAllowedHazcardUrl_, extractRichTextUrl_, getLabInventoryList_, normalizeItemMultiUnit_, sortItemsByInventoryOrder_, stripEquipmentPurposePrefix_, isAutoclaveItem_, resolveStockKey_, deductSlotItemsFromMap_, assertItemsCategoryStock_, getAvailableStockForSlot_, assertStockAvailable_, validateBookingEquipmentRules_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getStudentSS_, getBackendSS_), 02_DatabaseService.js (mapHeaders_, mapOptionalHeaders_, parseJsonSafe_, formatCellDateIso_)
  * @sheets Student!Lab Inventory, Backend!Queue
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -426,19 +426,35 @@ function parseInventoryStock_(rawVal) {
  * @param {*} richTextVal
  * @returns {string}
  */
+/**
+ * Validates that a rich-text CLEAPSS Hazcard / SDS link uses strictly https: and an approved host.
+ * @param {*} rawUrl
+ * @returns {boolean}
+ */
+function isAllowedHazcardUrl_(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  const m = s.match(/^https:\/\/([A-Za-z0-9.-]+)(?:\/[^\s<>"'`]*)?$/);
+  if (!m) return false;
+  const host = m[1].toLowerCase();
+  const allowed = (typeof ECOSYSTEM_CONFIG !== 'undefined' && Array.isArray(ECOSYSTEM_CONFIG.ALLOWED_HAZCARD_HOSTS))
+    ? ECOSYSTEM_CONFIG.ALLOWED_HAZCARD_HOSTS
+    : ['science.cleapss.org.uk', 'www.cleapss.org.uk', 'cleapss.org.uk', 'drive.google.com', 'docs.google.com', 'pubchem.ncbi.nlm.nih.gov'];
+  return allowed.includes(host);
+}
+
 function extractRichTextUrl_(richTextVal) {
   if (!richTextVal) return '';
   try {
     if (typeof richTextVal.getLinkUrl === 'function') {
       const direct = String(richTextVal.getLinkUrl() || '').trim();
-      if (/^https?:\/\//i.test(direct)) return direct;
+      if (isAllowedHazcardUrl_(direct)) return direct;
     }
     if (typeof richTextVal.getRuns === 'function') {
       const runs = richTextVal.getRuns() || [];
       for (let i = 0; i < runs.length; i++) {
         if (runs[i] && typeof runs[i].getLinkUrl === 'function') {
           const u = String(runs[i].getLinkUrl() || '').trim();
-          if (/^https?:\/\//i.test(u)) return u;
+          if (isAllowedHazcardUrl_(u)) return u;
         }
       }
     }

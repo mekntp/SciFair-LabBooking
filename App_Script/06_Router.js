@@ -1,7 +1,7 @@
 /**
  * @file 06_Router.js
  * @purpose Web App entry point, HTML includer, shared RPC envelope executor, initial payload builder, tutorial status, stock check & internal workbook audit.
- * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminSaveGChatWebhook, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData
+ * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Projects, Student!Schedule, Student!Supervisors, Student!Lab Inventory, Backend!Config, Backend!Queue, Backend!Logs, Backend!Stats, Backend!TutorialStatus
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -35,6 +35,8 @@ function sanitizeClientError_(err, includeDetailForStaff) {
     raw.startsWith('AUTH_DENIED') ||
     raw.startsWith('RATE_LIMITED') ||
     raw.startsWith('LOCK_TIMEOUT') ||
+    raw.startsWith('CONFLICT_RELOAD') ||
+    raw.startsWith('STALE_ROW_RELOAD') ||
     raw.startsWith('VALIDATION_ERROR') ||
     raw.startsWith('SCHEMA_HEADER_MISMATCH') ||
     raw.startsWith('CONFIG_MISSING_PROP') ||
@@ -204,24 +206,6 @@ function apiVerifyAdminGatewayPin(pin) {
       },
       message: 'Gateway unlocked'
     };
-  });
-}
-
-/**
- * Universal RPC: Saves the TALT Google Chat Space Incoming Webhook URL to ScriptProperties (Staff RBAC enforced).
- * @param {string} webhookUrl
- * @returns {Object} Result<T> envelope
- */
-function apiAdminSaveGChatWebhook(webhookUrl) {
-  return executeRpc_(() => {
-    const { email, roleInfo } = requireStaffAccess_();
-    const cleanUrl = String(webhookUrl || '').trim();
-    if (!/^https:\/\/chat\.googleapis\.com\/v1\/spaces\/[^\s]+$/i.test(cleanUrl)) {
-      throw new Error('VALIDATION_ERROR: Invalid Google Chat webhook URL (must start with https://chat.googleapis.com/v1/spaces/)');
-    }
-    PropertiesService.getScriptProperties().setProperty('GCHAT_TALT_WEBHOOK_URL', cleanUrl);
-    recordUsageStat_('SAVE_GCHAT_WEBHOOK', 'StealthAdminGateway', 'Google Chat webhook updated', roleInfo.role, email);
-    return { data: { gchatConfigured: true }, message: 'Google Chat Space webhook saved securely in ScriptProperties.' };
   });
 }
 
@@ -526,6 +510,8 @@ function apiGetInitialAppData() {
             rowNum: rec.rowNum,
             bookingId: rec.bookingId,
             timestamp: rec.timestamp,
+            updatedAt: rec.updatedAt,
+            revision: rec.revision,
             date: rec.date,
             period: rec.period,
             projectName: rec.projectName,
@@ -637,7 +623,6 @@ function apiGetInitialAppData() {
       chemicalPrepLogs: chemicalPrepLogs,
       volumetricFlaskSizes: ECOSYSTEM_CONFIG.VOLUMETRIC_FLASK_SIZES,
       supervisors: roleInfo.supervisors,
-      taltRadioOrder: ECOSYSTEM_CONFIG.TALT_RADIO_ORDER,
       inventory: inventory,
       rooms: ECOSYSTEM_CONFIG.LAB_ROOMS,
       maxProjectsPerRoom: Number(cfg.MAX_PROJECTS_PER_ROOM) || 3,
@@ -648,6 +633,9 @@ function apiGetInitialAppData() {
       supportEmail: String(cfg.SUPPORT_CONTACT_EMAIL || '').trim(),
       appVersion: ECOSYSTEM_CONFIG.APP_VERSION
     };
+    if (roleInfo.isStaff) {
+      dataPayload.taltRadioOrder = ECOSYSTEM_CONFIG.TALT_RADIO_ORDER;
+    }
 
     return { data: dataPayload, message: 'Loaded initial app state' };
   }, false);

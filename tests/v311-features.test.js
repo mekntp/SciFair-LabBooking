@@ -477,6 +477,7 @@ function runV311Tests() {
     assert.strictEqual(sub.ok, true);
     const dec = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: sub.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Fay',
@@ -600,6 +601,7 @@ function runV311Tests() {
     assert.strictEqual(sub.ok, true);
     env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: sub.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mek',
@@ -629,13 +631,14 @@ function runV311Tests() {
 
     // Graceful MailApp fallback when GmailApp alias call throws
     const fbEnv = createV311Env({ activeEmail: 'nattapat.poo@mahidol.ac.th', gmailShouldFail: true });
-    fbEnv.sandbox.apiSubmitStudentBooking({
+    const fbSub = fbEnv.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
     fbEnv.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: fbSub.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mek',

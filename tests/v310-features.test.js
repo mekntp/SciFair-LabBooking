@@ -602,7 +602,14 @@ function runV310Tests() {
     assert.strictEqual(blankClar.ok, false);
 
     // Clarify WITH feedback succeeds and updates Google Doc tab via NamedRanges
-    const clarRes = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'NEEDS CLARIFICATION', labRoom: 'Chem Lab 2', supervisor: 'Dr. HoD', feedback: 'Add volume' });
+    const clarRes = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: subRes.data.bookingId,
+      status: 'NEEDS CLARIFICATION',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Dr. HoD',
+      feedback: 'Add volume'
+    });
     assert.strictEqual(clarRes.ok, true, clarRes.message);
     const tab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
     assert(tab.children[1].getText().includes('Status: NEEDS CLARIFICATION'));
@@ -611,6 +618,7 @@ function runV310Tests() {
     // Approve WITHOUT feedback is allowed, updates NamedRanges again, and CCs HoD
     const appRes = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: subRes.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Dr. HoD',
@@ -645,12 +653,13 @@ function runV310Tests() {
     assert.throws(() => nonAdminEnv.sandbox.resetProductionDatabase(), /AUTH_DENIED/);
 
     const env = makeRichDocEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
-    env.sandbox.apiSubmitStudentBooking({
+    const sub6 = env.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'
     });
     env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: sub6.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Mai',
