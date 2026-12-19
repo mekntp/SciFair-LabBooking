@@ -56,7 +56,19 @@
 
     const isObserver = isObserverView();
     tbody.innerHTML = '';
-    APP_DATA.pendingQueue.forEach(item => {
+    const sortedPending = APP_DATA.pendingQueue.slice().sort(function(a, b) {
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return da.localeCompare(db);
+      const pa = String(a.period || '');
+      const pb = String(b.period || '');
+      if (pa !== pb) return pa.localeCompare(pb);
+      const ta = String(a.timestamp || a.submittedAt || '');
+      const tb = String(b.timestamp || b.submittedAt || '');
+      if (ta !== tb) return ta.localeCompare(tb);
+      return Number(a.rowNum || 0) - Number(b.rowNum || 0);
+    });
+    sortedPending.forEach(item => {
       const rowNum = Number(item.rowNum);
       const tr = document.createElement('tr');
       const isBlkItem = String(item.bookingId || '').startsWith('BLK-');
@@ -384,7 +396,12 @@
 
     setModalDocLinkBtn('revBookingDocLink', item.docUrl, false);
 
-    document.getElementById('revMetaGrid').innerHTML = ("\n      <div><strong>Project:<\/strong> " + (escapeHtml(item.projectName)) + "<\/div>\n      <div><strong>Grade:<\/strong> " + (escapeHtml(item.grade || '-')) + "<\/div>\n      <div><strong>Teacher:<\/strong> " + (escapeHtml(item.teacher || '-')) + "<\/div>\n      <div><strong>Members:<\/strong> " + (escapeHtml(item.members || '-')) + "<\/div>\n      <div><strong>Date &amp; Period:<\/strong> " + (escapeHtml(formatFrontendDate(item.date))) + " (" + (escapeHtml(item.period)) + ")<\/div>\n      <div><strong>Booking ID:<\/strong> " + (renderBookingIdBadge(item.bookingId, item.docUrl, item.syncStatus)) + "<\/div>\n    ");
+    const revActor = String(item.actorEmail || item.updatedBy || item.submittedBy || '').trim();
+    const revTs = String(item.updatedAt || item.timestamp || '').trim();
+    const revActorHtml = (revActor || revTs)
+      ? ("\n      <div><strong>Updated By:<\/strong> " + (escapeHtml(revActor || '-')) + (revTs ? (" (" + (escapeHtml(revTs)) + " Asia/Bangkok)") : '') + "<\/div>")
+      : '';
+    document.getElementById('revMetaGrid').innerHTML = ("\n      <div><strong>Project:<\/strong> " + (escapeHtml(item.projectName)) + "<\/div>\n      <div><strong>Grade:<\/strong> " + (escapeHtml(item.grade || '-')) + "<\/div>\n      <div><strong>Teacher:<\/strong> " + (escapeHtml(item.teacher || '-')) + "<\/div>\n      <div><strong>Members:<\/strong> " + (escapeHtml(item.members || '-')) + "<\/div>\n      <div><strong>Date &amp; Period:<\/strong> " + (escapeHtml(formatFrontendDate(item.date))) + " (" + (escapeHtml(item.period)) + ")<\/div>\n      <div><strong>Booking ID:<\/strong> " + (renderBookingIdBadge(item.bookingId, item.docUrl, item.syncStatus)) + "<\/div>" + (revActorHtml) + "\n    ");
 
     const sourceId = String(item.sourceBookingId || '').trim();
     const sourceRec = sourceId
@@ -481,6 +498,43 @@
       }))
       .join('');
     document.getElementById('revSupTeacherWrap').classList.toggle('hidden', !isExistingTeacher);
+
+    const prepSel = document.getElementById('revPrepAssignee');
+    if (prepSel) {
+      prepSel.innerHTML = '';
+      var prepDefOpt = document.createElement('option');
+      prepDefOpt.value = '';
+      prepDefOpt.textContent = 'Same as Supervisor (Default)';
+      prepSel.appendChild(prepDefOpt);
+      var existingPrep = String(item.prepAssignee || '').trim();
+      var seenPrep = {};
+      taltList.forEach(function(tName) {
+        var val = getSupervisorDisplayName(tName) || tName;
+        var key = String(val).toLowerCase();
+        if (!val || seenPrep[key]) return;
+        seenPrep[key] = true;
+        var opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = tName;
+        if (existingPrep && (existingPrep.toLowerCase() === key || existingPrep.toLowerCase() === String(tName).toLowerCase())) {
+          opt.selected = true;
+        }
+        prepSel.appendChild(opt);
+      });
+      teacherSupervisors.forEach(function(s) {
+        var val = s.displayName || s.name || '';
+        var key = String(val).toLowerCase();
+        if (!val || seenPrep[key]) return;
+        seenPrep[key] = true;
+        var opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = val;
+        if (existingPrep && (existingPrep.toLowerCase() === key || existingPrep.toLowerCase() === String(s.name || '').toLowerCase())) {
+          opt.selected = true;
+        }
+        prepSel.appendChild(opt);
+      });
+    }
 
     const eqBody = document.getElementById('revEquipBody');
     const eqList = Array.isArray(item.equipment) ? item.equipment : [];
@@ -706,6 +760,9 @@
     setReviewModalBusy(true);
     showGlobalSpinner('Processing Review...', 'Updating Queue, Schedule, Google Doc Tab & Sending Email...');
 
+    const prepSel = document.getElementById('revPrepAssignee');
+    const prepAssignee = (prepSel && String(prepSel.value || '').trim()) ? String(prepSel.value).trim() : supervisor;
+
     callServer('apiProcessTaltDecision', {
       rowNum: rowNum,
       bookingId: REVIEW_CURRENT_ITEM ? String(REVIEW_CURRENT_ITEM.bookingId || '').trim() : '',
@@ -714,6 +771,7 @@
       status: status,
       labRoom: labRoom,
       supervisor: supervisor,
+      prepAssignee: prepAssignee,
       feedback: feedback,
       equipment: updatedEquip,
       chemicals: updatedChem,
@@ -1475,7 +1533,19 @@
       }
       if (statusF && String(r.status || '').trim() !== statusF) return false;
       if (q) {
-        const hay = ("" + (r.bookingId || '') + " " + (r.projectId || '') + " " + (r.projectName || '') + " " + (r.labRoom || '') + " " + (r.supervisor || '') + " " + (r.feedback || '') + " " + (r.equipmentSummary || '') + " " + (r.chemicalsSummary || '')).toLowerCase();
+        const eqNames = Array.isArray(r.equipment)
+          ? r.equipment.map(function(it) { return (it.name || '') + ' ' + (it.details || '') + ' ' + (it.purpose || ''); }).join(' ')
+          : '';
+        const chNames = Array.isArray(r.chemicals)
+          ? r.chemicals.map(function(it) { return (it.name || '') + ' ' + (it.details || '') + ' ' + (it.concentration || ''); }).join(' ')
+          : '';
+        const hay = [
+          r.bookingId, r.projectId, r.projectName, r.members, r.teacher, r.memberEmails,
+          r.date, r.period, r.labRoom, r.supervisor, r.prepAssignee, r.status,
+          r.equipmentSummary, eqNames, r.chemicalsSummary, chNames,
+          r.procedure, r.wasteDisposal, r.notes, r.feedback, r.clarificationNotes,
+          r.actorEmail, r.submittedBy, r.reviewedBy, r.timestamp, r.updatedAt, r.syncStatus
+        ].map(function(v) { return String(v || ''); }).join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1537,7 +1607,19 @@
         : (isBlkRow
           ? ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openLabClassManageModal(" + (rNum) + ")\">Manage Class<\/button><\/div>")
           : ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openEditBookingModal(" + (rNum) + ")\">Edit (PIN)<\/button>" + retryBtnHtml + "<\/div>"));
-      return ("\n        <tr>\n          " + (chkCell) + "\n          <td style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/b> (" + (escapeHtml(r.period)) + ")<br>\n            " + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "\n          <\/td>\n          <td>\n            <b style=\"cursor:pointer;\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\" title=\"Click to open Booking Details\">" + (escapeHtml(r.projectName)) + "<\/b>" + (subjChip) + "<br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(r.projectId || '-')) + " &bull; " + (escapeHtml(r.grade || '-')) + "<\/span>\n          <\/td>\n          <td>\n            <b>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<\/b><br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || 'Unassigned')) + "<\/span>\n          <\/td>\n          <td style=\"font-size:12px;\">\n            " + (eqHtml) + "\n            " + (isBlkRow ? '' : chHtml) + "\n          <\/td>\n          <td><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n          <td style=\"font-size:12px;\">" + (fbCellHtml) + "<\/td>\n          <td>" + (actionBtn) + "<\/td>\n        <\/tr>\n      ");
+      const logActor = String(r.actorEmail || r.updatedBy || r.submittedBy || '').trim();
+      const logTs = String(r.updatedAt || r.timestamp || '').trim();
+      const logPrepName = r.prepAssignee ? (getSupervisorDisplayName(r.prepAssignee) || r.prepAssignee) : '';
+      const logAckPills = (!isObserver && !isBlkRow && (logPrepName || supDisplay))
+        ? ("<div style=\"display:flex; gap:4px; flex-wrap:wrap; margin-top:3px;\">" +
+            (logPrepName ? ("<span class=\"badge-chip\" style=\"font-size:10px; " + (r.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Prep: " + (r.prepAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(logPrepName)) + (r.prepAckAt ? '' : ')') + "<\/span>") : '') +
+            (supDisplay ? ("<span class=\"badge-chip\" style=\"font-size:10px; " + (r.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Supervise: " + (r.superviseAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(supDisplay)) + (r.superviseAckAt ? '' : ')') + "<\/span>") : '') +
+          "<\/div>")
+        : '';
+      const logActorHtml = (logActor || logTs)
+        ? ("<div style=\"font-size:10.5px; color:#64748b; margin-top:2px;\">" + (escapeHtml(logActor || '-')) + (logTs ? (" &bull; " + (escapeHtml(logTs))) : '') + "<\/div>")
+        : '';
+      return ("\n        <tr>\n          " + (chkCell) + "\n          <td style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/b> (" + (escapeHtml(r.period)) + ")<br>\n            " + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + (logActorHtml) + "\n          <\/td>\n          <td>\n            <b style=\"cursor:pointer;\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\" title=\"Click to open Booking Details\">" + (escapeHtml(r.projectName)) + "<\/b>" + (subjChip) + "<br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(r.projectId || '-')) + " &bull; " + (escapeHtml(r.grade || '-')) + "<\/span>\n          <\/td>\n          <td>\n            <b>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<\/b><br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || 'Unassigned')) + "<\/span>" + (logAckPills) + "\n          <\/td>\n          <td style=\"font-size:12px;\">\n            " + (eqHtml) + "\n            " + (isBlkRow ? '' : chHtml) + "\n          <\/td>\n          <td><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n          <td style=\"font-size:12px;\">" + (fbCellHtml) + "<\/td>\n          <td>" + (actionBtn) + "<\/td>\n        <\/tr>\n      ");
     }).join('');
 
     const pagEl = document.getElementById('allBookingsLogPagination');
@@ -2369,7 +2451,7 @@
               ("<button type=\"button\" class=\"btn btn-danger btn-compact\" data-action=\"cancel-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\ud83d\udeab Cancel &amp; Unlock<\/button> ") +
               ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" data-action=\"print-chem-prep-batch\" data-batch-id=\"" + (escapeHtml(b.batchId)) + "\">\ud83d\udda8\ufe0f Print Split<\/button>"));
 
-          return ("\n            <div class=\"chem-prep-locked-batch\" style=\"" + (bStatus === 'CANCELLED' ? 'opacity:0.68;' : '') + "\">\n              <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px; align-items:center;\">\n                <div><span class=\"status-tag " + (statusTagClass) + "\">" + (statusIcon) + (escapeHtml(bStatus)) + " &bull; " + (escapeHtml(b.batchId)) + "<\/span> <b>" + (escapeHtml(b.soluteUsedText || '')) + "<\/b> in <b>" + (escapeHtml(b.flaskSplit || '')) + "<\/b><\/div>\n                <div style=\"color:#64748b;\">Logged " + (escapeHtml(b.preparedAt || '')) + " by " + (escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '')) + (completedMeta) + "<\/div>\n              <\/div>\n              <div style=\"font-size:11.5px; color:#334155; margin-bottom:6px;\">" + (escapeHtml(b.prepNote || '')) + "<\/div>\n              <div style=\"display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;\">" + (actionBtns) + "<\/div>\n              " + (splitHtml) + "\n            <\/div>\n          ");
+          return ("\n            <div class=\"chem-prep-locked-batch\" style=\"" + (bStatus === 'CANCELLED' ? 'opacity:0.68;' : '') + "\">\n              <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; font-size:12px; align-items:center;\">\n                <div><span class=\"status-tag " + (statusTagClass) + "\">" + (statusIcon) + (escapeHtml(bStatus)) + " &bull; " + (escapeHtml(b.batchId)) + "<\/span> <b>" + (escapeHtml(b.soluteUsedText || '')) + "<\/b> in <b>" + (escapeHtml(b.flaskSplit || '')) + "<\/b><\/div>\n                <div style=\"color:#64748b;\">Prepared by: " + (escapeHtml(getSupervisorDisplayName(b.preparedBy || '') || b.preparedBy || '-')) + " (" + (escapeHtml(b.preparedAt || '-')) + ")" + (completedMeta) + "<\/div>\n              <\/div>\n              <div style=\"font-size:11.5px; color:#334155; margin-bottom:6px;\">" + (escapeHtml(b.prepNote || '')) + "<\/div>\n              <div style=\"display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;\">" + (actionBtns) + "<\/div>\n              " + (splitHtml) + "\n            <\/div>\n          ");
         }).join('');
     }
 
@@ -2626,7 +2708,11 @@
         );
       }
     });
-    return ("\n      <div style=\"border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:14px; page-break-inside:avoid;\">\n        <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #e2e8f0; padding-bottom:6px; margin-bottom:8px;\">\n          <div><strong style=\"font-size:15px;\">" + (escapeHtml(b.chemicalName)) + (b.formula ? (" (" + (escapeHtml(b.formula)) + ")") : '') + "<\/strong> &mdash; <code>" + (escapeHtml(b.batchId)) + "<\/code> [" + (escapeHtml(String(b.status || 'PLANNED').toUpperCase())) + "]<\/div>\n          <div style=\"font-size:12px; color:#475569;\">Target: <b>" + (escapeHtml(b.targetMaxConc || '-')) + "<\/b> &bull; Flask: <b>" + (escapeHtml(b.flaskSplit || '-')) + "<\/b><\/div>\n        <\/div>\n        " + holdBadges.join('') + "\n        <div style=\"font-size:12.5px; margin-bottom:6px;\"><b>Solute / Stock Measure:<\/b> " + (escapeHtml(b.soluteUsedText || '-')) + " &nbsp;|&nbsp; <b>Actual Usage:<\/b> " + (escapeHtml(formatCompactClientNum(b.totalUsageMl))) + " mL &nbsp;|&nbsp; <b>Remaining:<\/b> " + (escapeHtml(formatCompactClientNum(b.remainingMl))) + " mL<\/div>\n        " + (b.prepNote ? ("<div style=\"font-size:12px; color:#334155; margin-bottom:6px;\"><b>Note:<\/b> " + (escapeHtml(b.prepNote)) + "<\/div>") : '') + "\n        " + (splitHtml) + "\n      <\/div>\n    ");
+    const prepByName = getSupervisorDisplayName(b.preparedBy || '') || String(b.preparedBy || '').trim();
+    const prepByLine = prepByName
+      ? ('Prepared by: ' + escapeHtml(prepByName) + (b.preparedAt ? (' (' + escapeHtml(b.preparedAt) + ')') : ''))
+      : '';
+    return ("\n      <div style=\"border:1px solid #cbd5e1; border-radius:8px; padding:12px; margin-bottom:14px; page-break-inside:avoid;\">\n        <div style=\"display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #e2e8f0; padding-bottom:6px; margin-bottom:8px;\">\n          <div><strong style=\"font-size:15px;\">" + (escapeHtml(b.chemicalName)) + (b.formula ? (" (" + (escapeHtml(b.formula)) + ")") : '') + "<\/strong> &mdash; <code>" + (escapeHtml(b.batchId)) + "<\/code> [" + (escapeHtml(String(b.status || 'PLANNED').toUpperCase())) + "]<\/div>\n          <div style=\"font-size:12px; color:#475569;\">Target: <b>" + (escapeHtml(b.targetMaxConc || '-')) + "<\/b> &bull; Flask: <b>" + (escapeHtml(b.flaskSplit || '-')) + "<\/b><\/div>\n        <\/div>\n        " + (prepByLine ? ("<div style=\"font-size:12px; color:#334155; margin-bottom:6px;\">" + prepByLine + "<\/div>") : '') + "\n        " + holdBadges.join('') + "\n        <div style=\"font-size:12.5px; margin-bottom:6px;\"><b>Solute / Stock Measure:<\/b> " + (escapeHtml(b.soluteUsedText || '-')) + " &nbsp;|&nbsp; <b>Actual Usage:<\/b> " + (escapeHtml(formatCompactClientNum(b.totalUsageMl))) + " mL &nbsp;|&nbsp; <b>Remaining:<\/b> " + (escapeHtml(formatCompactClientNum(b.remainingMl))) + " mL<\/div>\n        " + (b.prepNote ? ("<div style=\"font-size:12px; color:#334155; margin-bottom:6px;\"><b>Note:<\/b> " + (escapeHtml(b.prepNote)) + "<\/div>") : '') + "\n        " + (splitHtml) + "\n      <\/div>\n    ");
   }
 
   function printChemPrepBatchSplitSheet(batchId) {
@@ -2712,6 +2798,116 @@
     const rowsHtml = logs.slice(0, 20).map(b => ("\n      <tr>\n        <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(b.batchId)) + "<\/b><br><span style=\"font-size:11px; color:#64748b;\">" + (escapeHtml(b.preparedAt)) + "<\/span><\/td>\n        <td>" + (escapeHtml(b.chemicalName)) + " " + (b.formula ? ("(" + (escapeHtml(b.formula)) + ")") : '') + "<\/td>\n        <td>" + (escapeHtml(b.targetMaxConc)) + "<\/td>\n        <td>" + (escapeHtml(b.flaskSplit)) + "<\/td>\n        <td>" + (escapeHtml(b.soluteUsedText)) + "<\/td>\n        <td>" + (escapeHtml(formatCompactClientNum(b.totalUsageMl))) + " mL / " + (escapeHtml(formatCompactClientNum(b.remainingMl))) + " mL<\/td>\n      <\/tr>\n    ")).join('');
 
     box.innerHTML = kpiHtml + ("\n      <div class=\"table-responsive\">\n        <table>\n          <thead><tr><th>Batch ID<\/th><th>Chemical<\/th><th>Max Conc<\/th><th>Flask(s)<\/th><th>Solute / Stock<\/th><th>Usage / Remaining<\/th><\/tr><\/thead>\n          <tbody>" + (rowsHtml) + "<\/tbody>\n        <\/table>\n      <\/div>\n    ");
+  }
+
+  // --- Staff-only Equipment Condition Modal (v3.6.1a T4) ---
+  function getEquipmentInventoryList() {
+    var inv = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.inventory) ? APP_DATA.inventory : null;
+    if (inv && Array.isArray(inv.equipment)) return inv.equipment;
+    if (Array.isArray(APP_DATA && APP_DATA.equipmentList)) return APP_DATA.equipmentList;
+    return [];
+  }
+
+  function openEquipmentConditionModal(preselectItemName) {
+    var modal = document.getElementById('equipmentConditionModal');
+    var sel = document.getElementById('equipCondItemSelect');
+    if (!modal || !sel) return;
+    var items = getEquipmentInventoryList();
+    sel.innerHTML = '';
+    var defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = '-- Select equipment item --';
+    sel.appendChild(defaultOpt);
+    items.forEach(function(item) {
+      var name = String((item && (item.name || item.itemName)) || '').trim();
+      if (!name) return;
+      var status = String((item && item.conditionStatus) || 'Available').trim();
+      var badge = status && status !== 'Available' ? (' [' + status + ']') : '';
+      var opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name + badge;
+      sel.appendChild(opt);
+    });
+    if (preselectItemName) {
+      sel.value = String(preselectItemName);
+    }
+    onEquipmentConditionItemChange();
+    modal.classList.remove('hidden');
+  }
+
+  function closeEquipmentConditionModal() {
+    var modal = document.getElementById('equipmentConditionModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function onEquipmentConditionItemChange() {
+    var sel = document.getElementById('equipCondItemSelect');
+    var st = document.getElementById('equipCondStatus');
+    var qty = document.getElementById('equipCondUnavailQty');
+    var notes = document.getElementById('equipCondNotes');
+    var hint = document.getElementById('equipCondMetaHint');
+    if (!sel || !st || !qty || !notes) return;
+    var target = String(sel.value || '').trim().toLowerCase();
+    var match = getEquipmentInventoryList().find(function(it) {
+      return String((it && (it.name || it.itemName)) || '').trim().toLowerCase() === target;
+    });
+    if (match) {
+      st.value = String(match.conditionStatus || 'Available');
+      qty.value = String(Math.max(0, Number(match.unavailableQty) || 0));
+      notes.value = String(match.maintenanceNotes || '');
+      if (hint) {
+        hint.textContent = match.lastInspectedDate
+          ? ('Last inspected: ' + String(match.lastInspectedDate))
+          : 'Not inspected yet.';
+      }
+    } else {
+      st.value = 'Available';
+      qty.value = '0';
+      notes.value = '';
+      if (hint) hint.textContent = '';
+    }
+  }
+
+  function saveEquipmentCondition() {
+    var sel = document.getElementById('equipCondItemSelect');
+    var st = document.getElementById('equipCondStatus');
+    var qty = document.getElementById('equipCondUnavailQty');
+    var notes = document.getElementById('equipCondNotes');
+    var btn = document.getElementById('btnSaveEquipCond');
+    var itemName = sel ? String(sel.value || '').trim() : '';
+    if (!itemName) {
+      showToast('Please select an equipment item first.', 'warning');
+      return;
+    }
+    var payload = {
+      itemName: itemName,
+      conditionStatus: st ? String(st.value || 'Available') : 'Available',
+      unavailableQty: qty ? Math.max(0, Math.floor(Number(qty.value) || 0)) : 0,
+      maintenanceNotes: notes ? String(notes.value || '').trim() : ''
+    };
+    if (btn) btn.disabled = true;
+    callServer('apiUpdateEquipmentCondition', payload, function(res) {
+      if (btn) btn.disabled = false;
+      if (!res || !res.ok) {
+        showToast((res && res.error) ? res.error : 'Failed to update equipment condition.', 'error');
+        return;
+      }
+      var updated = res.data || {};
+      getEquipmentInventoryList().forEach(function(it) {
+        var n = String((it && (it.name || it.itemName)) || '').trim().toLowerCase();
+        if (n === itemName.toLowerCase()) {
+          it.conditionStatus = updated.conditionStatus;
+          it.unavailableQty = updated.unavailableQty;
+          it.lastInspectedDate = updated.lastInspectedDate;
+          it.maintenanceNotes = updated.maintenanceNotes;
+        }
+      });
+      closeEquipmentConditionModal();
+      showToast(res.message || ('Updated equipment condition for ' + itemName + '.'), 'success');
+    }, function(err) {
+      if (btn) btn.disabled = false;
+      showToast((err && err.message) ? err.message : 'Error updating equipment condition.', 'error');
+    });
   }
 
   function findDelegatedStaffActionEl(target) {

@@ -110,3 +110,8 @@ Architectural notes, debugging lessons, and technical constraints recorded acros
 ## 2026-11-27 — `v3.2.5`: Production Baseline Freeze & Branching Strategy
 - Registered production Deployment `@5` `/exec` URL across `00_Config.js`, Stealth Gateway docs, and baseline archive `Archive/v3.2.5/`.
 - Kept `Archive/v3.2.5/` strictly outside `App_Script/` because `App_Script/.clasp.json` has `"rootDir": "."` — placing backup `.js`/`.html` files inside `App_Script/` would cause `clasp push --force` to upload duplicate global symbols into Apps Script.
+
+## 2026-12-19 — v3.6.1a Pass 2
+- Completed T4 Equipment Condition modal (`Modals.html`, `Script_StaffWorkflows.html`), T5 actor email + `Asia/Bangkok` `yyyy-MM-dd HH:mm` Chat card subtitle, T6 split Prep/Supervise selector + `BookingOps.PrepAssignee` persistence + 2-button Google Chat `cardsV2` assignment card with optional `<users/USER_ID>` pings, and T7 `Prepared by:` line in `buildChemBatchPrintHtml()`.
+- Fixed `TC-V360-GOV1` hardcoded `'v3.6.0'` assertion and appended `TC-V361A-T5`, `TC-V361A-T6A`, `TC-V361A-T7` to `tests/v361a-polish-ack.test.js`.
+- Kept `Backend!Queue` untouched at 26 columns (`A–Z`). No commands (`node`, `clasp`, `git`, `npm`) executed.

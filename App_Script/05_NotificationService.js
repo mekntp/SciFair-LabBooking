@@ -372,15 +372,72 @@ function buildSpaceStatusCardOpts_(statusKey, info, cfg) {
     ? 'Open Review Modal'
     : (key === 'BLOCKED' ? 'Open Lab Portal' : 'Open Booking Modal');
 
+  // v3.6.1a T5: Include actor email & formatted Asia/Bangkok timestamp (yyyy-MM-dd HH:mm)
+  const actorEmail = String((info && (info.actorEmail || info.reviewerEmail || info.submittedByEmail)) || '').trim();
+  const rawTs = (info && (info.actionTimestamp || info.timestamp || info.reviewedAt || info.submittedAt)) || new Date();
+  let bkkTimestamp = '';
+  try {
+    const dt = (rawTs instanceof Date) ? rawTs : new Date(rawTs);
+    if (!isNaN(dt.getTime())) {
+      bkkTimestamp = Utilities.formatDate(dt, ECOSYSTEM_CONFIG.TIMEZONE || 'Asia/Bangkok', 'yyyy-MM-dd HH:mm');
+    } else {
+      bkkTimestamp = String(rawTs || '').trim();
+    }
+  } catch (e) {
+    bkkTimestamp = String(rawTs || '').trim();
+  }
+  const subtitleParts = [];
+  if (actorEmail) subtitleParts.push(`By: ${actorEmail}`);
+  if (bkkTimestamp) subtitleParts.push(bkkTimestamp);
+  const subtitleText = subtitleParts.join(' • ');
+
+  const paragraphs = [
+    `<b>${escapeEmailHtml_(line2Text)}</b>`,
+    `<font color="#64748b">${escapeEmailHtml_(line3Text)}</font>`,
+    escapeEmailHtml_(line4Text)
+  ];
+  let buttons = reviewLink ? [{ label: btnLabel, url: reviewLink }] : [];
+
+  // v3.6.1a T6: 2-button Google Chat cardsV2 assignment card on APPROVED
+  if (key === 'APPROVED' && bookingId && (info && (info.supervisor || info.prepAssignee))) {
+    const directory = (typeof readSupervisorsDirectory_ === 'function') ? readSupervisorsDirectory_() : [];
+    const supRaw = String((info && info.supervisor) || '').trim();
+    const prepRaw = String((info && info.prepAssignee) || supRaw).trim();
+    const supEntry = findSupervisorDirectoryEntry_(supRaw, directory);
+    const prepEntry = findSupervisorDirectoryEntry_(prepRaw, directory);
+    const supLabel = (supEntry && supEntry.displayName) || supRaw || 'Supervisor';
+    const prepLabel = (prepEntry && prepEntry.displayName) || prepRaw || supLabel;
+    const supMention = (supEntry && supEntry.chatUserId) ? `<users/${supEntry.chatUserId}>` : escapeEmailHtml_(supLabel);
+    const prepMention = (prepEntry && prepEntry.chatUserId) ? `<users/${prepEntry.chatUserId}>` : escapeEmailHtml_(prepLabel);
+
+    const tplDefault = `Prep: ${prepMention} | Supervise: ${supMention}`;
+    const assignLine = (typeof resolveMessageTemplate_ === 'function')
+      ? resolveMessageTemplate_('CHAT_TALT_APPROVED_ASSIGNMENT', {
+          prepMention: prepMention,
+          superviseMention: supMention,
+          prepName: escapeEmailHtml_(prepLabel),
+          supervisorName: escapeEmailHtml_(supLabel),
+          bookingId: escapeEmailHtml_(bookingId)
+        }, { fallback: tplDefault, escapeHtml: false })
+      : tplDefault;
+    paragraphs.push(assignLine || tplDefault);
+
+    if (portalUrl && /^https:\/\//i.test(portalUrl)) {
+      const sep = portalUrl.indexOf('?') === -1 ? '?' : '&';
+      const prepUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=prep`;
+      const supUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=supervise`;
+      buttons = [
+        { label: `Acknowledge Prep (${prepLabel})`.slice(0, 40), url: prepUrl },
+        { label: `Acknowledge Supervise (${supLabel})`.slice(0, 40), url: supUrl }
+      ];
+    }
+  }
+
   return {
     title: line1Title,
-    subtitle: '',
-    paragraphs: [
-      `<b>${escapeEmailHtml_(line2Text)}</b>`,
-      `<font color="#64748b">${escapeEmailHtml_(line3Text)}</font>`,
-      escapeEmailHtml_(line4Text)
-    ],
-    buttons: reviewLink ? [{ label: btnLabel, url: reviewLink }] : []
+    subtitle: subtitleText,
+    paragraphs: paragraphs,
+    buttons: buttons
   };
 }
 

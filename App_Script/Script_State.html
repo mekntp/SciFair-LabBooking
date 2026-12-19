@@ -1110,6 +1110,47 @@
     if (typeof maybeAutoStartTutorial === 'function') {
       maybeAutoStartTutorial(Boolean(rawInitId));
     }
+
+    // v3.6.1a: Auto-ack deep link (?bookingId=...&ackRole=prep|supervise) for staff users (once per load)
+    if (APP_DATA.isStaff && !isObserverView(data) && !window._autoAckDeepLinkHandled) {
+      var runAutoAck = function(params) {
+        if (window._autoAckDeepLinkHandled || !params) return;
+        var bId = String(params.bookingId || '').trim();
+        var aRole = String(params.ackRole || '').trim().toLowerCase();
+        if (!bId || (aRole !== 'prep' && aRole !== 'supervise')) return;
+        window._autoAckDeepLinkHandled = true;
+        callServer('apiAcknowledgeTaltAssignment', { bookingId: bId, ackRole: aRole }).then(function(res) {
+          if (res && res.ok) {
+            var msg = (res.message && String(res.message).trim())
+              ? String(res.message)
+              : (aRole === 'prep' ? 'Prep acknowledged' : 'Supervise acknowledged');
+            if (typeof showToast === 'function') showToast(msg, 'success', 7000);
+          } else {
+            var errMsg = (res && res.message) ? String(res.message) : 'Unable to acknowledge assignment.';
+            if (typeof showToast === 'function') showToast(errMsg, 'warn', 8000);
+          }
+          var m = (data.allQueueRecords || []).find(function(r) { return r.bookingId === bId; }) ||
+            (data.activeBookings || []).find(function(r) { return r.bookingId === bId; });
+          if (m && typeof openSlotDetailModal === 'function') openSlotDetailModal(m);
+        }).catch(function(err) {
+          if (typeof showToast === 'function') {
+            showToast('Ack failed: ' + (err && err.message ? err.message : 'Network error'), 'error', 7000);
+          }
+        });
+      };
+      if (typeof google !== 'undefined' && google.script && google.script.url && typeof google.script.url.getLocation === 'function') {
+        try {
+          google.script.url.getLocation(function(loc) {
+            runAutoAck(loc && loc.parameter ? loc.parameter : null);
+          });
+        } catch (e) {}
+      } else if (typeof window !== 'undefined' && window.location && window.location.search && typeof URLSearchParams === 'function') {
+        try {
+          var sp = new URLSearchParams(window.location.search);
+          runAutoAck({ bookingId: sp.get('bookingId'), ackRole: sp.get('ackRole') });
+        } catch (e) {}
+      }
+    }
   }
 
   function switchTab(tabId, btn, opts) {

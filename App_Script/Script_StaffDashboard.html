@@ -120,7 +120,13 @@
         todayEl.innerHTML = '<div style="font-size:12px; color:#64748b;">No student lab bookings scheduled for today.<\/div>';
       } else {
         todayEl.innerHTML = '<ul style="margin:0; padding-left:16px; font-size:12.5px;">' + todayBookings.map(function(r) {
-          return ('<li style="margin-bottom:4px;"><b>' + escapeHtml(r.period) + '<\/b> &bull; ' + escapeHtml(r.labRoom || 'Room TBD') + ' &mdash; ' + escapeHtml(r.projectName) + ' <span class="status-tag ' + getStatusTagClass(r.status) + '">' + escapeHtml(r.status) + '<\/span><\/li>');
+          var pName = r.prepAssignee ? (getSupervisorDisplayName(r.prepAssignee) || r.prepAssignee) : '';
+          var sName = r.supervisor ? (getSupervisorDisplayName(r.supervisor) || r.supervisor) : '';
+          var ackHtml = (pName || sName)
+            ? (' ' + (pName ? ('<span class="badge-chip" style="font-size:10px; ' + (r.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + '">Prep: ' + (r.prepAckAt ? '\u2713 ' : 'Pending (') + escapeHtml(pName) + (r.prepAckAt ? '' : ')') + '<\/span>') : '') +
+              (sName ? (' <span class="badge-chip" style="font-size:10px; ' + (r.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + '">Supervise: ' + (r.superviseAckAt ? '\u2713 ' : 'Pending (') + escapeHtml(sName) + (r.superviseAckAt ? '' : ')') + '<\/span>') : ''))
+            : '';
+          return ('<li style="margin-bottom:4px;"><b>' + escapeHtml(r.period) + '<\/b> &bull; ' + escapeHtml(r.labRoom || 'Room TBD') + ' &mdash; ' + escapeHtml(r.projectName) + ' <span class="status-tag ' + getStatusTagClass(r.status) + '">' + escapeHtml(r.status) + '<\/span>' + ackHtml + '<\/li>');
         }).join('') + '<\/ul>';
       }
     }

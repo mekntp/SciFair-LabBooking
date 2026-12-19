@@ -118,3 +118,9 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
   - **Risk Assessment** (`Hazards` | `Risk` | `Measure`): `{{#Risk1.1}}`..`{{#Risk6.1}}`, `{{#Measure1.2}}`..`{{#Measure6.2}}` (`"Students haven't identified the relevant risk"` / `"a safety measure"` fallback when blank)
   - **Clarification Log:** `{{#ClarifyQuestion1.1}}`, `{{#ClarifyAnswer1.2}}` *(backward-compatible with legacy `{{#Clarify1.1}}`, `{{#Clarify1.2}}`)*
 - **Tab-Scoped `NamedRange`s:** `BOOKING_STATUS`, `BOOKING_LAB_ROOM`, `BOOKING_SUPERVISOR`, `BOOKING_TALT_COMMENTS`.
+
+## v3.6.1a Additions (Non-Destructive)
+- `Backend!Queue`: Unchanged at **26 columns (`A–Z`)**.
+- `Backend!BookingOps`: Includes `PrepAssignee`, `PrepAckBy`, `PrepAckAt`, `SuperviseAckBy`, `SuperviseAckAt`.
+- `Supervisors` directory: Optional `ChatUserId` column used for `<users/USER_ID>` mentions in Google Chat `cardsV2` cards (falls back cleanly to display name/email).
+- `Backend!ChemicalPrepLog`: Includes `PreparedBy` and `PreparedAt` rendered on Chemical Prep UI cards and Print Sheets.

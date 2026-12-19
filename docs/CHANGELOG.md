@@ -226,3 +226,10 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ## [v1.0–v3.0.2b] — 2026-11-22 – 2026-11-25
 - Progressed from initial two-workbook prototype (`v1.0`–`v2.4.0b`) through fail-closed active-user auth, `ScriptLock`, formula sanitization, `Stats` telemetry, `ScriptProperties` externalization, and server-side Stealth PIN verification (`v3.0.2`).
+
+## v3.6.1a — Pass 2 (Post-QA Polish, Split Prep/Supervise Chat Ack & Audit Visibility)
+- **T4 UI:** Added staff-only `#equipmentConditionModal` (`Modals.html`, `Script_StaffWorkflows.html`) calling `apiUpdateEquipmentCondition()` for equipment rows only (`Available | Under Maintenance | Damaged | Missing`, `UnavailableQty`, `MaintenanceNotes`).
+- **T5:** Updated Google Chat `cardsV2` cards (`05_NotificationService.js`) to display actor email (`By: <email>`) and formatted `Asia/Bangkok` (`yyyy-MM-dd HH:mm`) timestamp.
+- **T6 UI & Chat:** Added optional **Prep Assigned To** selector (`#revPrepAssignee`) in `#reviewBookingModal`, persisted `PrepAssignee` to `Backend!BookingOps` inside `apiProcessTaltDecision()`, and built a 2-button `APPROVED` Chat `cardsV2` card (`Acknowledge Prep` / `Acknowledge Supervise`) with optional `<users/USER_ID>` mentions via `readSupervisorsDirectory_()`.
+- **T7:** Updated `buildChemBatchPrintHtml()` (`Script_StaffWorkflows.html`) to display `Prepared by: <Name/Email> (<Timestamp>)`.
+- **Tests:** Updated `TC-V360-GOV1` (`tests/v360-phase4.test.js`) to compare `appVersion` against `ECOSYSTEM_CONFIG.APP_VERSION`, and added `TC-V361A-T5`, `TC-V361A-T6A`, and `TC-V361A-T7` to `tests/v361a-polish-ack.test.js`.

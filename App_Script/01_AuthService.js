@@ -176,6 +176,7 @@ function readSupervisorsDirectory_(forceRefresh) {
   const normHeaders = supData[0].map(h => String(h || '').toLowerCase().trim());
   let titleIdx = normHeaders.findIndex(h => h === 'title' || h.startsWith('title') || h === 'prefix');
   if (titleIdx === -1 && supData[0].length >= 4) titleIdx = 3;
+  const chatUserIdIdx = normHeaders.findIndex(h => h === 'chatuserid' || h === 'chat user id' || h === 'google chat user id');
 
   const list = [];
   for (let i = 1; i < supData.length; i++) {
@@ -184,6 +185,7 @@ function readSupervisorsDirectory_(forceRefresh) {
     const roleRaw = String(supData[i][col.role] || '').trim();
     const email = String(supData[i][col.email] || '').toLowerCase().trim();
     const title = titleIdx >= 0 ? String(supData[i][titleIdx] || '').trim() : '';
+    const chatUserId = chatUserIdIdx >= 0 ? String(supData[i][chatUserIdIdx] || '').trim() : '';
     const displayName = formatSupervisorDisplayName_(title, name);
     list.push({
       name,
@@ -191,7 +193,8 @@ function readSupervisorsDirectory_(forceRefresh) {
       displayName,
       role: roleRaw,
       roleNorm: roleRaw.toUpperCase(),
-      email
+      email,
+      chatUserId
     });
   }
   EXEC_SUPERVISORS_CACHE_.app = SpreadsheetApp;

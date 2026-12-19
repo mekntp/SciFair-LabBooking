@@ -505,7 +505,7 @@ function runCoreSecurityTests() {
       'apiKickOutbox', 'apiRetryBookingSync',
       'apiGetMessageTemplates', 'apiSaveMessageTemplate', 'apiGetStaffDashboardSummary',
       'apiGetAcademicCalendar', 'apiPreviewAcademicCalendarChanges', 'apiApplyAcademicCalendarChanges',
-      'apiUpdateBookingDayOfOps', 'apiSaveBookingTemplate', 'apiUpdateEquipmentCondition',
+      'apiUpdateBookingDayOfOps', 'apiSaveBookingTemplate', 'apiUpdateEquipmentCondition', 'apiAcknowledgeTaltAssignment',
       'apiGetWeeklyReport', 'apiTermRolloverArchive', 'apiGetSystemHealth', 'apiGetNotifications'
     ]);
     const staffMenuOpsAllowlist = new Set([

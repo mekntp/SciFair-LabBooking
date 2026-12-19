@@ -966,6 +966,9 @@ function apiProcessTaltDecision(decisionPayload) {
     const rawSupervisor = String(decisionPayload.supervisor || '').trim();
     const matchedSup = rawSupervisor ? findSupervisorDirectoryEntry_(rawSupervisor, readSupervisorsDirectory_()) : null;
     const supervisor = matchedSup ? matchedSup.displayName : rawSupervisor;
+    const rawPrepAssignee = String(decisionPayload.prepAssignee || '').trim();
+    const matchedPrep = rawPrepAssignee ? findSupervisorDirectoryEntry_(rawPrepAssignee, readSupervisorsDirectory_()) : null;
+    const effectivePrepAssignee = (matchedPrep ? matchedPrep.displayName : rawPrepAssignee) || supervisor;
     let feedback = String(decisionPayload.feedback || '').trim();
     const clarItems = Array.isArray(decisionPayload.clarificationItems)
       ? decisionPayload.clarificationItems.map(it => ({
@@ -1120,10 +1123,20 @@ function apiProcessTaltDecision(decisionPayload) {
       queueSheet.getRange(targetRow, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(feedback));
       queueSheet.getRange(targetRow, QUEUE_COL.COL.CLARIFICATION_LOG_JSON).setValue(nextClarJson);
 
+      if (existingRec.bookingId && (status === 'APPROVED' || rawPrepAssignee) && typeof upsertBookingOpsRow_ === 'function') {
+        upsertBookingOpsRow_(backendSS, existingRec.bookingId, {
+          prepAssignee: effectivePrepAssignee,
+          updatedBy: email
+        });
+      }
+
       finalizeBookingStatusChange_(backendSS, queueSheet, targetRow, status, email, prevSnapshot, {
         syncItems: true,
         syncClarifications: status === 'NEEDS CLARIFICATION' || nextClarLog.length > 0,
-        clarificationItems: clarItems
+        clarificationItems: clarItems,
+        prepAssignee: effectivePrepAssignee,
+        actorEmail: email,
+        actionTimestamp: new Date().toISOString()
       });
       if (typeof recordStaffActivityAudit_ === 'function') {
         recordStaffActivityAudit_(backendSS, {
@@ -2575,6 +2588,121 @@ function apiUpdateEquipmentCondition(payload) {
       return {
         data: Object.assign({ itemName: itemName }, afterState),
         message: `Updated equipment condition for "${itemName}" to ${conditionStatus}.`
+      };
+    });
+  });
+}
+
+/**
+ * Staff RPC (v3.6.1a): Acknowledges a split Prep or Supervise task assignment from a Google Chat
+ * deep-link button (`?bookingId=<id>&ackRole=prep|supervise`) with strict fail-closed assignee verification.
+ * @param {{ bookingId: string, ackRole: 'prep'|'supervise' }} payload
+ * @returns {Object} Result<T> envelope
+ */
+function apiAcknowledgeTaltAssignment(payload) {
+  return executeRpc_(() => {
+    const { email, roleInfo } = requireStaffAccess_();
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('VALIDATION_ERROR: Invalid acknowledgment payload');
+    }
+    const bookingId = String(payload.bookingId || '').trim();
+    const ackRole = String(payload.ackRole || '').trim().toLowerCase();
+    if (!bookingId) {
+      throw new Error('VALIDATION_ERROR: bookingId is required');
+    }
+    if (ackRole !== 'prep' && ackRole !== 'supervise') {
+      throw new Error('VALIDATION_ERROR: ackRole must be "prep" or "supervise"');
+    }
+
+    return withScriptLock_(15000, () => {
+      const backendSS = getBackendSS_();
+      const qSheet = backendSS.getSheetByName('Queue');
+      if (!qSheet || qSheet.getLastRow() < 2) {
+        throw new Error('NOT_FOUND: Queue sheet is empty');
+      }
+      const qData = qSheet.getDataRange().getValues();
+      const qCol = mapHeaders_(qData[0], {
+        bookingId: ['booking id', 'bookingid'],
+        supervisor: ['supervisor', 'assigned supervisor']
+      });
+      let queueSupervisor = '';
+      let foundBooking = false;
+      for (let i = 1; i < qData.length; i++) {
+        if (String(qData[i][qCol.bookingId] || '').trim() === bookingId) {
+          queueSupervisor = String(qData[i][qCol.supervisor] || '').trim();
+          foundBooking = true;
+          break;
+        }
+      }
+      if (!foundBooking) {
+        throw new Error('NOT_FOUND: Booking not found: ' + bookingId);
+      }
+
+      const opsMap = readBookingOpsMap_(backendSS);
+      const currentOps = opsMap[bookingId] || {};
+      const expectedName = ackRole === 'prep'
+        ? (String(currentOps.prepAssignee || '').trim() || queueSupervisor)
+        : queueSupervisor;
+      const directory = readSupervisorsDirectory_();
+      const matched = expectedName ? findSupervisorDirectoryEntry_(expectedName, directory) : null;
+      const expectedEmail = matched && matched.email ? String(matched.email).toLowerCase().trim() : '';
+      const callerEmail = String(email || '').toLowerCase().trim();
+      const roleLabel = ackRole === 'prep' ? 'Prep' : 'Supervise';
+      const displayAssignee = (matched && matched.displayName) || expectedName || 'Unassigned';
+
+      if (!expectedEmail || callerEmail !== expectedEmail) {
+        return {
+          ok: false,
+          success: false,
+          code: 'ASSIGNEE_MISMATCH',
+          message: `${roleLabel} is assigned to ${displayAssignee}. Only the assigned staff member can acknowledge this task.`
+        };
+      }
+
+      const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+      const actorDisplay = resolveActorDisplayName_(callerEmail, directory) || callerEmail;
+      if (ackRole === 'prep' && currentOps.prepAckAt) {
+        return {
+          data: {
+            bookingId,
+            ackRole,
+            alreadyAcknowledged: true,
+            prepAckBy: currentOps.prepAckBy,
+            prepAckAt: currentOps.prepAckAt
+          },
+          message: `Prep for ${bookingId} was already acknowledged by ${currentOps.prepAckBy} at ${currentOps.prepAckAt}.`
+        };
+      }
+      if (ackRole === 'supervise' && currentOps.superviseAckAt) {
+        return {
+          data: {
+            bookingId,
+            ackRole,
+            alreadyAcknowledged: true,
+            superviseAckBy: currentOps.superviseAckBy,
+            superviseAckAt: currentOps.superviseAckAt
+          },
+          message: `Supervise for ${bookingId} was already acknowledged by ${currentOps.superviseAckBy} at ${currentOps.superviseAckAt}.`
+        };
+      }
+
+      const patch = ackRole === 'prep'
+        ? { prepAckBy: actorDisplay, prepAckAt: nowStr }
+        : { superviseAckBy: actorDisplay, superviseAckAt: nowStr };
+      const updated = upsertBookingOpsRow_(backendSS, bookingId, patch);
+
+      recordStaffActivityAudit_(backendSS, {
+        actorEmail: callerEmail,
+        action: ackRole === 'prep' ? 'ACK_PREP_ASSIGNMENT' : 'ACK_SUPERVISE_ASSIGNMENT',
+        targetId: bookingId,
+        before: currentOps,
+        after: updated
+      });
+      recordUsageStat_('TALT_ACK_' + ackRole.toUpperCase(), 'BookingOps', `${bookingId}: ${actorDisplay}`, roleInfo.role, callerEmail);
+
+      return {
+        data: Object.assign({ bookingId, ackRole, alreadyAcknowledged: false }, updated),
+        message: `${roleLabel} task acknowledged for ${bookingId} by ${actorDisplay} (${nowStr}).`
       };
     });
   });

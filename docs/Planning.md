@@ -29,3 +29,7 @@ Production baseline (`/exec`, `@5`): **`v3.2.5`**
 ## Explicitly Deferred / Out of Scope for `v3.3.0`
 - External / Nexus cross-project DB integration (Project 13 stays strictly isolated between `STUDENT_SHEET_ID` and `BACKEND_SHEET_ID`).
 - `ScriptProperties` Config snapshot Tier-2 cache, `Temp` diff preview modal, client `localStorage` click leaderboard, Stealth JSON state dump, and Profile Verification modal.
+
+## v3.6.1a Pass 2 Status
+- Completed local code, test, and doc edits for T4 UI, T5 Chat payload, T6 UI/Chat/BookingOps persistence, T7 Print Sheet display, `TC-V360-GOV1`, and `TC-V361A-T5/T6A/T7`.
+- Deferred to next pass if needed: `Script_State.html` URL auto-ack handler on initial load, Booking Details / Logs / Staff Dashboard ack status pill rendering, and `#revPrepAssignee` dropdown population inside `openReviewBookingModal()`.

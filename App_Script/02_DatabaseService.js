@@ -2480,7 +2480,8 @@ const BOOKING_OPS_HEADERS_ = [
   'CheckedInOutAt', 'CheckedInOutBy',
   'LabCleanedAt', 'LabCleanedBy',
   'ReturnedAt', 'ReturnedBy',
-  'IncidentNote', 'SessionGroup', 'OvernightHold', 'UpdatedAt'
+  'IncidentNote', 'SessionGroup', 'OvernightHold', 'UpdatedAt',
+  'PrepAssignee', 'PrepAckBy', 'PrepAckAt', 'SuperviseAckBy', 'SuperviseAckAt'
 ];
 
 /**
@@ -2528,7 +2529,12 @@ function readBookingOpsMap_(optBackendSS) {
       incidentNote: String(r[11] || '').trim(),
       sessionGroup: String(r[12] || '').trim(),
       overnightHold: String(r[13] || '').toUpperCase() === 'TRUE' || r[13] === true,
-      updatedAt: String(r[14] || '').trim()
+      updatedAt: String(r[14] || '').trim(),
+      prepAssignee: String(r[15] || '').trim(),
+      prepAckBy: String(r[16] || '').trim(),
+      prepAckAt: String(r[17] || '').trim(),
+      superviseAckBy: String(r[18] || '').trim(),
+      superviseAckAt: String(r[19] || '').trim()
     };
   });
   return map;
@@ -2547,13 +2553,14 @@ function upsertBookingOpsRow_(backendSS, bookingId, patch) {
   const sheet = ensureBookingOpsSheet_(backendSS);
   const lastRow = sheet.getLastRow();
   let rowNum = -1;
-  let existing = [id, '', '', '', '', '', '', '', '', '', '', '', '', 'FALSE', ''];
+  let existing = [id, '', '', '', '', '', '', '', '', '', '', '', '', 'FALSE', '', '', '', '', '', ''];
   if (lastRow >= 2) {
     const data = sheet.getRange(2, 1, lastRow - 1, BOOKING_OPS_HEADERS_.length).getValues();
     for (let i = 0; i < data.length; i++) {
       if (String(data[i][0] || '').trim() === id) {
         rowNum = i + 2;
         existing = data[i].slice(0, BOOKING_OPS_HEADERS_.length);
+        while (existing.length < BOOKING_OPS_HEADERS_.length) existing.push('');
         break;
       }
     }
@@ -2592,6 +2599,21 @@ function upsertBookingOpsRow_(backendSS, bookingId, patch) {
     existing[13] = patch.overnightHold ? 'TRUE' : 'FALSE';
   }
   existing[14] = nowStr;
+  if (patch && patch.prepAssignee !== undefined) {
+    existing[15] = sanitizeFormulaCell_(String(patch.prepAssignee || '').trim().slice(0, 120));
+  }
+  if (patch && patch.prepAckBy !== undefined) {
+    existing[16] = sanitizeFormulaCell_(String(patch.prepAckBy || '').trim().slice(0, 160));
+  }
+  if (patch && patch.prepAckAt !== undefined) {
+    existing[17] = sanitizeFormulaCell_(String(patch.prepAckAt || '').trim().slice(0, 40));
+  }
+  if (patch && patch.superviseAckBy !== undefined) {
+    existing[18] = sanitizeFormulaCell_(String(patch.superviseAckBy || '').trim().slice(0, 160));
+  }
+  if (patch && patch.superviseAckAt !== undefined) {
+    existing[19] = sanitizeFormulaCell_(String(patch.superviseAckAt || '').trim().slice(0, 40));
+  }
 
   if (rowNum >= 2) {
     sheet.getRange(rowNum, 1, 1, BOOKING_OPS_HEADERS_.length).setValues([existing]);
@@ -2610,7 +2632,12 @@ function upsertBookingOpsRow_(backendSS, bookingId, patch) {
     incidentNote: String(existing[11] || ''),
     sessionGroup: String(existing[12] || ''),
     overnightHold: String(existing[13] || '').toUpperCase() === 'TRUE',
-    updatedAt: nowStr
+    updatedAt: nowStr,
+    prepAssignee: String(existing[15] || ''),
+    prepAckBy: String(existing[16] || ''),
+    prepAckAt: String(existing[17] || ''),
+    superviseAckBy: String(existing[18] || ''),
+    superviseAckAt: String(existing[19] || '')
   };
 }
 

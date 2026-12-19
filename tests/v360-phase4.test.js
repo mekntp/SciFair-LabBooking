@@ -430,7 +430,7 @@ test('TC-V360-GOV1', 'Term Rollover requires Admin + ARCHIVE_TERM + audit; Syste
   // System Health
   const health = adminEnv.sandbox.apiGetSystemHealth();
   assert.strictEqual(health.ok, true);
-  assert.strictEqual(health.data.appVersion, 'v3.6.0');
+  assert.strictEqual(health.data.appVersion, vm.runInContext('ECOSYSTEM_CONFIG.APP_VERSION', adminEnv.sandbox));
   assert(health.data.triggers.activeCount >= 2);
   assert.strictEqual(typeof health.data.outbox.pending, 'number');
 });

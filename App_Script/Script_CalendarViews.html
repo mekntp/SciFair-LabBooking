@@ -545,6 +545,19 @@
     const supervisorRowHtml = (booking.supervisor !== undefined)
       ? ("\n        <div class=\"detail-row\"><strong>Supervisor:<\/strong><span>" + (escapeHtml(supDisplay || 'Pending Staff Assignment')) + "<\/span><\/div>")
       : '';
+    const isStaffDetail = Boolean(!isObserver && (APP_DATA.isStaff || effectiveIsTalt()));
+    const prepLabel = booking.prepAssignee ? (getSupervisorDisplayName(booking.prepAssignee) || booking.prepAssignee) : '';
+    const supAckHtml = (isStaffDetail && (supDisplay || prepLabel))
+      ? ("\n        <div class=\"detail-row\"><strong>Acknowledgment:<\/strong><span style=\"display:flex; gap:6px; flex-wrap:wrap;\">" +
+          (prepLabel ? ("<span class=\"badge-chip\" style=\"" + (booking.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Prep: " + (booking.prepAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(prepLabel)) + (booking.prepAckAt ? '' : ')') + "<\/span>") : '') +
+          (supDisplay ? ("<span class=\"badge-chip\" style=\"" + (booking.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Supervise: " + (booking.superviseAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(supDisplay)) + (booking.superviseAckAt ? '' : ')') + "<\/span>") : '') +
+        "<\/span><\/div>")
+      : '';
+    const actorVal = (isStaffDetail || isOwner) ? String(booking.actorEmail || booking.updatedBy || booking.submittedBy || '').trim() : '';
+    const tsRaw = (isStaffDetail || isOwner) ? String(booking.updatedAt || booking.timestamp || '').trim() : '';
+    const actorRowHtml = (actorVal || tsRaw)
+      ? ("\n        <div class=\"detail-row\"><strong>Last Updated By:<\/strong><span>" + (escapeHtml(actorVal || '-')) + (tsRaw ? (" &bull; " + (escapeHtml(formatFrontendDate(tsRaw)))) : '') + "<\/span><\/div>")
+      : '';
     const membersRowHtml = (booking.members !== undefined && booking.members !== null && String(booking.members).trim() !== '')
       ? ("\n        <div class=\"detail-row\"><strong>Members:<\/strong><span>" + (escapeHtml(booking.members)) + "<\/span><\/div>")
       : '';
@@ -561,7 +574,7 @@
 
     const bodyEl = document.getElementById('modalBodyContent');
     if (bodyEl) {
-      bodyEl.innerHTML = ("\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(booking.bookingId, booking.docUrl, booking.syncStatus)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Date &amp; Period:<\/strong><span>" + (escapeHtml(formatFrontendDate(booking.date))) + " \u2014 " + (escapeHtml(booking.period)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Status:<\/strong><span>" + (escapeHtml(booking.status)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Assigned Lab Room:<\/strong><span>" + (escapeHtml(booking.labRoom || 'Pending Staff Assignment')) + "<\/span><\/div>" + (supervisorRowHtml) + (membersRowHtml) + (teacherRowHtml) + (feedbackSectionHtml) + "\n        " + (clarifyBoxHtml) + "\n        " + (recordedFormHtml) + "\n        " + (actionButtonsHtml) + "\n      ");
+      bodyEl.innerHTML = ("\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(booking.bookingId, booking.docUrl, booking.syncStatus)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Date &amp; Period:<\/strong><span>" + (escapeHtml(formatFrontendDate(booking.date))) + " \u2014 " + (escapeHtml(booking.period)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Status:<\/strong><span>" + (escapeHtml(booking.status)) + "<\/span><\/div>\n        <div class=\"detail-row\"><strong>Assigned Lab Room:<\/strong><span>" + (escapeHtml(booking.labRoom || 'Pending Staff Assignment')) + "<\/span><\/div>" + (supervisorRowHtml) + (supAckHtml) + (actorRowHtml) + (membersRowHtml) + (teacherRowHtml) + (feedbackSectionHtml) + "\n        " + (clarifyBoxHtml) + "\n        " + (recordedFormHtml) + "\n        " + (actionButtonsHtml) + "\n      ");
     }
     const modal = document.getElementById('slotDetailModal');
     if (modal && modal.classList) modal.classList.remove('hidden');

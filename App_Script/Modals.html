@@ -95,6 +95,10 @@
             <select id="revSupTeacher"></select>
           </div>
           <div id="revSupConflictWarn" class="hidden" style="margin-top:6px; font-size:11.5px; color:#b91c1c; font-weight:700;"></div>
+          <div style="margin-top:8px;">
+            <label for="revPrepAssignee" style="font-size:11.5px; font-weight:600; color:#334155; margin-bottom:4px; display:block;">Prep Assigned To <span style="font-weight:400; color:#64748b;">(optional — defaults to Supervisor)</span></label>
+            <select id="revPrepAssignee" style="width:100%;"></select>
+          </div>
         </div>
       </div>
     </div>
@@ -546,4 +550,47 @@
 </div>
 
 <!-- 5. Non-Blocking Glassmorphic Toast Notifications Container (v3.3.0b) -->
+<!-- Staff-only Equipment Condition Modal (v3.6.1a T4) -->
+<div id="equipmentConditionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="equipCondModalTitle" onclick="if(event.target===this) closeEquipmentConditionModal()">
+  <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:560px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="equipCondModalTitle" style="margin:0; color:#0f3d68; font-size:16px;">&#128295; Equipment Condition</h3>
+        <div style="font-size:12px; color:#64748b; margin-top:2px;">Update maintenance status for equipment items only (not chemicals).</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeEquipmentConditionModal()">Close</button>
+    </div>
+    <div style="margin-top:10px; display:grid; gap:10px;">
+      <div>
+        <label for="equipCondItemSelect" style="font-size:12.5px; font-weight:600; color:#334155;">Equipment Item *</label>
+        <select id="equipCondItemSelect" style="width:100%;" onchange="onEquipmentConditionItemChange()"></select>
+      </div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div>
+          <label for="equipCondStatus" style="font-size:12.5px; font-weight:600; color:#334155;">Condition Status *</label>
+          <select id="equipCondStatus" style="width:100%;">
+            <option value="Available">Available</option>
+            <option value="Under Maintenance">Under Maintenance</option>
+            <option value="Damaged">Damaged</option>
+            <option value="Missing">Missing</option>
+          </select>
+        </div>
+        <div>
+          <label for="equipCondUnavailQty" style="font-size:12.5px; font-weight:600; color:#334155;">Unavailable Qty</label>
+          <input type="number" id="equipCondUnavailQty" min="0" step="1" value="0" style="width:100%;">
+        </div>
+      </div>
+      <div>
+        <label for="equipCondNotes" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance Notes</label>
+        <textarea id="equipCondNotes" rows="3" maxlength="1000" placeholder="Optional repair details, missing parts, or inspection notes..."></textarea>
+      </div>
+      <div id="equipCondMetaHint" style="font-size:11.5px; color:#64748b;"></div>
+    </div>
+    <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-secondary" onclick="closeEquipmentConditionModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btnSaveEquipCond" onclick="saveEquipmentCondition()">Save Condition</button>
+    </div>
+  </div>
+</div>
+
 <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
