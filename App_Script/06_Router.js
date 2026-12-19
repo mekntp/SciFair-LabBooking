@@ -2002,16 +2002,22 @@ function apiGetSystemHealth() {
       cacheStatus = 'UNAVAILABLE';
     }
 
-    const overallStatus = (audit.overallStatus === 'ERROR' || outboxCounts.dead > 0)
+    const schemaIssueCount = Array.isArray(audit.issues)
+      ? audit.issues.length
+      : (Number(audit.errorCount || 0) + Number(audit.warningCount || 0));
+    const schemaStatus = schemaIssueCount === 0
+      ? 'HEALTHY'
+      : (audit.overallStatus || 'WARN');
+    const overallStatus = (schemaStatus === 'ERROR' || outboxCounts.dead > 0)
       ? 'WARNING'
-      : audit.overallStatus;
+      : schemaStatus;
 
     return {
       data: {
         appVersion: ECOSYSTEM_CONFIG.APP_VERSION,
         overallStatus: overallStatus,
-        schemaStatus: audit.overallStatus,
-        schemaIssueCount: Array.isArray(audit.issues) ? audit.issues.length : 0,
+        schemaStatus: schemaStatus,
+        schemaIssueCount: schemaIssueCount,
         outbox: outboxCounts,
         triggers: { activeCount: triggerHandlers.length, handlers: triggerHandlers },
         cacheStatus: cacheStatus,

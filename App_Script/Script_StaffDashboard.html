@@ -39,11 +39,19 @@
       return;
     }
     var byApp = summary.byApproval || {};
+    var normalizedByApp = {};
+    Object.keys(byApp).forEach(function(rawLabel) {
+      var trimmed = String(rawLabel || '').trim();
+      if (!trimmed) return;
+      var normKey = trimmed.toLowerCase();
+      var displayLabel = normKey.charAt(0).toUpperCase() + normKey.slice(1);
+      normalizedByApp[displayLabel] = (normalizedByApp[displayLabel] || 0) + Number(byApp[rawLabel] || 0);
+    });
     var pills = [
       '<span class="status-pill-btn">Total Projects: <b>' + Number(summary.total || 0) + '<\/b><\/span>'
     ];
-    Object.keys(byApp).sort().forEach(function(label) {
-      pills.push('<span class="status-pill-btn">' + escapeHtml(label) + ': <b>' + Number(byApp[label] || 0) + '<\/b><\/span>');
+    Object.keys(normalizedByApp).sort().forEach(function(label) {
+      pills.push('<span class="status-pill-btn">' + escapeHtml(label) + ': <b>' + Number(normalizedByApp[label] || 0) + '<\/b><\/span>');
     });
     box.innerHTML = pills.join(' ');
   }

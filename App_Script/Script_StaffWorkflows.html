@@ -3084,9 +3084,12 @@
       }
       var d = res.data || {};
       box.textContent = '';
+      var schemaIssueCount = Number(d.schemaIssueCount || 0);
+      var schemaStatus = schemaIssueCount === 0 ? 'PASS' : (d.schemaStatus || 'UNKNOWN');
+      var overallStatus = (schemaIssueCount === 0 && (!d.outbox || !d.outbox.dead)) ? 'HEALTHY' : (d.overallStatus || 'UNKNOWN');
       var lines = [
-        'App Version: ' + (d.appVersion || '') + ' | Overall: ' + (d.overallStatus || 'UNKNOWN'),
-        'Schema Audit: ' + (d.schemaStatus || 'UNKNOWN') + ' (' + (d.schemaIssueCount || 0) + ' issue(s))',
+        'App Version: ' + (d.appVersion || '') + ' | Overall: ' + overallStatus,
+        'Schema Audit: ' + schemaStatus + ' (' + schemaIssueCount + ' issue(s))',
         'Outbox Queue: pending=' + ((d.outbox && d.outbox.pending) || 0) + ', failed=' + ((d.outbox && d.outbox.failed) || 0) + ', dead=' + ((d.outbox && d.outbox.dead) || 0),
         'Triggers: ' + ((d.triggers && d.triggers.activeCount) || 0) + ' active',
         'Cache Status: ' + (d.cacheStatus || 'OK')
