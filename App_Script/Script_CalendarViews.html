@@ -573,11 +573,13 @@
       ? ("\n        <div class=\"detail-row\"><strong>Supervisor:<\/strong><span>" + (escapeHtml(supDisplay || 'Pending Staff Assignment')) + "<\/span><\/div>")
       : '';
     const isStaffDetail = Boolean(!isObserver && (APP_DATA.isStaff || effectiveIsTalt()));
-    const prepLabel = booking.prepAssignee ? (getSupervisorDisplayName(booking.prepAssignee) || booking.prepAssignee) : '';
+    const prepLabel = booking.prepAssignee ? (getSupervisorDisplayName(booking.prepAssignee) || booking.prepAssignee) : (supDisplay || '');
+    const prepAckName = booking.prepAckBy ? (getSupervisorDisplayName(booking.prepAckBy) || booking.prepAckBy) : prepLabel;
+    const supAckName = booking.superviseAckBy ? (getSupervisorDisplayName(booking.superviseAckBy) || booking.superviseAckBy) : supDisplay;
     const supAckHtml = (isStaffDetail && (supDisplay || prepLabel))
       ? ("\n        <div class=\"detail-row\"><strong>Acknowledgment:<\/strong><span style=\"display:flex; gap:6px; flex-wrap:wrap;\">" +
-          (prepLabel ? ("<span class=\"badge-chip\" style=\"" + (booking.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Prep: " + (booking.prepAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(prepLabel)) + (booking.prepAckAt ? '' : ')') + "<\/span>") : '') +
-          (supDisplay ? ("<span class=\"badge-chip\" style=\"" + (booking.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Supervise: " + (booking.superviseAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(supDisplay)) + (booking.superviseAckAt ? '' : ')') + "<\/span>") : '') +
+          ("<span class=\"badge-chip\" style=\"" + (booking.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Prep: " + (booking.prepAckAt ? ('Acknowledged by ' + escapeHtml(prepAckName)) : ('Pending (' + escapeHtml(prepLabel || 'Unassigned') + ')')) + "<\/span>") +
+          ("<span class=\"badge-chip\" style=\"" + (booking.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Supervise: " + (booking.superviseAckAt ? ('Acknowledged by ' + escapeHtml(supAckName)) : ('Pending (' + escapeHtml(supDisplay || 'Unassigned') + ')')) + "<\/span>") +
         "<\/span><\/div>")
       : '';
     const actorVal = (isStaffDetail || isOwner) ? String(booking.actorEmail || booking.updatedBy || booking.submittedBy || '').trim() : '';

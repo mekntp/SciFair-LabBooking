@@ -529,16 +529,18 @@ function runNightlySelfAudit(opts) {
           body: `Automated nightly sheet audit detected ${status} at ${ts}: ${issueSummary}`
         };
     const cfg = getConfigMap_();
+    const portalUrl = typeof getPortalWebAppUrl_ === 'function' ? getPortalWebAppUrl_(cfg) : '';
     if (typeof sendTaltGoogleChatCard_ === 'function') {
       sendTaltGoogleChatCard_({
         cardId: `nightly-audit-${todayStr}`,
         title: tpl.titleOrSubject || `Nightly Sheet Audit Alert: ${status}`,
         subtitle: `Lab Oops OS • ${ECOSYSTEM_CONFIG.APP_VERSION} • ${ts}`,
-        lines: [
+        paragraphs: [
           `<b>Status:</b> ${status}`,
           `<b>Flagged Checks:</b> ${flagged.length}`,
           `<b>Details:</b> ${tpl.body}`
-        ]
+        ],
+        buttons: portalUrl ? [{ label: 'Open Lab Portal', url: portalUrl }] : []
       }, cfg);
       alerted = true;
     }

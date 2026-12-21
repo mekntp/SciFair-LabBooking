@@ -3,6 +3,9 @@
 **Ecosystem:** Lab Oops OS (Project 13) — MUIDS Science Department  
 **GitHub Repository:** `https://github.com/mekntp/SciFair-LabBooking` *(Private)*  
 **Live Stable Production (`/exec`, `@5`, `v3.2.5`):** `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`  
+**Development Web App (`/dev`, `@HEAD`):** `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbwLGwx5YGuQkNmuVhMPaLkhy-aA4RPgvd2tQpcWo47F/dev`  
+**TALT Google Chat Space:** `https://mail.google.com/mail/u/0/#chat/space/AAQAE4AUCYk`  
+**Tester Protocol Note (Stealth Admin):** `Ctrl + Shift + Q` opens Stealth Admin Mode; in automated/browser tests inside the nested Apps Script iframe where key shortcuts may not dispatch, click **`Nattapat Poolyam`** in the bottom footer branding (`Vibe Coded by Nattapat Poolyam, 2026`) to open the same modal.  
 **Active Development Branch (`chore/v3.3.5-optimize` / `feat/v3.3`):** `v3.3.7a` *(Pre-release: `HtmlService` `document.write` Hardening, 6:45 AM Digest Filter, `#Row.Col` Doc Placeholders, Prep Print Sheets, Ask-Lab-First + Unlisted Cue, Multiline Clarify, Waste Table, Space `cardsV2`, Native Stealth UI; offline QA passing)*
 
 > **Strict Database Isolation:** Data operates exclusively between Workbook A (**Student View**) and Workbook B (**TALT Backend**). Never wire external/Nexus databases into Project 13.

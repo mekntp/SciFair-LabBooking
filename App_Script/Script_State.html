@@ -1160,6 +1160,22 @@
           }
           var m = (data.allQueueRecords || []).find(function(r) { return r.bookingId === bId; }) ||
             (data.activeBookings || []).find(function(r) { return r.bookingId === bId; });
+          if (res && res.ok && m) {
+            var ackData = res.data || {};
+            var applyAck = function(rec) {
+              if (!rec) return;
+              if (aRole === 'prep') {
+                rec.prepAckAt = ackData.prepAckAt || rec.prepAckAt || new Date().toISOString();
+                if (ackData.prepAckBy) rec.prepAckBy = ackData.prepAckBy;
+                if (ackData.prepAssignee) rec.prepAssignee = ackData.prepAssignee;
+              } else if (aRole === 'supervise') {
+                rec.superviseAckAt = ackData.superviseAckAt || rec.superviseAckAt || new Date().toISOString();
+                if (ackData.superviseAckBy) rec.superviseAckBy = ackData.superviseAckBy;
+              }
+            };
+            (data.allQueueRecords || []).forEach(function(r) { if (r.bookingId === bId) applyAck(r); });
+            (data.activeBookings || []).forEach(function(r) { if (r.bookingId === bId) applyAck(r); });
+          }
           if (m && typeof openSlotDetailModal === 'function') openSlotDetailModal(m);
         }).catch(function(err) {
           if (typeof showToast === 'function') {

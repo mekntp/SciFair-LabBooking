@@ -433,8 +433,8 @@ function buildSpaceStatusCardOpts_(statusKey, info, cfg) {
       const prepUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=prep`;
       const supUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=supervise`;
       buttons = [
-        { label: `Acknowledge Prep (${prepLabel})`.slice(0, 40), url: prepUrl },
-        { label: `Acknowledge Supervise (${supLabel})`.slice(0, 40), url: supUrl }
+        { label: `I will prep (${prepLabel})`.slice(0, 40), url: prepUrl },
+        { label: `I will supervise (${supLabel})`.slice(0, 40), url: supUrl }
       ];
     }
   }
