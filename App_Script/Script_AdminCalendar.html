@@ -9,7 +9,7 @@ var adminCalendarEntries = [];
 var adminCalendarImpactPreview = null;
 
 function loadAdminCalendarView() {
-  if (!currentUser || !currentUser.isAdmin) return;
+  if (typeof APP_DATA === 'undefined' || !APP_DATA || !APP_DATA.isAdmin) return;
   google.script.run
     .withSuccessHandler(function(res) {
       if (!res || !res.ok) {
@@ -280,6 +280,9 @@ function commitAdminCalendarChanges() {
     var bid = selects[i].getAttribute('data-booking-id');
     if (bid) resolutions[bid] = selects[i].value;
   }
+  var expectedPreviewHash = (adminCalendarImpactPreview && adminCalendarImpactPreview.previewHash)
+    ? String(adminCalendarImpactPreview.previewHash)
+    : '';
   google.script.run
     .withSuccessHandler(function(res) {
       if (!res || !res.ok) {
@@ -288,12 +291,17 @@ function commitAdminCalendarChanges() {
       }
       showToast(res.message || 'Academic calendar updated.', 'success');
       loadAdminCalendarView();
-      if (typeof loadAppData === 'function') loadAppData();
+      if (typeof loadInitialData === 'function') loadInitialData();
+      if (typeof kickOutboxAsync === 'function') kickOutboxAsync();
     })
     .withFailureHandler(function(err) {
       showToast('Commit failed: ' + (err && err.message ? err.message : err), 'error');
     })
-    .apiApplyAcademicCalendarChanges({ entries: adminCalendarEntries, resolutions: resolutions });
+    .apiApplyAcademicCalendarChanges({
+      entries: adminCalendarEntries,
+      resolutions: resolutions,
+      expectedPreviewHash: expectedPreviewHash
+    });
 }
 
 function renderStaffAuditTrail(rows) {
@@ -371,6 +379,7 @@ function executeTermRolloverArchive() {
       var box = document.getElementById('termRolloverPreviewBox');
       if (box) box.classList.add('hidden');
       loadAdminCalendarView();
+      if (typeof loadInitialData === 'function') loadInitialData();
     })
     .withFailureHandler(function(err) {
       showToast('Archive rollover error: ' + (err && err.message ? err.message : err), 'error');

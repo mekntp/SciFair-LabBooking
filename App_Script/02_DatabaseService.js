@@ -73,20 +73,45 @@ const BACKEND_LOGS_HEADERS_ = [
 
 const BACKEND_OUTBOX_HEADERS_ = [
   'JobId', 'CreatedAt', 'BookingId', 'JobType', 'DedupeKey', 'Status',
-  'Attempts', 'NextAttemptAt', 'LeaseUntil', 'LastError', 'DoneAt'
+  'Attempts', 'NextAttemptAt', 'LeaseUntil', 'LastError', 'DoneAt', 'PayloadJson'
 ];
 
 const OUTBOX_COL = Object.freeze({
   IDX: Object.freeze({
     JOB_ID: 0, CREATED_AT: 1, BOOKING_ID: 2, JOB_TYPE: 3, DEDUPE_KEY: 4,
-    STATUS: 5, ATTEMPTS: 6, NEXT_ATTEMPT_AT: 7, LEASE_UNTIL: 8, LAST_ERROR: 9, DONE_AT: 10
+    STATUS: 5, ATTEMPTS: 6, NEXT_ATTEMPT_AT: 7, LEASE_UNTIL: 8, LAST_ERROR: 9, DONE_AT: 10, PAYLOAD_JSON: 11
   }),
   COL: Object.freeze({
     JOB_ID: 1, CREATED_AT: 2, BOOKING_ID: 3, JOB_TYPE: 4, DEDUPE_KEY: 5,
-    STATUS: 6, ATTEMPTS: 7, NEXT_ATTEMPT_AT: 8, LEASE_UNTIL: 9, LAST_ERROR: 10, DONE_AT: 11
+    STATUS: 6, ATTEMPTS: 7, NEXT_ATTEMPT_AT: 8, LEASE_UNTIL: 9, LAST_ERROR: 10, DONE_AT: 11, PAYLOAD_JSON: 12
   }),
   WIDTH: BACKEND_OUTBOX_HEADERS_.length
 });
+
+/**
+ * Formats an ISO timestamp string with a leading apostrophe so Google Sheets
+ * stores it verbatim as plain text and never coerces UTC 'Z' strings into local Date objects.
+ * @param {string} isoStr
+ * @returns {string}
+ */
+function formatOutboxIsoCell_(isoStr) {
+  const s = String(isoStr || '').trim();
+  if (!s) return '';
+  return s.startsWith("'") ? s : ("'" + s);
+}
+
+/**
+ * Parses an Outbox timestamp cell (Date object, apostrophe-prefixed ISO string, or plain ISO string) into epoch ms.
+ * @param {*} rawVal
+ * @returns {number}
+ */
+function parseOutboxIsoMs_(rawVal) {
+  if (!rawVal) return NaN;
+  if (rawVal instanceof Date) return rawVal.getTime();
+  const cleaned = String(rawVal).trim().replace(/^'/, '');
+  if (!cleaned) return NaN;
+  return new Date(cleaned).getTime();
+}
 
 const OUTBOX_BACKOFF_MINUTES_ = Object.freeze([1, 5, 15, 60]);
 const OUTBOX_MAX_ATTEMPTS_ = 6;
@@ -599,9 +624,29 @@ function countApprovedRoomBookings_(queueRows, dateStr, period, labRoom, exclude
 }
 
 /**
- * 1. Populates the student-facing Schedule sheet from the Temp staging sheet (4 rows/day)
+ * Validates that str is a real calendar date formatted strictly as yyyy-MM-dd
+ * (rejects impossible dates such as 2026-19-45 or 2026-02-30).
+ * @param {*} str
+ * @returns {boolean}
  */
-function populateScheduleFromTemp_() {
+function isValidIsoDate_(str) {
+  const s = String(str || '').trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const day = Number(m[3]);
+  if (mo < 1 || mo > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(y, mo - 1, day));
+  return d.getUTCFullYear() === y && d.getUTCMonth() === mo - 1 && d.getUTCDate() === day;
+}
+
+/**
+ * 1a. Rebuilds the student-facing Schedule grid from the Temp staging sheet (4 rows/day)
+ * and refreshes data validations without re-registering project triggers.
+ * Safe to invoke inside withScriptLock_().
+ */
+function rebuildScheduleGridFromTemp_() {
   const studentSS = getStudentSS_();
   const tempSheet = studentSS.getSheetByName('Temp');
   const schedSheet = studentSS.getSheetByName('Schedule');
@@ -638,6 +683,15 @@ function populateScheduleFromTemp_() {
   }
 
   applyDataValidations_();
+  SpreadsheetApp.flush();
+}
+
+/**
+ * 1. Populates the student-facing Schedule sheet from the Temp staging sheet (4 rows/day)
+ * and ensures managed triggers are registered.
+ */
+function populateScheduleFromTemp_() {
+  rebuildScheduleGridFromTemp_();
   setupTriggers_();
   SpreadsheetApp.flush();
 }
@@ -1048,6 +1102,10 @@ function parseQueueRow_(r, rowNum) {
   ]);
   const updatedAt = tsStr ? `${tsStr}|${revision}` : revision;
 
+  const projNameStr = String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim();
+  const colonIdx = projNameStr.indexOf(':');
+  const derivedProjectId = colonIdx > 0 ? projNameStr.slice(0, colonIdx).trim() : projNameStr;
+
   return {
     rowNum: rowNum,
     bookingId: bookingId,
@@ -1056,7 +1114,8 @@ function parseQueueRow_(r, rowNum) {
     revision: revision,
     date: rDate,
     period: period,
-    projectName: String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim(),
+    projectId: derivedProjectId,
+    projectName: projNameStr,
     grade: String(r[QUEUE_COL.IDX.GRADE] || '').trim(),
     members: String(r[QUEUE_COL.IDX.MEMBERS] || '').trim(),
     memberEmails: String(r[QUEUE_COL.IDX.MEMBER_EMAILS] || '').trim(),
@@ -1394,6 +1453,33 @@ function onBackendEdit(e) {
     const row = e.range.getRow();
     const col = e.range.getColumn();
     if (row < 2) return;
+
+    const numRows = (typeof e.range.getNumRows === 'function') ? e.range.getNumRows() : 1;
+    const numCols = (typeof e.range.getNumColumns === 'function') ? e.range.getNumColumns() : 1;
+    if (numRows > 1) {
+      const endCol = col + numCols - 1;
+      if (col <= QUEUE_COL.COL.APPROVAL_STATUS && endCol >= QUEUE_COL.COL.APPROVAL_STATUS) {
+        withScriptLock_(15000, () => {
+          const lastRow = sheet.getLastRow();
+          const rowWidth = getQueueReadWidth_(sheet);
+          for (let r = row; r < row + numRows && r <= lastRow; r++) {
+            const rowValues = sheet.getRange(r, 1, 1, rowWidth).getValues()[0];
+            const parsedRec = parseQueueRow_(rowValues, r);
+            try {
+              validateManualQueueStatusEdit_(sheet, r, parsedRec, '');
+            } catch (valErr) {
+              sheet.getRange(r, QUEUE_COL.COL.APPROVAL_STATUS).setValue('PENDING');
+              Logger.log('[onBackendEdit] Reverted invalid multi-row status paste on row ' + r + ': ' + valErr.message);
+            }
+          }
+          SpreadsheetApp.flush();
+        });
+        try {
+          SpreadsheetApp.getUi().alert('Multi-Row Status Paste Blocked', 'Bulk pasting into Approval Status is disabled. Invalid rows were reverted to PENDING. Please update bookings via the Web Portal.');
+        } catch (uiErr) {}
+      }
+      return { ok: false, blocked: true, reason: 'MULTI_ROW_EDIT_BLOCKED' };
+    }
 
     if (col === QUEUE_COL.COL.LAB_ROOM || col === QUEUE_COL.COL.ASSIGNED_SUPERVISOR) {
       withScriptLock_(10000, () => {
@@ -1880,6 +1966,17 @@ function ensureOutboxSheet_(optBackendSS) {
       .setFontColor('#ffffff');
     sheet.setFrozenRows(1);
     SpreadsheetApp.flush();
+    return sheet;
+  }
+  const existingCols = sheet.getLastColumn();
+  if (existingCols < BACKEND_OUTBOX_HEADERS_.length) {
+    const missingCount = BACKEND_OUTBOX_HEADERS_.length - existingCols;
+    const missingHeaders = BACKEND_OUTBOX_HEADERS_.slice(existingCols);
+    sheet.getRange(1, existingCols + 1, 1, missingCount).setValues([missingHeaders])
+      .setFontWeight('bold')
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff');
+    SpreadsheetApp.flush();
   }
   return sheet;
 }
@@ -1895,11 +1992,11 @@ function generateOutboxJobId_() {
 }
 
 /**
- * Enqueues an ID-only asynchronous job into Backend!Outbox.
+ * Enqueues an ID-only asynchronous job into Backend!Outbox (12 columns A–L, Col L = PayloadJson).
  * Coalesces pending/failed DOC_SYNC jobs per bookingId (latest wins) and dedupes on DedupeKey.
  * Caller should hold ScriptLock when called inside a booking mutation.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
- * @param {{ bookingId: string, jobType: string, dedupeKey?: string }} jobSpec
+ * @param {{ bookingId: string, jobType: string, dedupeKey?: string, payload?: Object|string, payloadJson?: string }} jobSpec
  * @returns {{ jobId: string, coalesced?: boolean, deduplicated?: boolean }}
  */
 function enqueueOutboxJob_(backendSS, jobSpec) {
@@ -1910,11 +2007,19 @@ function enqueueOutboxJob_(backendSS, jobSpec) {
     throw new Error('VALIDATION_ERROR: Outbox job requires bookingId and jobType');
   }
 
+  let payloadJson = '';
+  if (jobSpec && jobSpec.payloadJson !== undefined && jobSpec.payloadJson !== null) {
+    payloadJson = typeof jobSpec.payloadJson === 'string' ? jobSpec.payloadJson : JSON.stringify(jobSpec.payloadJson);
+  } else if (jobSpec && jobSpec.payload !== undefined && jobSpec.payload !== null) {
+    payloadJson = typeof jobSpec.payload === 'string' ? jobSpec.payload : JSON.stringify(jobSpec.payload);
+  }
+
   const sheet = ensureOutboxSheet_(backendSS);
-  const nowIso = new Date().toISOString();
+  const nowIso = formatOutboxIsoCell_(new Date().toISOString());
   const lastRow = sheet.getLastRow();
   if (lastRow >= 2) {
-    const rows = sheet.getRange(2, 1, lastRow - 1, OUTBOX_COL.WIDTH).getValues();
+    const readCols = Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH);
+    const rows = sheet.getRange(2, 1, lastRow - 1, readCols).getValues();
     for (let i = rows.length - 1; i >= 0; i--) {
       const r = rows[i];
       const rStatus = String(r[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
@@ -1931,6 +2036,9 @@ function enqueueOutboxJob_(backendSS, jobSpec) {
         sheet.getRange(rowNum, OUTBOX_COL.COL.STATUS).setValue('PENDING');
         sheet.getRange(rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nowIso);
         sheet.getRange(rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('');
+        if (payloadJson) {
+          sheet.getRange(rowNum, OUTBOX_COL.COL.PAYLOAD_JSON).setValue(payloadJson);
+        }
         return { jobId: rJobId, coalesced: true };
       }
     }
@@ -1948,7 +2056,8 @@ function enqueueOutboxJob_(backendSS, jobSpec) {
     nowIso,
     '',
     '',
-    ''
+    '',
+    payloadJson
   ]);
   return { jobId: jobId };
 }
@@ -1973,7 +2082,7 @@ function findQueueRowByBookingId_(queueSheet, bookingId) {
 }
 
 /**
- * Claims up to maxJobs eligible Outbox rows under ScriptLock (PENDING, due FAILED, or expired RUNNING lease).
+ * Claims up to maxJobs eligible Outbox rows under ScriptLock (PENDING, due FAILED, or expired/blank RUNNING lease).
  * Coalesces multiple eligible DOC_SYNC rows for the same bookingId so only the latest executes.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
  * @param {number} [maxJobs=10]
@@ -1983,21 +2092,22 @@ function findQueueRowByBookingId_(queueSheet, bookingId) {
 function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
   const limit = Math.max(1, Number(maxJobs) || 10);
   const now = Number(nowMs) || Date.now();
-  const nowIso = new Date(now).toISOString();
-  const leaseIso = new Date(now + OUTBOX_LEASE_MS_).toISOString();
+  const nowIso = formatOutboxIsoCell_(new Date(now).toISOString());
+  const leaseIso = formatOutboxIsoCell_(new Date(now + OUTBOX_LEASE_MS_).toISOString());
   const sheet = ensureOutboxSheet_(backendSS);
   if (sheet.getLastRow() < 2) return [];
 
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, OUTBOX_COL.WIDTH).getValues();
+  const readCols = Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, readCols).getValues();
   const eligible = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const status = String(r[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
-    const nextAtMs = r[OUTBOX_COL.IDX.NEXT_ATTEMPT_AT] ? new Date(r[OUTBOX_COL.IDX.NEXT_ATTEMPT_AT]).getTime() : 0;
-    const leaseMs = r[OUTBOX_COL.IDX.LEASE_UNTIL] ? new Date(r[OUTBOX_COL.IDX.LEASE_UNTIL]).getTime() : 0;
+    const nextAtMs = parseOutboxIsoMs_(r[OUTBOX_COL.IDX.NEXT_ATTEMPT_AT]);
+    const leaseMs = parseOutboxIsoMs_(r[OUTBOX_COL.IDX.LEASE_UNTIL]);
     const isDue = status === 'PENDING' ||
       (status === 'FAILED' && (!Number.isFinite(nextAtMs) || nextAtMs <= now)) ||
-      (status === 'RUNNING' && Number.isFinite(leaseMs) && leaseMs > 0 && leaseMs < now);
+      (status === 'RUNNING' && (!Number.isFinite(leaseMs) || leaseMs <= 0 || leaseMs < now));
     if (!isDue) continue;
     eligible.push({
       rowNum: i + 2,
@@ -2005,7 +2115,8 @@ function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
       bookingId: String(r[OUTBOX_COL.IDX.BOOKING_ID] || '').trim(),
       jobType: String(r[OUTBOX_COL.IDX.JOB_TYPE] || '').trim().toUpperCase(),
       dedupeKey: String(r[OUTBOX_COL.IDX.DEDUPE_KEY] || '').trim(),
-      attempts: Number(r[OUTBOX_COL.IDX.ATTEMPTS] || 0)
+      attempts: Number(r[OUTBOX_COL.IDX.ATTEMPTS] || 0),
+      payloadJson: String(r[OUTBOX_COL.IDX.PAYLOAD_JSON] || '').trim()
     });
   }
 
@@ -2041,16 +2152,29 @@ function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
 
 /**
  * Finalizes an executed Outbox job row under ScriptLock (DONE, FAILED with backoff, or DEAD after 6 attempts).
+ * Verifies row ownership (JobId === job.jobId, Status === RUNNING, Attempts === job.attempts) to prevent stale worker overwrites.
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
  * @param {Object} job
  * @param {{ ok: boolean, error?: string }} outcome
  * @param {number} [nowMs]
- * @returns {{ status: string, isDead: boolean, nextAttemptAt: string }}
+ * @returns {{ status: string, isDead: boolean, nextAttemptAt: string, stale?: boolean }}
  */
 function finalizeOutboxJob_(backendSS, job, outcome, nowMs) {
   const now = Number(nowMs) || Date.now();
-  const nowIso = new Date(now).toISOString();
+  const nowIso = formatOutboxIsoCell_(new Date(now).toISOString());
   const sheet = ensureOutboxSheet_(backendSS);
+  if (!job || !job.rowNum || job.rowNum < 2 || job.rowNum > sheet.getLastRow()) {
+    return { status: 'STALE', isDead: false, nextAttemptAt: '', stale: true };
+  }
+  const curRow = sheet.getRange(job.rowNum, 1, 1, Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH)).getValues()[0] || [];
+  const curJobId = String(curRow[OUTBOX_COL.IDX.JOB_ID] || '').trim();
+  const curStatus = String(curRow[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
+  const curAttempts = Number(curRow[OUTBOX_COL.IDX.ATTEMPTS] || 0);
+  if (curJobId !== String(job.jobId || '').trim() || curStatus !== 'RUNNING' || curAttempts !== Number(job.attempts || 0)) {
+    Logger.log(`[Outbox] Stale worker finalize skipped for ${job.jobId} at row ${job.rowNum} (found ${curJobId}/${curStatus}/att=${curAttempts}).`);
+    return { status: 'STALE', isDead: false, nextAttemptAt: '', stale: true };
+  }
+
   if (outcome && outcome.ok) {
     sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('DONE');
     sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
@@ -2072,13 +2196,14 @@ function finalizeOutboxJob_(backendSS, job, outcome, nowMs) {
 
   const backoffIdx = Math.min(Math.max(0, job.attempts - 1), OUTBOX_BACKOFF_MINUTES_.length - 1);
   const backoffMin = OUTBOX_BACKOFF_MINUTES_[backoffIdx];
-  const nextIso = new Date(now + backoffMin * 60000).toISOString();
+  const rawNextIso = new Date(now + backoffMin * 60000).toISOString();
+  const nextIso = formatOutboxIsoCell_(rawNextIso);
   sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('FAILED');
   sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
   sheet.getRange(job.rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nextIso);
   sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
   SpreadsheetApp.flush();
-  return { status: 'FAILED', isDead: false, nextAttemptAt: nextIso };
+  return { status: 'FAILED', isDead: false, nextAttemptAt: rawNextIso };
 }
 
 /**
@@ -2094,8 +2219,47 @@ function executeOutboxJob_(job) {
     throw new Error(`OUTBOX_BOOKING_NOT_FOUND: Booking ${job.bookingId} not found in Queue`);
   }
 
+  const jobPayload = parseJsonSafe_(job.payloadJson, {}) || {};
   const jobType = String(job.jobType || '').toUpperCase();
   if (jobType === 'DOC_CREATE') {
+    // If tab already exists in docUrl (?tab=), avoid duplicate tab creation and run DOC_SYNC instead
+    if (rec.docUrl && /[?&]tab=/.test(rec.docUrl)) {
+      try {
+        syncBookingDocTab_(rec.docUrl, {
+          bookingId: rec.bookingId,
+          requireTabId: true,
+          reviewUpdates: {
+            status: rec.status,
+            labRoom: rec.labRoom,
+            supervisor: rec.supervisor,
+            feedback: rec.feedback
+          },
+          equipment: rec.equipment,
+          chemicals: rec.chemicals,
+          clarRounds: rec.clarificationLog,
+          wasteDisposal: rec.wasteDisposal,
+          riskAssessment: rec.riskAssessment
+        });
+        withScriptLock_(10000, () => {
+          const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
+          if (fresh) {
+            backendSS.getSheetByName('Queue').getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
+            SpreadsheetApp.flush();
+          }
+        });
+      } catch (syncErr) {
+        withScriptLock_(10000, () => {
+          const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
+          if (fresh) {
+            backendSS.getSheetByName('Queue').getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED');
+            SpreadsheetApp.flush();
+          }
+        });
+        throw syncErr;
+      }
+      return;
+    }
+
     let baseDocUrl = rec.docUrl;
     if (!baseDocUrl && typeof readProjectsTable_ === 'function') {
       const table = readProjectsTable_({ includeInactive: true });
@@ -2127,6 +2291,7 @@ function executeOutboxJob_(job) {
       });
       const deepLinkedDocUrl = typeof docResult === 'string' ? docResult : String(docResult.docUrl || '').trim();
       const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(rec.date, rec.period) : String(docResult.tabTitle || rec.tabTitle || '').trim();
+      let freshAfterCreate = null;
       withScriptLock_(10000, () => {
         const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
         if (fresh) {
@@ -2135,8 +2300,27 @@ function executeOutboxJob_(job) {
           if (tabTitle) qSheet.getRange(fresh.rowNum, QUEUE_COL.COL.BOOKING_TAB).setValue(tabTitle);
           qSheet.getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue(deepLinkedDocUrl ? 'DOC:OK' : 'DOC:FAILED');
           SpreadsheetApp.flush();
+          freshAfterCreate = fresh;
         }
       });
+      // If staff reviewed/changed status before DOC_CREATE finished, immediately sync review fields onto the new tab
+      if (deepLinkedDocUrl && freshAfterCreate && freshAfterCreate.status && freshAfterCreate.status !== 'PENDING') {
+        syncBookingDocTab_(deepLinkedDocUrl, {
+          bookingId: freshAfterCreate.bookingId,
+          requireTabId: true,
+          reviewUpdates: {
+            status: freshAfterCreate.status,
+            labRoom: freshAfterCreate.labRoom,
+            supervisor: freshAfterCreate.supervisor,
+            feedback: freshAfterCreate.feedback
+          },
+          equipment: freshAfterCreate.equipment,
+          chemicals: freshAfterCreate.chemicals,
+          clarRounds: freshAfterCreate.clarificationLog,
+          wasteDisposal: freshAfterCreate.wasteDisposal,
+          riskAssessment: freshAfterCreate.riskAssessment
+        });
+      }
     } catch (docErr) {
       withScriptLock_(10000, () => {
         const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
@@ -2151,10 +2335,13 @@ function executeOutboxJob_(job) {
   }
 
   if (jobType === 'DOC_SYNC') {
-    if (!rec.docUrl) return;
+    if (!rec.docUrl) {
+      throw new Error(`DOC_PENDING_CREATE: Booking ${rec.bookingId} has no docUrl yet; retry after DOC_CREATE`);
+    }
     try {
       syncBookingDocTab_(rec.docUrl, {
         bookingId: rec.bookingId,
+        requireTabId: true,
         reviewUpdates: {
           status: rec.status,
           labRoom: rec.labRoom,
@@ -2195,11 +2382,9 @@ function executeOutboxJob_(job) {
     if (typeof checkMailAppQuota_ === 'function') {
       checkMailAppQuota_(1);
     }
-    if (typeof writeEmailSentMarker_ === 'function') {
-      writeEmailSentMarker_(dedupeKey);
-    }
     if (jobType === 'NOTIFY_CALENDAR_IMPACT') {
       if (typeof dispatchCalendarImpactEmail_ === 'function') {
+        const impactReason = String(jobPayload.impactReason || 'Academic calendar schedule updated').trim() || 'Academic calendar schedule updated';
         dispatchCalendarImpactEmail_({
           bookingId: rec.bookingId,
           projectName: rec.projectName,
@@ -2209,12 +2394,11 @@ function executeOutboxJob_(job) {
           period: rec.period,
           labRoom: rec.labRoom,
           supervisor: rec.supervisor,
-          impactReason: String(job.lastError || rec.feedback || 'Academic calendar schedule updated')
+          impactReason: impactReason,
+          throwOnError: true
         });
       }
-      return;
-    }
-    if (jobType === 'NOTIFY_DECISION') {
+    } else if (jobType === 'NOTIFY_DECISION') {
       dispatchBookingDecisionNotification_({
         bookingId: rec.bookingId,
         projectName: rec.projectName,
@@ -2233,7 +2417,8 @@ function executeOutboxJob_(job) {
         chemicals: rec.chemicals,
         clarificationItems: (rec.clarificationLog && rec.clarificationLog.length > 0)
           ? rec.clarificationLog[rec.clarificationLog.length - 1].items
-          : []
+          : [],
+        throwOnError: true
       });
     } else if (jobType === 'NOTIFY_CLARIFY') {
       const latestRound = (rec.clarificationLog && rec.clarificationLog.length > 0)
@@ -2250,9 +2435,13 @@ function executeOutboxJob_(job) {
         actorEmail: latestRound.answeredBy || '',
         clarificationNote: latestRound.generalAnswer || '',
         itemAnswers: latestRound.answers || [],
-        docUrl: rec.docUrl
+        docUrl: rec.docUrl,
+        throwOnError: true
       });
     } else if (jobType === 'NOTIFY_DIFF') {
+      const structuredChanges = Array.isArray(jobPayload.changes) && jobPayload.changes.length > 0
+        ? jobPayload.changes
+        : [{ label: 'Booking Details', fromVal: 'Previous', toVal: 'Updated' }];
       dispatchBookingEditDiffEmail_({
         bookingId: rec.bookingId,
         projectName: rec.projectName,
@@ -2269,8 +2458,12 @@ function executeOutboxJob_(job) {
         docUrl: rec.docUrl,
         equipment: rec.equipment,
         chemicals: rec.chemicals,
-        changes: ['Booking details updated']
+        changes: structuredChanges,
+        throwOnError: true
       });
+    }
+    if (typeof writeEmailSentMarker_ === 'function') {
+      writeEmailSentMarker_(dedupeKey);
     }
     return;
   }
@@ -2288,7 +2481,9 @@ function executeOutboxJob_(job) {
       teacher: rec.teacher,
       actorEmail: '',
       equipment: rec.equipment,
-      chemicals: rec.chemicals
+      chemicals: rec.chemicals,
+      throwOnError: true,
+      skipIfUnconfigured: true
     });
     return;
   }
@@ -2302,12 +2497,17 @@ function executeOutboxJob_(job) {
       supervisor: rec.supervisor,
       remark: rec.feedback,
       slots: [{ date: rec.date, period: rec.period, openSlots: rec.openSlots || 0 }],
-      equipment: rec.equipment
+      equipment: rec.equipment,
+      throwOnError: true,
+      skipIfUnconfigured: true
     });
     return;
   }
 
   if (jobType === 'CHAT_DIFF') {
+    const structuredChanges = Array.isArray(jobPayload.changes) && jobPayload.changes.length > 0
+      ? jobPayload.changes
+      : [{ label: 'Booking Details', fromVal: 'Previous', toVal: 'Updated' }];
     dispatchBookingEditDiffChat_({
       bookingId: rec.bookingId,
       docUrl: rec.docUrl,
@@ -2318,24 +2518,29 @@ function executeOutboxJob_(job) {
       members: rec.members,
       labRoom: rec.labRoom,
       supervisor: rec.supervisor,
-      changes: ['Booking details updated'],
+      changes: structuredChanges,
       equipment: rec.equipment,
-      chemicals: rec.chemicals
+      chemicals: rec.chemicals,
+      throwOnError: true,
+      skipIfUnconfigured: true
     });
   }
 }
 
 /**
- * 1-minute managed trigger & manual kick worker: drains eligible jobs from Backend!Outbox.
+ * Internal Outbox drain runner (private — not directly callable via google.script.run).
  * Claims under short ScriptLock, executes outside lock, and finalizes status under short lock.
  * @param {number} [maxJobs=10]
  * @returns {{ processed: number, done: number, failed: number, dead: number }}
  */
-function drainOutbox(maxJobs) {
+function drainOutbox_(maxJobs) {
+  const safeMax = (typeof maxJobs === 'number' && Number.isFinite(maxJobs))
+    ? Math.max(1, Math.min(10, Math.floor(maxJobs)))
+    : 10;
   const startedAt = Date.now();
   const maxRuntimeMs = 240000; // 4-minute soft budget inside 6-minute GAS execution cap
   const backendSS = getBackendSS_();
-  const claimed = withScriptLock_(10000, () => claimOutboxJobs_(backendSS, maxJobs || 10, Date.now()));
+  const claimed = withScriptLock_(10000, () => claimOutboxJobs_(backendSS, safeMax, Date.now()));
   const summary = { processed: 0, done: 0, failed: 0, dead: 0 };
 
   for (let i = 0; i < claimed.length; i++) {
@@ -2365,11 +2570,41 @@ function drainOutbox(maxJobs) {
 }
 
 /**
+ * 1-minute managed trigger entrypoint: clamps batch size <= 10, ignores non-numeric trigger objects,
+ * and enforces a 30s ScriptCache throttle against browser console spam.
+ * @param {number} [maxJobs=10]
+ * @returns {{ processed: number, done: number, failed: number, dead: number, throttled?: boolean }}
+ */
+function drainOutbox(maxJobs) {
+  const safeMax = (typeof maxJobs === 'number' && Number.isFinite(maxJobs))
+    ? Math.max(1, Math.min(10, Math.floor(maxJobs)))
+    : 10;
+  try {
+    const cache = CacheService.getScriptCache();
+    const throttleKey = 'THROTTLE_DRAIN_OUTBOX';
+    if (cache && cache.get(throttleKey)) {
+      return { processed: 0, done: 0, failed: 0, dead: 0, throttled: true };
+    }
+    if (cache) cache.put(throttleKey, '1', 30);
+  } catch (e) {}
+  return drainOutbox_(safeMax);
+}
+
+/**
  * Nightly orphan-tab / failed-sync reconciliation job (registered in setupTriggers_).
- * Re-enqueues DOC_CREATE or DOC_SYNC for active bookings stuck in DOC:FAILED / stale DOC:PENDING / missing docUrl.
- * @returns {{ scanned: number, requeued: number }}
+ * Ignores untrusted external arguments and enforces a 30s ScriptCache throttle.
+ * Re-enqueues DOC_CREATE or DOC_SYNC for active bookings stuck in DOC:FAILED / stale DOC:PENDING / missing tab.
+ * @returns {{ scanned: number, requeued: number, throttled?: boolean }}
  */
 function reconcileOrphanDocTabs() {
+  try {
+    const cache = CacheService.getScriptCache();
+    const throttleKey = 'THROTTLE_RECONCILE_ORPHAN_DOCS';
+    if (cache && cache.get(throttleKey)) {
+      return { scanned: 0, requeued: 0, throttled: true };
+    }
+    if (cache) cache.put(throttleKey, '1', 30);
+  } catch (e) {}
   const backendSS = getBackendSS_();
   const queueSheet = backendSS.getSheetByName('Queue');
   if (!queueSheet || queueSheet.getLastRow() < 2) return { scanned: 0, requeued: 0 };
@@ -2389,8 +2624,12 @@ function reconcileOrphanDocTabs() {
       const syncSt = String(rec.syncStatus || '').toUpperCase();
       const tsMs = r[QUEUE_COL.IDX.TIMESTAMP] ? new Date(r[QUEUE_COL.IDX.TIMESTAMP]).getTime() : 0;
       const isStalePending = syncSt === 'DOC:PENDING' && (!Number.isFinite(tsMs) || tsMs < staleThresholdMs);
-      if (syncSt === 'DOC:FAILED' || isStalePending || !rec.docUrl) {
-        const jobType = !rec.docUrl ? 'DOC_CREATE' : 'DOC_SYNC';
+      const resolvedTab = (typeof resolveDocTabId_ === 'function')
+        ? resolveDocTabId_(rec.docUrl, rec.bookingId)
+        : { tabId: '' };
+      const hasTabId = Boolean(resolvedTab && resolvedTab.tabId);
+      if (syncSt === 'DOC:FAILED' || isStalePending || !rec.docUrl || !hasTabId) {
+        const jobType = (!rec.docUrl || !hasTabId) ? 'DOC_CREATE' : 'DOC_SYNC';
         enqueueOutboxJob_(backendSS, {
           bookingId: rec.bookingId,
           jobType: jobType,
@@ -2517,28 +2756,36 @@ function readBookingOpsMap_(optBackendSS) {
   const sheet = backendSS.getSheetByName('BookingOps');
   const map = {};
   if (!sheet || sheet.getLastRow() < 2) return map;
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, BOOKING_OPS_HEADERS_.length).getValues();
+  const colWidth = Math.min(sheet.getLastColumn(), BOOKING_OPS_HEADERS_.length);
+  if (colWidth < 1) return map;
+  const fmtCell = (v) => {
+    if (v instanceof Date) {
+      try { return Utilities.formatDate(v, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm'); } catch (e) {}
+    }
+    return String(v || '').trim();
+  };
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, colWidth).getValues();
   rows.forEach(r => {
     const id = String(r[0] || '').trim();
     if (!id) return;
     map[id] = {
       bookingId: id,
       checklist: {
-        equipmentPrepped: { at: String(r[1] || '').trim(), by: String(r[2] || '').trim() },
-        chemicalsPrepped: { at: String(r[3] || '').trim(), by: String(r[4] || '').trim() },
-        checkedInOut: { at: String(r[5] || '').trim(), by: String(r[6] || '').trim() },
-        labCleaned: { at: String(r[7] || '').trim(), by: String(r[8] || '').trim() },
-        returned: { at: String(r[9] || '').trim(), by: String(r[10] || '').trim() }
+        equipmentPrepped: { at: fmtCell(r[1]), by: String(r[2] || '').trim() },
+        chemicalsPrepped: { at: fmtCell(r[3]), by: String(r[4] || '').trim() },
+        checkedInOut: { at: fmtCell(r[5]), by: String(r[6] || '').trim() },
+        labCleaned: { at: fmtCell(r[7]), by: String(r[8] || '').trim() },
+        returned: { at: fmtCell(r[9]), by: String(r[10] || '').trim() }
       },
       incidentNote: String(r[11] || '').trim(),
       sessionGroup: String(r[12] || '').trim(),
       overnightHold: String(r[13] || '').toUpperCase() === 'TRUE' || r[13] === true,
-      updatedAt: String(r[14] || '').trim(),
+      updatedAt: fmtCell(r[14]),
       prepAssignee: String(r[15] || '').trim(),
       prepAckBy: String(r[16] || '').trim(),
-      prepAckAt: String(r[17] || '').trim(),
+      prepAckAt: fmtCell(r[17]),
       superviseAckBy: String(r[18] || '').trim(),
-      superviseAckAt: String(r[19] || '').trim()
+      superviseAckAt: fmtCell(r[19])
     };
   });
   return map;
@@ -2700,8 +2947,8 @@ function normalizeAcademicCalendarEntries_(rawEntries) {
   const byDate = {};
   rawEntries.forEach((item, idx) => {
     const date = String((item && item.date) || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new Error(`VALIDATION_ERROR: Invalid date "${date}" at row ${idx + 1} (expected yyyy-MM-dd)`);
+    if (!isValidIsoDate_(date)) {
+      throw new Error(`VALIDATION_ERROR: Invalid date "${date}" at row ${idx + 1} (expected valid yyyy-MM-dd)`);
     }
     const dayType = String((item && item.dayType) || '').trim().toUpperCase();
     if (dayType && !['A', 'B', 'C', 'D', 'E'].includes(dayType)) {
@@ -2832,7 +3079,14 @@ function previewAcademicCalendarChanges_(proposedEntries) {
     }
   });
 
+  const previewHash = computeBookingRevision_([
+    normalized,
+    currentEntries,
+    impactedBookings.map(b => [b.bookingId, b.date, b.period, b.status, b.impactType, b.impactReason])
+  ]);
+
   return {
+    previewHash: previewHash,
     summary: {
       totalProposedDates: normalized.length,
       addedDates: dateChanges.filter(c => c.changeType === 'ADDED').length,
@@ -2847,8 +3101,8 @@ function previewAcademicCalendarChanges_(proposedEntries) {
 
 /**
  * Applies Academic Calendar changes under ScriptLock with per-booking resolutions
- * ('NOTIFY' | 'CLEAR' | 'NONE') and logs a before/after snapshot in Backend!StaffActivityAudit.
- * @param {{ entries: Array<Object>, resolutions?: Object<string, string> }} payload
+ * ('NOTIFY' | 'CLEAR' | 'NONE'), enforces previewHash concurrency guard, and logs a before/after snapshot in Backend!StaffActivityAudit.
+ * @param {{ entries: Array<Object>, resolutions?: Object<string, string>, expectedPreviewHash: string }} payload
  * @param {string} actorEmail
  * @param {Object} roleInfo
  * @returns {Object}
@@ -2856,12 +3110,17 @@ function previewAcademicCalendarChanges_(proposedEntries) {
 function applyAcademicCalendarChanges_(payload, actorEmail, roleInfo) {
   const normalized = normalizeAcademicCalendarEntries_(payload && payload.entries);
   const resolutions = (payload && payload.resolutions && typeof payload.resolutions === 'object') ? payload.resolutions : {};
+  const expectedPreviewHash = String((payload && payload.expectedPreviewHash) || '').trim();
 
   return withScriptLock_(15000, () => {
     const studentSS = getStudentSS_();
     const backendSS = getBackendSS_();
     const beforeEntries = readAcademicCalendarTemp_(studentSS);
     const preview = previewAcademicCalendarChanges_(normalized);
+
+    if (!expectedPreviewHash || expectedPreviewHash !== preview.previewHash) {
+      throw new Error('CONFLICT_RELOAD: Academic calendar or bookings changed since preview. Please re-run Preview Impact before applying.');
+    }
 
     // 1. Update Student!Temp
     let tempSheet = studentSS.getSheetByName('Temp');
@@ -2874,8 +3133,8 @@ function applyAcademicCalendarChanges_(payload, actorEmail, roleInfo) {
       tempSheet.getRange(2, 1, tempRows.length, 1).setNumberFormat('yyyy-mm-dd');
     }
 
-    // 2. Rebuild Student!Schedule from updated Temp
-    populateScheduleFromTemp_();
+    // 2. Rebuild Student!Schedule grid from updated Temp (never calls setupTriggers_ inside ScriptLock)
+    rebuildScheduleGridFromTemp_();
 
     // 3. Process per-booking resolutions (NOTIFY / CLEAR / NONE)
     const queueSheet = backendSS.getSheetByName('Queue');
@@ -2888,7 +3147,10 @@ function applyAcademicCalendarChanges_(payload, actorEmail, roleInfo) {
         enqueueOutboxJob_(backendSS, {
           bookingId: item.bookingId,
           jobType: 'NOTIFY_CALENDAR_IMPACT',
-          dedupeKey: `CAL_IMPACT:${item.bookingId}:${Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmm')}`
+          dedupeKey: `CAL_IMPACT:${item.bookingId}:${Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmm')}`,
+          payload: {
+            impactReason: String(item.impactReason || 'Academic calendar schedule updated')
+          }
         });
         resolutionCounts.notified++;
       } else if (action === 'CLEAR' && queueSheet) {

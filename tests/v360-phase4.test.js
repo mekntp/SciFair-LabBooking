@@ -100,7 +100,7 @@ function createV360Env(options = {}) {
       ['BK-20261201-AAA111', '2026-11-30 08:00:00', '2026-12-01', 'P6', 'G10-01: Team Alpha', 'G10', 'Alice, Bob (1001)', 'student1@student.mahidol.ac.th', 'Mr. TeacherA', 'Bio Lab 1', 'Ms.Mai', 'APPROVED', JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 1 }]), '[]', 'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.1', '', 'Tue P6, Dec-01', 'Heat water', '[]', '', JSON.stringify([{ round: 1, askedAt: '2026-11-30 09:00', askedBy: 'ta1@mahidol.ac.th' }]), '', '[]', '', '', 'DOC:OK'],
       ['BLK-20261202-BBB222', '2026-11-29 09:00:00', '2026-12-02', 'P6', 'Gen.Bio Osmosis Lab', 'CLASS', '', '', '', 'Bio Lab 1', 'Ms.Mai', 'UNAVAILABLE (Lab Class)', '[]', '[]', '', '', '', '', '', '', '[]', 'Gen.Bio', '[]', '', '', ''],
       ['BK-20261202-CCC333', '2026-11-29 07:00:00', '2026-12-02', 'P4', 'G11-02: Team Beta', 'G11', 'Cara, Dan (1102)', 'student2@student.mahidol.ac.th', 'Mr. TeacherA', 'Chem Lab 2', 'Mr.Kris', 'PENDING', JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 2 }]), '[]', '', '', 'Wed P4, Dec-02', 'Titration', '[]', '', '[]', '', '[]', '', '', 'DOC:PENDING'],
-      ['BK-20261110-OLD001', '2026-11-08 08:00:00', '2026-11-10', 'P6', 'G10-01: Team Alpha', 'G10', 'Alice, Bob (1001)', 'student1@student.mahidol.ac.th', 'Mr. TeacherA', 'Bio Lab 1', 'Ms.Mai', 'APPROVED', '[]', '[]', '', '', 'Tue P6, Nov-10', 'Old run', '[]', '', '[]', '', '[]', '', '', 'DOC:OK']
+      ['BK-20251110-OLD001', '2025-11-08 08:00:00', '2025-11-10', 'P6', 'G10-01: Team Alpha', 'G10', 'Alice, Bob (1001)', 'student1@student.mahidol.ac.th', 'Mr. TeacherA', 'Bio Lab 1', 'Ms.Mai', 'APPROVED', '[]', '[]', '', '', 'Tue P6, Nov-10', 'Old run', '[]', '', '[]', '', '[]', '', '', 'DOC:OK']
     ]),
     'Logs': makeSheet('Logs', [
       ['Log Timestamp', 'Reviewer Email', 'Booking ID', 'Date', 'Period', 'Project Name', 'Action / Decision', 'Assigned Room', 'Assigned Supervisor', 'TALT Feedback', 'Booking Tab URL', 'Booking Tab'],
@@ -251,6 +251,7 @@ test('TC-V360-CAL1', 'Calendar Manager enforces Admin RBAC, detects Day-cycle lu
   // Apply with per-booking overrides: NOTIFY for AAA111, CLEAR for CCC333
   const applyRes = adminEnv.sandbox.apiApplyAcademicCalendarChanges({
     entries: proposed,
+    expectedPreviewHash: prevRes.data.previewHash,
     resolutions: {
       'BK-20261201-AAA111': 'NOTIFY',
       'BK-20261202-CCC333': 'CLEAR'
@@ -402,7 +403,7 @@ test('TC-V360-WKR1', 'Weekly report computes strictly weekly utilization, pendin
 test('TC-V360-GOV1', 'Term Rollover requires Admin + ARCHIVE_TERM + audit; System Health reports APP_VERSION/Outbox/triggers; Notifications enforce role boundaries', () => {
   // Student cannot run Term Rollover or System Health
   const stuEnv = createV360Env({ activeEmail: 'student1@student.mahidol.ac.th' });
-  assert.strictEqual(stuEnv.sandbox.apiTermRolloverArchive({ mode: 'PREVIEW', cutoffDate: '2026-11-15' }).ok, false);
+  assert.strictEqual(stuEnv.sandbox.apiTermRolloverArchive({ mode: 'PREVIEW', cutoffDate: '2025-11-15' }).ok, false);
   assert.strictEqual(stuEnv.sandbox.apiGetSystemHealth().ok, false);
 
   // Student Notifications only include Student 1's own project (not Team Beta)
@@ -412,14 +413,14 @@ test('TC-V360-GOV1', 'Term Rollover requires Admin + ARCHIVE_TERM + audit; Syste
 
   // Admin Term Rollover: missing confirmPhrase must fail
   const adminEnv = createV360Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
-  const prev = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'PREVIEW', cutoffDate: '2026-11-15', redactPdpa: true });
+  const prev = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'PREVIEW', cutoffDate: '2025-11-15', redactPdpa: true });
   assert.strictEqual(prev.ok, true);
-  assert.strictEqual(prev.data.eligibleCount, 1, 'Only 2026-11-10 booking is <= 2026-11-15');
+  assert.strictEqual(prev.data.eligibleCount, 1, 'Only 2025-11-10 booking is <= 2025-11-15');
 
-  const noConfirm = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2026-11-15', redactPdpa: true, confirmPhrase: 'WRONG' });
+  const noConfirm = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2025-11-15', redactPdpa: true, confirmPhrase: 'WRONG' });
   assert.strictEqual(noConfirm.ok, false, 'Execute without ARCHIVE_TERM phrase must fail');
 
-  const execRes = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2026-11-15', redactPdpa: true, confirmPhrase: 'ARCHIVE_TERM' });
+  const execRes = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2025-11-15', redactPdpa: true, confirmPhrase: 'ARCHIVE_TERM' });
   assert.strictEqual(execRes.ok, true);
   assert.strictEqual(execRes.data.archivedCount, 1);
   const archSheet = adminEnv.backendSheets[execRes.data.archiveSheetName];

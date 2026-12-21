@@ -440,7 +440,14 @@
   }
 
   function suggestBestSupervisorForSlot(dateStr, period, excludeRowNum) {
-    const taltList = (APP_DATA && Array.isArray(APP_DATA.taltRadioList)) ? APP_DATA.taltRadioList : [];
+    const taltList = (APP_DATA && Array.isArray(APP_DATA.taltRadioOrder) && APP_DATA.taltRadioOrder.length > 0)
+      ? APP_DATA.taltRadioOrder
+      : ((APP_DATA && Array.isArray(APP_DATA.supervisors))
+        ? APP_DATA.supervisors.filter(function(s) {
+            var r = String((s && s.role) || '').toUpperCase();
+            return r === 'TA' || r === 'LABTECH' || r === 'ADMIN';
+          }).map(function(s) { return s.name || s.displayName; }).filter(Boolean)
+        : []);
     if (taltList.length === 0) return null;
     const occ = computeSlotOccupancyCounts(dateStr, period, excludeRowNum);
     const dailyLoads = {};
@@ -2676,7 +2683,7 @@
     if (isChecked) CHEM_PREP_SELECTION[g.chemKey].add(itemKey);
     else CHEM_PREP_SELECTION[g.chemKey].delete(itemKey);
 
-    const container = document.getElementById('chemPrepListContainer');
+    const container = document.getElementById('chemPrepContainer');
     const existingCard = (container && typeof container.querySelector === 'function')
       ? container.querySelector('[data-chem-key="' + g.chemKey.replace(/"/g, '\\"') + '"]')
       : null;
@@ -3123,7 +3130,14 @@
         }
       });
       closeEquipmentConditionModal();
-      showToast(res.message || ('Updated equipment condition for ' + itemName + '.'), 'success');
+      if (typeof refreshSlotStock === 'function') refreshSlotStock();
+      var conflicts = Array.isArray(updated.conflictingBookings) ? updated.conflictingBookings : [];
+      if (conflicts.length > 0) {
+        var sampleIds = conflicts.slice(0, 3).map(function(c) { return c.bookingId || c.projectName; }).join(', ');
+        showToast('Saved ' + itemName + ' (' + updated.conditionStatus + '), but ' + conflicts.length + ' active booking(s) use it in this window: ' + sampleIds, 'warn', 9000);
+      } else {
+        showToast(res.message || ('Updated equipment condition for ' + itemName + '.'), 'success');
+      }
     }).catch(function(err) {
       if (btn) btn.disabled = false;
       showToast((err && err.message) ? err.message : 'Error updating equipment condition.', 'error');

@@ -805,6 +805,12 @@
     const hasProjects = Boolean(APP_DATA.projects && APP_DATA.projects.length > 0);
     if (noProjAlert && noProjAlert.classList) {
       noProjAlert.classList.toggle('hidden', showAdmin || isObserver || hasProjects);
+      if (APP_DATA.uiMessages && APP_DATA.uiMessages.noProjectNotice) {
+        const customSpan = document.getElementById('noProjectContactSpan');
+        if (customSpan) {
+          customSpan.textContent = String(APP_DATA.uiMessages.noProjectNotice);
+        }
+      }
     }
 
     const minDays = Number(APP_DATA.minAdvanceDays) || 0;
@@ -814,11 +820,14 @@
 
     const headerSub = document.getElementById('headerSubtext');
     if (headerSub) {
+      const customStudentSub = (APP_DATA.uiMessages && APP_DATA.uiMessages.studentHeaderSubtext)
+        ? String(APP_DATA.uiMessages.studentHeaderSubtext)
+        : (minDays > 0 ? ("Click any open slot to reserve a lab session (minimum " + (minDays) + " school days in advance)") : 'Click any open slot to reserve a lab session');
       headerSub.innerText = showAdmin
         ? 'Staff Admin Mode: Unrestricted lead time, approve requests, and manage curriculum room blocks'
         : isObserver
           ? 'Teacher / HoD Observer Mode (Read-Only): View weekly/daily lab schedules, queue, logs, and utilization stats'
-          : (minDays > 0 ? ("Click any open slot to reserve a lab session (minimum " + (minDays) + " school days in advance)") : 'Click any open slot to reserve a lab session');
+          : customStudentSub;
     }
 
     const bookingDateLbl = document.getElementById('bookingDateLabel');
@@ -841,7 +850,7 @@
     const navProjectsBtn = document.getElementById('navProjectsBtn');
     const navTemplatesBtn = document.getElementById('navTemplatesBtn');
     const navCalendarBtn = document.getElementById('navCalendarBtn');
-    const isAdminOnly = Boolean(showAdmin && String(APP_DATA.userRoleLabel || '').trim() === 'Admin');
+    const isAdminOnly = Boolean(showAdmin && String(APP_DATA.userRoleLabel || '').trim().toUpperCase() === 'ADMIN');
 
     if (navWeekBtn && navWeekBtn.classList) navWeekBtn.classList.remove('hidden');
     if (navCalBtn) {
@@ -859,6 +868,11 @@
     if (navProjectsBtn && navProjectsBtn.classList) navProjectsBtn.classList.toggle('hidden', !showAdmin);
     if (navTemplatesBtn && navTemplatesBtn.classList) navTemplatesBtn.classList.toggle('hidden', !isAdminOnly);
     if (navCalendarBtn && navCalendarBtn.classList) navCalendarBtn.classList.toggle('hidden', !isAdminOnly);
+
+    const weeklyReportPanel = document.getElementById('weeklyReportPanel');
+    const systemHealthPanel = document.getElementById('systemHealthPanel');
+    if (weeklyReportPanel && weeklyReportPanel.classList) weeklyReportPanel.classList.toggle('hidden', !showAdmin);
+    if (systemHealthPanel && systemHealthPanel.classList) systemHealthPanel.classList.toggle('hidden', !showAdmin);
 
     const projSel = document.getElementById('projectSelect');
     if (projSel && APP_DATA.projects && APP_DATA.projects.length > 0) {
@@ -913,13 +927,15 @@
       (document.getElementById('chemPrepTab') && !document.getElementById('chemPrepTab').classList.contains('hidden')) ||
       (document.getElementById('projectsTab') && !document.getElementById('projectsTab').classList.contains('hidden')) ||
       (document.getElementById('adminTemplatesTab') && !document.getElementById('adminTemplatesTab').classList.contains('hidden')) ||
+      (document.getElementById('adminCalendarTab') && !document.getElementById('adminCalendarTab').classList.contains('hidden')) ||
       (!isObserver && (
         (document.getElementById('approveTab') && !document.getElementById('approveTab').classList.contains('hidden')) ||
         (document.getElementById('logsTab') && !document.getElementById('logsTab').classList.contains('hidden')) ||
         (document.getElementById('statsTab') && !document.getElementById('statsTab').classList.contains('hidden'))
       ))
     )) || (!isAdminOnly && (
-      document.getElementById('adminTemplatesTab') && !document.getElementById('adminTemplatesTab').classList.contains('hidden')
+      (document.getElementById('adminTemplatesTab') && !document.getElementById('adminTemplatesTab').classList.contains('hidden')) ||
+      (document.getElementById('adminCalendarTab') && !document.getElementById('adminCalendarTab').classList.contains('hidden'))
     )) || ((isObserver || showAdmin) && (
       document.getElementById('myBookingsTab') && !document.getElementById('myBookingsTab').classList.contains('hidden')
     )) || (isObserver && (
@@ -989,7 +1005,7 @@
     const contactSpan = document.getElementById('noProjectContactSpan');
     if (contactSpan && data.supportEmail) {
       const safeSup = escapeHtml(data.supportEmail);
-      contactSpan.innerHTML = ("Please contact <a href=\"mailto:" + (safeSup) + "\" style=\"color:#991b1b; font-weight:bold;\">" + (safeSup) + "<\/a> if this is an error.");
+      contactSpan.innerHTML = ("Your email is not registered under any Science Fair project in the Projects directory. Please contact <a href=\"mailto:" + (safeSup) + "\" style=\"color:#991b1b; font-weight:bold;\">" + (safeSup) + "<\/a> if this is an error.");
     }
 
     if (data.todayStr) {
@@ -1104,13 +1120,21 @@
     const rawOpenDoc = (initMeta && typeof initMeta.getAttribute === 'function')
       ? initMeta.getAttribute('data-open-doc')
       : (initMeta && initMeta.dataset ? initMeta.dataset.openDoc : '');
+    const rawAckRole = (initMeta && typeof initMeta.getAttribute === 'function')
+      ? initMeta.getAttribute('data-ack-role')
+      : (initMeta && initMeta.dataset ? initMeta.dataset.ackRole : '');
+    const hasAutoAckDeepLink = Boolean(
+      APP_DATA.isStaff && !isObserverView(data) && rawInitId &&
+      (String(rawAckRole || '').trim().toLowerCase() === 'prep' || String(rawAckRole || '').trim().toLowerCase() === 'supervise')
+    );
     if (rawInitId) {
       const targetId = String(rawInitId).trim();
       if (initMeta && typeof initMeta.setAttribute === 'function') {
         initMeta.setAttribute('data-booking-id', '');
         initMeta.setAttribute('data-open-doc', '');
+        initMeta.setAttribute('data-ack-role', '');
       }
-      if (targetId) {
+      if (targetId && !hasAutoAckDeepLink) {
         const match = (data.allQueueRecords || []).find(r => r.bookingId === targetId) ||
           (data.myBookings || []).find(r => r.bookingId === targetId) ||
           (data.activeBookings || []).find(r => r.bookingId === targetId);
@@ -1140,7 +1164,7 @@
       maybeAutoStartTutorial(Boolean(rawInitId));
     }
 
-    // v3.6.1a: Auto-ack deep link (?bookingId=...&ackRole=prep|supervise) for staff users (once per load)
+    // v3.6.1a / v3.6.2: Auto-ack deep link (?bookingId=...&ackRole=prep|supervise) for staff users (once per load, avoids dual modal open)
     if (APP_DATA.isStaff && !isObserverView(data) && !window._autoAckDeepLinkHandled) {
       var runAutoAck = function(params) {
         if (window._autoAckDeepLinkHandled || !params) return;
@@ -1183,7 +1207,9 @@
           }
         });
       };
-      if (typeof google !== 'undefined' && google.script && google.script.url && typeof google.script.url.getLocation === 'function') {
+      if (hasAutoAckDeepLink) {
+        runAutoAck({ bookingId: rawInitId, ackRole: rawAckRole });
+      } else if (typeof google !== 'undefined' && google.script && google.script.url && typeof google.script.url.getLocation === 'function') {
         try {
           google.script.url.getLocation(function(loc) {
             runAutoAck(loc && loc.parameter ? loc.parameter : null);

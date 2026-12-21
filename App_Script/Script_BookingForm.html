@@ -1670,7 +1670,11 @@
     var templates = (typeof APP_DATA !== 'undefined' && Array.isArray(APP_DATA.projectTemplates))
       ? APP_DATA.projectTemplates : [];
     var projSel = document.getElementById('projectSelect');
-    var activeKey = projSel ? String(projSel.value || '').trim() : '';
+    var projIdx = (projSel && projSel.value !== '') ? Number(projSel.value) : NaN;
+    var activeProj = (typeof APP_DATA !== 'undefined' && Array.isArray(APP_DATA.projects) && !isNaN(projIdx))
+      ? APP_DATA.projects[projIdx] : null;
+    var activeKey = (activeProj && activeProj.projectId) ? String(activeProj.projectId).trim() : '';
+    var isStaffView = (typeof effectiveIsTalt === 'function') ? Boolean(effectiveIsTalt()) : false;
 
     sel.textContent = '';
     var defOpt = document.createElement('option');
@@ -1680,7 +1684,7 @@
 
     for (var i = 0; i < templates.length; i++) {
       var t = templates[i];
-      if (activeKey && t.projectKey && t.projectKey !== activeKey && !(currentUser && currentUser.isStaff)) continue;
+      if (activeKey && t.projectKey && t.projectKey !== activeKey && !isStaffView) continue;
       var opt = document.createElement('option');
       opt.value = t.templateId;
       opt.textContent = t.templateName + (t.projectKey ? (' [' + t.projectKey + ']') : '');
@@ -1734,11 +1738,24 @@
       return;
     }
     var projSel = document.getElementById('projectSelect');
-    var projectKey = projSel ? String(projSel.value || '').trim() : '';
+    var projIdx = (projSel && projSel.value !== '') ? Number(projSel.value) : NaN;
+    var activeProj = (typeof APP_DATA !== 'undefined' && Array.isArray(APP_DATA.projects) && !isNaN(projIdx))
+      ? APP_DATA.projects[projIdx] : null;
+    var projectKey = (activeProj && activeProj.projectId) ? String(activeProj.projectId).trim() : '';
     var equipment = collectEquipRows('#equipBody', false) || [];
     var chemicals = collectChemRows('#chemBody', false) || [];
     var procedure = (document.getElementById('procedureField') ? document.getElementById('procedureField').value : '').trim();
-    var wasteRows = collectWasteRows('#wasteBody') || [];
+    var rawWasteRows = collectWasteRows('#wasteBody') || [];
+    var wasteRows = [];
+    for (var wi = 0; wi < rawWasteRows.length; wi++) {
+      var wr = rawWasteRows[wi];
+      if (!wr) continue;
+      wasteRows.push({
+        item: String(wr.item || '').trim(),
+        treatment: String(wr.treatment || '').trim(),
+        disposal: String(wr.disposal || '').trim()
+      });
+    }
 
     callServer('apiSaveBookingTemplate', {
       projectKey: projectKey,

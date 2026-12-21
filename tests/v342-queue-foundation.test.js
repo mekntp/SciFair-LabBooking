@@ -537,6 +537,7 @@ test('TC-V342-ID3', 'BK-yyyyMMdd-xxxxxx updates resolve Google Docs tabId from d
     wasteDisposal: 'Sink'
   });
   assert.strictEqual(upd.ok, true, `BK student edit failed: ${upd.message}`);
+  env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
   env.sandbox.drainOutbox();
   assert(env.docOpenTabLookups.length >= 1, 'Doc sync must open target tab');
   assert(env.docOpenTabLookups.every(l => l.requestedTabId === tabId), 'Doc sync must look up tabId from docUrl, never BK-* bookingId');

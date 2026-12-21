@@ -15,7 +15,7 @@ const APP = path.join(ROOT, 'App_Script');
   assert(styles.includes('box-sizing: border-box;') && styles.includes('will-change: transform;'), 'TC-V361A-T1: .spinner must include box-sizing and will-change fixes');
 
   const config = fs.readFileSync(path.join(APP, '00_Config.js'), 'utf8');
-  assert(/APP_VERSION:\s*'v3\.6\.1[a-z]'/.test(config), 'TC-V361A-T1: APP_VERSION must be v3.6.1x');
+  assert(/APP_VERSION:\s*'v3\.\d+\.\d+[a-z]?'/.test(config), 'TC-V361A-T1: APP_VERSION must follow semantic v3.x.y format');
 
   const staff = fs.readFileSync(path.join(APP, 'Script_StaffWorkflows.html'), 'utf8');
   assert.strictEqual(staff.includes('`'), false, 'TC-V361A-T1: Script_StaffWorkflows.html must contain 0 backticks');

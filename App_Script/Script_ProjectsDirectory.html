@@ -148,21 +148,22 @@
   }
 
   function createSafeDocElement(row) {
-    const safeUrl = typeof safeDocUrl === 'function' ? safeDocUrl(row.docUrl) : '';
-    if (safeUrl) {
+    const rawUrl = String((row && row.docUrl) || '').trim();
+    const isValidGoogleDoc = /^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]{25,}(\/[^\s?#]*)?(\?[^\s#]*)?(#.*)?$/.test(rawUrl);
+    if (isValidGoogleDoc) {
       const link = document.createElement('a');
-      link.href = safeUrl;
+      link.href = rawUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.className = 'prjdir-btn-sm prjdir-btn-doc';
       link.setAttribute('data-action', 'open-doc');
-      link.setAttribute('aria-label', 'Open Google Doc for ' + (row.projectId || row.projectName || 'project'));
+      link.setAttribute('aria-label', 'Open Google Doc for ' + ((row && (row.projectId || row.projectName)) || 'project'));
       link.textContent = 'Open Doc \u2197';
       return link;
     }
     const muted = document.createElement('span');
     muted.className = 'prjdir-muted-pill';
-    muted.textContent = row.docUrlInvalid ? 'Invalid URL' : 'No Doc';
+    muted.textContent = ((row && row.docUrlInvalid) || (rawUrl && !isValidGoogleDoc)) ? 'Invalid URL' : 'No Doc';
     return muted;
   }
 

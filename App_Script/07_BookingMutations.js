@@ -364,6 +364,7 @@ function applySourceBookingCarryForward_(authorPayload, queueSheet) {
   const allRows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, rowWidth).getValues();
   const srcRow = allRows.find(r => String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim() === srcId);
   if (!srcRow) return;
+  if (String(srcRow[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim() !== 'APPROVED') return;
 
   const srcProj = String(srcRow[QUEUE_COL.IDX.PROJECT_NAME] || '').trim();
   const expectedPrefix = `${authorPayload.projectId}:`;
@@ -1142,7 +1143,7 @@ function apiProcessTaltDecision(decisionPayload) {
         recordStaffActivityAudit_(backendSS, {
           actorEmail: email,
           action: 'TALT_DECISION',
-          targetId: prevSnapshot.bookingId || ('ROW_' + targetRow),
+          targetId: existingRec.bookingId || ('ROW_' + targetRow),
           before: { status: prevSnapshot.status, labRoom: prevSnapshot.labRoom, supervisor: prevSnapshot.supervisor },
           after: { status: status, labRoom: labRoom, supervisor: supervisor }
         });
@@ -1248,6 +1249,15 @@ function apiUpdateBookingFromLog(editPayload) {
         invList
       );
 
+      if (status === 'APPROVED') {
+        const hasPendingItem = normEquip.concat(finalChems).some(it =>
+          it && isLabRequest_(it) && !isDistilledWaterItem_(it.name) && String(it.approval || '').trim() === 'Pending'
+        );
+        if (hasPendingItem) {
+          throw new Error('VALIDATION_ERROR: Cannot approve booking while lab items are still Pending. Set every requested item to Approved or Declined first.');
+        }
+      }
+
       const normEquipJson = JSON.stringify(normEquip);
       const finalChemsJson = JSON.stringify(finalChems);
       assertSheetCellBudget_({
@@ -1266,9 +1276,12 @@ function apiUpdateBookingFromLog(editPayload) {
       queueSheet.getRange(targetRow, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(feedback));
       const prevOpsMap = (bookingId && typeof readBookingOpsMap_ === 'function') ? readBookingOpsMap_(backendSS) : {};
       const prevPrep = (bookingId && prevOpsMap[bookingId]) ? String(prevOpsMap[bookingId].prepAssignee || '').trim() : '';
-      const prepChanged = Boolean(hasPrepField && prevPrep !== prepAssignee);
+      const nextStoredPrep = hasPrepField ? prepAssignee : prevPrep;
+      const prevEffectivePrep = prevPrep || prevSup;
+      const nextEffectivePrep = nextStoredPrep || supervisor;
+      const prepChanged = Boolean(prevEffectivePrep !== nextEffectivePrep || (hasPrepField && prevPrep !== prepAssignee));
       const supChanged = Boolean(prevSup !== supervisor);
-      if (bookingId && (hasPrepField || supChanged) && typeof upsertBookingOpsRow_ === 'function') {
+      if (bookingId && (hasPrepField || supChanged || prepChanged) && typeof upsertBookingOpsRow_ === 'function') {
         const opsPatch = { updatedBy: email };
         if (hasPrepField) opsPatch.prepAssignee = prepAssignee;
         if (prepChanged) {
@@ -1288,8 +1301,8 @@ function apiUpdateBookingFromLog(editPayload) {
         try {
           syncBookingDocTab_(docUrl, {
             bookingId: bookingId,
-            equipment: equipment,
-            chemicals: chemicals,
+            equipment: normEquip,
+            chemicals: finalChems,
             reviewUpdates: {
               status: status, labRoom: labRoom, supervisor: supervisor, feedback: feedback,
               prevStatus: prevStatus, prevRoom: prevRoom,
@@ -1316,10 +1329,10 @@ function apiUpdateBookingFromLog(editPayload) {
       }
       if ((prevFeedback || '') !== feedback) changes.push({ label: 'Feedback / Comments', fromVal: prevFeedback || '-', toVal: feedback });
       const oldEqStr = summarizeItemsList_(prevEquip, false);
-      const newEqStr = summarizeItemsList_(equipment, false);
+      const newEqStr = summarizeItemsList_(normEquip, false);
       if (oldEqStr !== newEqStr) changes.push({ label: 'Equipment', fromVal: oldEqStr, toVal: newEqStr });
       const oldChStr = summarizeItemsList_(prevChem, true);
-      const newChStr = summarizeItemsList_(chemicals, true);
+      const newChStr = summarizeItemsList_(finalChems, true);
       if (oldChStr !== newChStr) changes.push({ label: 'Chemicals', fromVal: oldChStr, toVal: newChStr });
 
       if (changes.length > 0) {
@@ -1327,7 +1340,7 @@ function apiUpdateBookingFromLog(editPayload) {
           const updatedRec = Object.assign({}, existingRec, {
             dateStr: existingRec.date,
             labRoom: labRoom, supervisor: supervisor, status: status, feedback: feedback,
-            equipment: equipment, chemicals: chemicals, changes: changes,
+            equipment: normEquip, chemicals: finalChems, changes: changes,
             editedBy: 'staff', actorEmail: email
           });
           if (sendEmail) {
@@ -1549,6 +1562,16 @@ function apiStudentCancelBooking(cancelPayload) {
 
       if (String(rec.bookingId || '').startsWith('BLK-')) throw new Error('VALIDATION_ERROR: Cannot cancel curriculum Lab Class blocks');
       if (rec.status === 'REJECTED') throw new Error('VALIDATION_ERROR: Booking is already cancelled/rejected');
+      if (!roleInfo.isStaff) {
+        const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+        if (rec.date && rec.date < todayStr) {
+          throw new Error('VALIDATION_ERROR: Past bookings cannot be cancelled online. Please contact lab staff.');
+        }
+        const hasPreppedChem = (rec.chemicals || []).some(ch => ch && String(ch.prepBatchId || '').trim() !== '');
+        if (hasPreppedChem) {
+          throw new Error('VALIDATION_ERROR: Chemicals for this booking have already been prepared by lab staff. Please contact lab staff to cancel.');
+        }
+      }
 
       const actorDisplay = resolveActorDisplayName_(userEmail, readSupervisorsDirectory_(), 'Student');
       const note = `Cancelled by student (${actorDisplay}): ${reason}`;
@@ -1588,13 +1611,14 @@ function apiStudentUpdateBooking(editPayload) {
     const proc = String(editPayload.procedure || '').trim();
     const waste = String(editPayload.wasteDisposal || '').trim();
     const notes = String(editPayload.notes || '').trim();
-    if (!proc || !waste) throw new Error('VALIDATION_ERROR: Procedure and Waste Disposal Plan are required');
+    const nextWaste = normalizeWasteDisposalPayload_(waste, editPayload.wasteDisposalItems);
+    if (!proc || !nextWaste) throw new Error('VALIDATION_ERROR: Procedure and Waste Disposal Plan are required');
     assertBookingInputCaps_({
       equipment: equip,
       chemicals: chems,
       procedure: proc,
       notes: notes,
-      wasteDisposal: waste,
+      wasteDisposal: nextWaste,
       wasteDisposalItems: editPayload.wasteDisposalItems,
       riskAssessment: editPayload.riskAssessment
     });
@@ -1628,7 +1652,6 @@ function apiStudentUpdateBooking(editPayload) {
         invList
       );
       assertStockAvailable_(rec.date, rec.period, normEquip, validatedChems, targetRow);
-      const nextWaste = normalizeWasteDisposalPayload_(waste, editPayload.wasteDisposalItems);
       const nextRisk = Array.isArray(editPayload.riskAssessment)
         ? normalizeRiskAssessmentPayload_(editPayload.riskAssessment)
         : rec.riskAssessment;
@@ -1677,7 +1700,7 @@ function apiStudentUpdateBooking(editPayload) {
       const newCh = summarizeItemsList_(validatedChems, true);
       if (oldCh !== newCh) changes.push({ label: 'Chemicals', fromVal: oldCh, toVal: newCh });
       if (String(rec.procedure || '').trim() !== proc) changes.push({ label: 'Procedure', fromVal: rec.procedure || '-', toVal: proc });
-      if (String(rec.wasteDisposal || '').trim() !== waste) changes.push({ label: 'Waste Disposal', fromVal: rec.wasteDisposal || '-', toVal: waste });
+      if (String(rec.wasteDisposal || '').trim() !== nextWaste) changes.push({ label: 'Waste Disposal', fromVal: rec.wasteDisposal || '-', toVal: nextWaste });
       if (String(rec.notes || '').trim() !== notes) changes.push({ label: 'Student Notes', fromVal: rec.notes || '-', toVal: notes });
 
       if (changes.length > 0) {
@@ -1687,7 +1710,7 @@ function apiStudentUpdateBooking(editPayload) {
             equipment: normEquip,
             chemicals: validatedChems,
             procedure: proc,
-            wasteDisposal: waste,
+            wasteDisposal: nextWaste,
             notes: notes,
             changes: changes,
             editedBy: 'student',
@@ -2029,10 +2052,11 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
     rawRequests.forEach(req => {
       const rowNum = Number(req && req.rowNum);
       const chemIdx = Number(req && req.chemIdx);
+      const reqBookingId = String((req && req.bookingId) || '').trim();
       if (!Number.isInteger(rowNum) || rowNum < 2 || !Number.isInteger(chemIdx) || chemIdx < 0) {
         throw new Error('VALIDATION_ERROR: Invalid request reference in chemical prep batch');
       }
-      dedupMap.set(`${rowNum}:${chemIdx}`, { rowNum, chemIdx });
+      dedupMap.set(`${rowNum}:${chemIdx}`, { rowNum, chemIdx, bookingId: reqBookingId });
     });
     const targets = Array.from(dedupMap.values());
 
@@ -2062,6 +2086,9 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
           rowRecCache[t.rowNum] = parseQueueRow_(rVals, t.rowNum);
         }
         const rec = rowRecCache[t.rowNum];
+        if (t.bookingId && rec.bookingId !== t.bookingId) {
+          throw new Error(`CONFLICT_RELOAD: Queue row ${t.rowNum} no longer matches booking ${t.bookingId} (found ${rec.bookingId || 'empty'}). Please refresh and retry.`);
+        }
         if (!rec.bookingId || String(rec.bookingId).startsWith('BLK-') || rec.status !== 'APPROVED') {
           throw new Error(`VALIDATION_ERROR: Booking ${rec.bookingId || t.rowNum} must be APPROVED before prepping`);
         }
@@ -2494,6 +2521,17 @@ function apiSaveBookingTemplate(payload) {
       throw new Error('VALIDATION_ERROR: Template name is required');
     }
     const projectKey = String(payload.projectKey || '').trim().slice(0, 120);
+    if (!roleInfo.isStaff) {
+      const matched = getMatchedProjects_(email, false);
+      const isOwnedProject = Boolean(projectKey) && matched.some(p => {
+        const pid = String((p && p.projectId) || '').trim();
+        const pname = String((p && p.name) || '').trim();
+        return (pid && pid === projectKey) || (pname && pname === projectKey);
+      });
+      if (!isOwnedProject) {
+        throw new Error('AUTH_DENIED: You can only save booking templates for your own assigned project');
+      }
+    }
     const equipment = Array.isArray(payload.equipment) ? payload.equipment.slice(0, 40) : [];
     const chemicals = Array.isArray(payload.chemicals) ? payload.chemicals.slice(0, 40) : [];
     const procedure = String(payload.procedure || '').trim().slice(0, 12000);
@@ -2570,12 +2608,14 @@ function apiUpdateEquipmentCondition(payload) {
     const maintenanceNotes = String(payload.maintenanceNotes || '').trim().slice(0, 1000);
     const maintenanceStartDate = String(payload.maintenanceStartDate || '').trim();
     const maintenanceEndDate = String(payload.maintenanceEndDate || '').trim();
-    const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
-    if (maintenanceStartDate && !isoDateRe.test(maintenanceStartDate)) {
-      throw new Error('VALIDATION_ERROR: Maintenance Start Date must be in yyyy-MM-dd format');
+    if (lastInspectedDate && !isValidIsoDate_(lastInspectedDate)) {
+      throw new Error('VALIDATION_ERROR: Last Inspected Date must be a valid yyyy-MM-dd date');
     }
-    if (maintenanceEndDate && !isoDateRe.test(maintenanceEndDate)) {
-      throw new Error('VALIDATION_ERROR: Maintenance End Date must be in yyyy-MM-dd format');
+    if (maintenanceStartDate && !isValidIsoDate_(maintenanceStartDate)) {
+      throw new Error('VALIDATION_ERROR: Maintenance Start Date must be a valid yyyy-MM-dd date');
+    }
+    if (maintenanceEndDate && !isValidIsoDate_(maintenanceEndDate)) {
+      throw new Error('VALIDATION_ERROR: Maintenance End Date must be a valid yyyy-MM-dd date');
     }
     if (maintenanceStartDate && maintenanceEndDate && maintenanceEndDate < maintenanceStartDate) {
       throw new Error('VALIDATION_ERROR: Maintenance End Date must be on or after Start Date');
@@ -2648,6 +2688,40 @@ function apiUpdateEquipmentCondition(payload) {
       }
 
       const afterState = { conditionStatus, unavailableQty, lastInspectedDate, maintenanceNotes, maintenanceStartDate, maintenanceEndDate };
+
+      // Scan active (APPROVED/PENDING) bookings using this equipment inside the maintenance window
+      const conflictingBookings = [];
+      if (conditionStatus !== 'Available' || unavailableQty > 0) {
+        const qSheet = backendSS.getSheetByName('Queue');
+        if (qSheet && qSheet.getLastRow() >= 2) {
+          const todayIso = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+          const targetBase = stripEquipmentPurposePrefix_(itemName).toLowerCase();
+          const qWidth = getQueueReadWidth_(qSheet);
+          const qRows = qSheet.getRange(2, 1, qSheet.getLastRow() - 1, qWidth).getValues();
+          qRows.forEach((r, idx) => {
+            const rec = parseQueueRow_(r, idx + 2);
+            if (!rec.bookingId || isLabClassBlock_(rec)) return;
+            if (rec.status !== 'APPROVED' && rec.status !== 'PENDING') return;
+            if (rec.date && rec.date < todayIso && !maintenanceStartDate) return;
+            if (!isDateInMaintenanceWindow_(rec.date, maintenanceStartDate, maintenanceEndDate)) return;
+            const matchedEq = (rec.equipment || []).find(eq =>
+              eq && isLabRequest_(eq) && eq.approval !== 'Declined' && eq.approval !== 'Bring own' &&
+              stripEquipmentPurposePrefix_(eq.name).toLowerCase() === targetBase
+            );
+            if (matchedEq) {
+              conflictingBookings.push({
+                bookingId: rec.bookingId,
+                date: rec.date,
+                period: rec.period,
+                projectName: rec.projectName,
+                status: rec.status,
+                qty: Number(matchedEq.qty) || 1
+              });
+            }
+          });
+        }
+      }
+
       recordStaffActivityAudit_(backendSS, {
         actorEmail: email,
         action: 'EQUIPMENT_CONDITION_UPDATE',
@@ -2658,8 +2732,10 @@ function apiUpdateEquipmentCondition(payload) {
       recordUsageStat_('EQUIPMENT_CONDITION_UPDATE', 'Inventory', `${itemName}: ${conditionStatus} (unavail=${unavailableQty})`, roleInfo.role, email);
 
       return {
-        data: Object.assign({ itemName: itemName }, afterState),
-        message: `Updated equipment condition for "${itemName}" to ${conditionStatus}.`
+        data: Object.assign({ itemName: itemName, conflictingBookings: conflictingBookings }, afterState),
+        message: conflictingBookings.length > 0
+          ? `Updated equipment condition for "${itemName}" to ${conditionStatus}. Warning: ${conflictingBookings.length} active booking(s) use this equipment in the maintenance window.`
+          : `Updated equipment condition for "${itemName}" to ${conditionStatus}.`
       };
     });
   });
@@ -2692,23 +2768,17 @@ function apiAcknowledgeTaltAssignment(payload) {
       if (!qSheet || qSheet.getLastRow() < 2) {
         throw new Error('NOT_FOUND: Queue sheet is empty');
       }
-      const qData = qSheet.getDataRange().getValues();
-      const qCol = mapHeaders_(qData[0], {
-        bookingId: ['booking id', 'bookingid'],
-        supervisor: ['supervisor', 'assigned supervisor']
-      });
-      let queueSupervisor = '';
-      let foundBooking = false;
-      for (let i = 1; i < qData.length; i++) {
-        if (String(qData[i][qCol.bookingId] || '').trim() === bookingId) {
-          queueSupervisor = String(qData[i][qCol.supervisor] || '').trim();
-          foundBooking = true;
-          break;
-        }
-      }
-      if (!foundBooking) {
+      const rec = findQueueRowByBookingId_(qSheet, bookingId);
+      if (!rec) {
         throw new Error('NOT_FOUND: Booking not found: ' + bookingId);
       }
+      if (isLabClassBlock_(rec)) {
+        throw new Error('VALIDATION_ERROR: Lab Class blocks cannot be acknowledged as student prep/supervise assignments');
+      }
+      if (rec.status !== 'APPROVED') {
+        throw new Error(`VALIDATION_ERROR: Only APPROVED bookings can be acknowledged (current status: ${rec.status || 'UNKNOWN'})`);
+      }
+      const queueSupervisor = String(rec.supervisor || '').trim();
 
       const opsMap = readBookingOpsMap_(backendSS);
       const currentOps = opsMap[bookingId] || {};

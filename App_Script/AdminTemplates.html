@@ -21,7 +21,7 @@
   <div id="adminTemplatesList" style="display:flex; flex-direction:column; gap:10px; margin-top:10px;"></div>
 
   <!-- Accessible Edit Message Template Modal -->
-  <div id="adminTemplateEditModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="adminTemplateModalTitle">
+  <div id="adminTemplateEditModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="adminTemplateModalTitle" onclick="if(event.target===this) closeAdminTemplateModal()">
     <div class="modal-box" style="max-width:640px;">
       <div class="modal-header">
         <div>

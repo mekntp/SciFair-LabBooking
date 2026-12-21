@@ -73,7 +73,7 @@ function readProjectsTable_(opts) {
     projectId: ['project id'],
     projectName: ['project name']
   };
-  Object.keys(requiredHeaders).forEach(reqKey => {
+  for (const reqKey of Object.keys(requiredHeaders)) {
     const exactMatches = normHeaders.filter(h => requiredHeaders[reqKey].includes(h));
     if (exactMatches.length > 1) {
       if (includeInactive) {
@@ -81,7 +81,7 @@ function readProjectsTable_(opts) {
       }
       return { rows: [], warnings: ['PROJECTS_HEADER_MISMATCH'], total: 0 };
     }
-  });
+  }
 
   let reqCol;
   try {
@@ -220,10 +220,11 @@ function sanitizeProjectDirectoryRow_(row) {
  */
 function buildProjectDirectoryChunks_(rows) {
   const chunks = [];
+  const measureBytes = (str) => (typeof utf8ByteLength_ === 'function' ? utf8ByteLength_(str) : str.length);
 
   function pushBounded(slice) {
     const json = JSON.stringify(slice);
-    if (json.length <= PRJDIR_MAX_CHUNK_CHARS_ || slice.length <= 1) {
+    if (measureBytes(json) <= PRJDIR_MAX_CHUNK_CHARS_ || slice.length <= 1) {
       chunks.push(json);
       return;
     }
@@ -367,10 +368,14 @@ function apiGetProjectsDirectory(opts) {
         fetchedAt: fetchedAt,
         warnings: warnings
       });
-      if (typeof cache.putAll === 'function') {
-        cache.putAll(putMap, PRJDIR_CACHE_TTL_SEC_);
-      } else {
-        Object.keys(putMap).forEach(k => cache.put(k, putMap[k], PRJDIR_CACHE_TTL_SEC_));
+      try {
+        if (typeof cache.putAll === 'function') {
+          cache.putAll(putMap, PRJDIR_CACHE_TTL_SEC_);
+        } else {
+          Object.keys(putMap).forEach(k => cache.put(k, putMap[k], PRJDIR_CACHE_TTL_SEC_));
+        }
+      } catch (cachePutErr) {
+        Logger.log('[ProjectsDirectory] Cache write warning (degrading gracefully): ' + (cachePutErr && cachePutErr.message ? cachePutErr.message : cachePutErr));
       }
     }
 

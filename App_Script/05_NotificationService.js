@@ -147,8 +147,9 @@ function writeEmailSentMarker_(dedupeKey) {
  * @param {string} plainBody
  * @param {Object} [cfg]
  * @param {string} [htmlBody]
+ * @param {{ throwOnError?: boolean }} [opts]
  */
-function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody) {
+function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, opts) {
   const cleanList = [...new Set((recipients || []).map(e => String(e || '').trim()).filter(Boolean))];
   if (cleanList.length === 0) return;
 
@@ -185,6 +186,7 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
     MailApp.sendEmail(mailOpts);
   } catch (err) {
     Logger.log('[NotificationService] MailApp delivery failed: ' + err.message);
+    if (opts && opts.throwOnError) throw err;
   }
 }
 
@@ -216,7 +218,7 @@ function sendTaltGoogleChatCard_(opts, cfg) {
   const webhookUrl = getTaltChatWebhookUrl_(cfg);
   if (!webhookUrl) {
     Logger.log('[Chat] GCHAT_TALT_WEBHOOK_URL not configured; skipping Chat notification.');
-    if (opts && opts.throwOnError) {
+    if (opts && opts.throwOnError && !opts.skipIfUnconfigured) {
       throw new Error('CONFIG_MISSING_PROP:GCHAT_TALT_WEBHOOK_URL (Save the webhook in Stealth Admin Gateway or ScriptProperties first)');
     }
     return { ok: false, skipped: true };
@@ -428,14 +430,17 @@ function buildSpaceStatusCardOpts_(statusKey, info, cfg) {
       : String(resolvedAssign || '').trim();
     paragraphs.push(assignLine || tplDefault);
 
+    const isSupStaff = !supEntry || ECOSYSTEM_CONFIG.STAFF_ROLES.includes(supEntry.roleNorm);
     if (portalUrl && /^https:\/\//i.test(portalUrl)) {
       const sep = portalUrl.indexOf('?') === -1 ? '?' : '&';
       const prepUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=prep`;
       const supUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=supervise`;
       buttons = [
-        { label: `I will prep (${prepLabel})`.slice(0, 40), url: prepUrl },
-        { label: `I will supervise (${supLabel})`.slice(0, 40), url: supUrl }
+        { label: `I will prep (${prepLabel})`.slice(0, 40), url: prepUrl }
       ];
+      if (isSupStaff) {
+        buttons.push({ label: `I will supervise (${supLabel})`.slice(0, 40), url: supUrl });
+      }
     }
   }
 
@@ -588,7 +593,24 @@ function testTaltChatWebhookOnce() {
  */
 function dispatchStudentSubmissionChat_(info) {
   const cfg = getConfigMap_();
-  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('SUBMIT', info, cfg), cfg);
+  const cardOpts = buildSpaceStatusCardOpts_('SUBMIT', info, cfg);
+  if (typeof resolveMessageTemplate_ === 'function') {
+    const tpl = resolveMessageTemplate_('CHAT_NEW_SUBMISSION', {
+      projectName: (info && info.projectName) || '',
+      bookingId: (info && info.bookingId) || '',
+      date: (info && info.dateStr) || '',
+      period: (info && info.period) || ''
+    }, { escapeHtml: false });
+    if (tpl && tpl.isCustomized) {
+      if (tpl.titleOrSubject) cardOpts.title = tpl.titleOrSubject;
+      if (tpl.body) cardOpts.paragraphs = [escapeEmailHtml_(tpl.body)].concat(cardOpts.paragraphs || []);
+    }
+  }
+  if (info && info.throwOnError) {
+    cardOpts.throwOnError = true;
+    cardOpts.skipIfUnconfigured = Boolean(info.skipIfUnconfigured);
+  }
+  sendTaltGoogleChatCard_(cardOpts, cfg);
 }
 
 /**
@@ -597,11 +619,16 @@ function dispatchStudentSubmissionChat_(info) {
  */
 function dispatchLabClassBlockedChat_(info) {
   const cfg = getConfigMap_();
-  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('BLOCKED', {
+  const cardOpts = buildSpaceStatusCardOpts_('BLOCKED', {
     classTitle: info && info.classTitle,
     members: (info && info.labRoom) || 'Lab Class',
     slots: info && info.slots
-  }, cfg), cfg);
+  }, cfg);
+  if (info && info.throwOnError) {
+    cardOpts.throwOnError = true;
+    cardOpts.skipIfUnconfigured = Boolean(info.skipIfUnconfigured);
+  }
+  sendTaltGoogleChatCard_(cardOpts, cfg);
 }
 
 /**
@@ -613,7 +640,12 @@ function dispatchBookingEditDiffChat_(info) {
   if (changes.length === 0) return;
   const cfg = getConfigMap_();
   const statusKey = info.editedBy === 'student' ? 'STUDENT_UPDATED' : 'STAFF_UPDATED';
-  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(statusKey, info, cfg), cfg);
+  const cardOpts = buildSpaceStatusCardOpts_(statusKey, info, cfg);
+  if (info && info.throwOnError) {
+    cardOpts.throwOnError = true;
+    cardOpts.skipIfUnconfigured = Boolean(info.skipIfUnconfigured);
+  }
+  sendTaltGoogleChatCard_(cardOpts, cfg);
 }
 
 /**
@@ -628,14 +660,14 @@ function dispatchOutboxDeadJobAlert_(job, errMsg) {
     title: '🚨 Outbox Job Marked DEAD',
     subtitle: `${job.jobType || 'JOB'} • ${job.bookingId || job.jobId || 'Unknown'}`,
     bookingId: job.bookingId || '',
-    rows: [
-      { label: 'Job ID', value: String(job.jobId || '-') },
-      { label: 'Job Type', value: String(job.jobType || '-') },
-      { label: 'Booking ID', value: String(job.bookingId || '-') },
-      { label: 'Attempts', value: String(job.attempts || 6) },
-      { label: 'Last Error', value: String(errMsg || 'Unknown failure').slice(0, 300) }
+    fields: [
+      { label: 'Job ID', text: String(job.jobId || '-') },
+      { label: 'Job Type', text: String(job.jobType || '-') },
+      { label: 'Booking ID', text: String(job.bookingId || '-') },
+      { label: 'Attempts', text: String(job.attempts || 6) },
+      { label: 'Last Error', text: String(errMsg || 'Unknown failure').slice(0, 300) }
     ],
-    primaryBtn: portalUrl ? { text: 'Open Portal', url: portalUrl } : null
+    buttons: portalUrl ? [{ label: 'Open Portal', url: portalUrl }] : []
   }, cfg);
 }
 
@@ -756,7 +788,7 @@ function dispatchBookingDecisionNotification_(info) {
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**
@@ -792,11 +824,21 @@ function dispatchBookingEditDiffEmail_(info) {
   const portalUrl = getPortalWebAppUrl_(cfg);
   const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId) || portalUrl || info.docUrl;
   const sig = buildPortalSignature_(portalUrl);
-  const diffLines = changes
+  const normalizedChanges = changes.map(c => {
+    if (typeof c === 'string') {
+      return { label: 'Booking Details', fromVal: 'Previous', toVal: c };
+    }
+    return {
+      label: String((c && c.label) || 'Booking Details'),
+      fromVal: String((c && c.fromVal !== undefined) ? c.fromVal : 'Previous'),
+      toVal: String((c && c.toVal !== undefined) ? c.toVal : 'Updated')
+    };
+  });
+  const diffLines = normalizedChanges
     .map(c => `• ${c.label}:\n   Changed from: ${c.fromVal}\n   Changed to: ${c.toVal}`)
     .join('\n');
 
-  const diffHtml = `<ul style="margin:8px 0 12px 18px;padding:0;">` + changes.map(c =>
+  const diffHtml = `<ul style="margin:8px 0 12px 18px;padding:0;">` + normalizedChanges.map(c =>
     `<li style="margin-bottom:6px;"><strong>${escapeEmailHtml_(c.label)}:</strong><br>` +
     `<span style="color:#64748b;">Changed from:</span> ${escapeEmailHtml_(c.fromVal)}<br>` +
     `<span style="color:#0f3d68;font-weight:700;">Changed to:</span> ${escapeEmailHtml_(c.toVal)}</li>`
@@ -832,7 +874,7 @@ function dispatchBookingEditDiffEmail_(info) {
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**
@@ -881,9 +923,29 @@ function dispatchStudentClarificationEmail_(info) {
     : `<p>${escapeEmailHtml_(info.clarificationNote || '-')}</p>`;
 
   const clarActorDisplay = resolveActorDisplayName_(info.actorEmail, directory, 'Student');
-  const subject = `[SciFairBooking] Clarification Submitted: ${info.projectName} (${tabTitle})`;
+  const clarTplVars = {
+    projectName: info.projectName || '',
+    tabTitle: tabTitle || '',
+    actorDisplay: clarActorDisplay || ''
+  };
+  const resolvedClarPlain = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_('EMAIL_CLARIFICATION_SUBMITTED', clarTplVars, { escapeHtml: false })
+    : null;
+  const resolvedClarHtml = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_('EMAIL_CLARIFICATION_SUBMITTED', clarTplVars, { escapeHtml: true })
+    : null;
+  const subject = (resolvedClarPlain && resolvedClarPlain.titleOrSubject)
+    ? resolvedClarPlain.titleOrSubject
+    : `[SciFairBooking] Clarification Submitted: ${info.projectName} (${tabTitle})`;
+  const clarIntroPlain = (resolvedClarPlain && resolvedClarPlain.isCustomized && resolvedClarPlain.body)
+    ? resolvedClarPlain.body
+    : `${info.projectName} submitted a clarification response and returned this booking to PENDING review.`;
+  const clarIntroHtml = (resolvedClarHtml && resolvedClarHtml.isCustomized && resolvedClarHtml.body)
+    ? resolvedClarHtml.body
+    : `<strong>${escapeEmailHtml_(info.projectName)}</strong> submitted a clarification response and returned this booking to <strong>PENDING</strong> review.`;
+
   const plainBody = `Hello ${info.supervisor || 'Supervisor'},\n\n` +
-    `${info.projectName} submitted a clarification response and returned this booking to PENDING review.\n\n` +
+    `${clarIntroPlain}\n\n` +
     `Session: ${sessionText}\n` +
     `Submitted by: ${clarActorDisplay}\n` +
     `${summaryNoteText || info.clarificationNote || '-'}\n\n` +
@@ -895,7 +957,7 @@ function dispatchStudentClarificationEmail_(info) {
     : '';
   const htmlBody = wrapEmailContainerHtml_(
     `<p>Hello <strong>${escapeEmailHtml_(info.supervisor || 'Supervisor')}</strong>,</p>` +
-    `<p><strong>${escapeEmailHtml_(info.projectName)}</strong> submitted a clarification response and returned this booking to <strong>PENDING</strong> review.</p>` +
+    `<p>${clarIntroHtml}</p>` +
     `<p style="margin:6px 0;"><strong>Session:</strong> ${wrapHtmlLink_(portalCardUrl, sessionText)}<br>` +
     `<strong>Submitted by:</strong> ${escapeEmailHtml_(clarActorDisplay)}</p>` +
     `<p style="margin-bottom:4px;"><strong>Student Clarification Responses:</strong></p>` +
@@ -904,7 +966,7 @@ function dispatchStudentClarificationEmail_(info) {
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**
@@ -968,7 +1030,7 @@ function dispatchCalendarImpactEmail_(info) {
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, tpl.titleOrSubject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, tpl.titleOrSubject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**

@@ -456,7 +456,7 @@ test('TC-V350-SUPWASTE', 'Supervisor Auto-Suggest picks least-loaded conflict-fr
   vm.runInContext(`
     APP_DATA = {
       todayStr: '2026-12-21',
-      taltRadioList: ['Mai', 'Bom', 'Mek'],
+      taltRadioOrder: ['Mai', 'Bom', 'Mek'],
       supervisors: [
         { name: 'Mai', displayName: 'Ms.Mai', role: 'TA' },
         { name: 'Bom', displayName: 'Mr.Bom', role: 'LabTech' },

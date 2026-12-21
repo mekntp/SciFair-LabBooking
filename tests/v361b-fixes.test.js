@@ -203,7 +203,7 @@ function test(id, desc, fn) {
 test('TC-V361B-B1', 'Equipment condition modal populates equipment only (no chemicals, 0 raw </option>) & date-bounded maintenance deducts only within [start, end]', () => {
   const env = createV361bEnv();
   const cfg = env.sandbox.getConfigMap_(true);
-  assert.strictEqual(cfg.APP_VERSION, 'v3.6.1b', 'Config!APP_VERSION must sync to v3.6.1b');
+  assert.strictEqual(cfg.APP_VERSION, vm.runInContext('ECOSYSTEM_CONFIG.APP_VERSION', env.sandbox), 'Config!APP_VERSION must sync to ECOSYSTEM_CONFIG.APP_VERSION');
   const invCols = vm.runInContext('ECOSYSTEM_CONFIG.INVENTORY_CONDITION_COLS', env.sandbox);
   assert(invCols.includes('MaintenanceStartDate') && invCols.includes('MaintenanceEndDate'), 'INVENTORY_CONDITION_COLS must include MaintenanceStartDate and MaintenanceEndDate');
 

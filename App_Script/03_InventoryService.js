@@ -575,7 +575,7 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
     const gradeMeta = (isChem && opt.minGrade >= 0) ? parseMinGradeMeta_(r[opt.minGrade]) : { minGrade: 10, isTtOnly: false };
     const rtUrl = (nameRichTexts && nameRichTexts[rowIdx]) ? extractRichTextUrl_(nameRichTexts[rowIdx][0]) : '';
     const colHazUrl = (opt.hazcardUrl >= 0) ? String(r[opt.hazcardUrl] || '').trim() : '';
-    const hazcardUrl = rtUrl || (/^https?:\/\//i.test(colHazUrl) ? colHazUrl : '');
+    const hazcardUrl = rtUrl || (isAllowedHazcardUrl_(colHazUrl) ? colHazUrl : '');
     const hazcardCode = isChem ? extractHazcardCode_(colHazUrl, hazcardUrl, String(r[col.notes] || '')) : '';
     const defaultHazards = (isChem && opt.defaultHazards >= 0) ? String(r[opt.defaultHazards] || '').trim() : '';
     const defaultControlMeasures = (isChem && opt.defaultControlMeasures >= 0) ? String(r[opt.defaultControlMeasures] || '').trim() : '';
@@ -939,6 +939,7 @@ function isDateInMaintenanceWindow_(dateStr, maintenanceStartDate, maintenanceEn
   const start = String(maintenanceStartDate || '').trim();
   const end = String(maintenanceEndDate || '').trim();
   if (!start && !end) return true;
+  if (start && end && start > end) return false;
   let target = String(dateStr || '').trim();
   if (!target) {
     try {

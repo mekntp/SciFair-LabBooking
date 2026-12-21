@@ -75,18 +75,19 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 `A: TemplateKey` | `B: Channel` (`WebApp` | `Email` | `Chat`) | `C: TitleOrSubject` | `D: Body` | `E: AllowedPlaceholders` | `F: UpdatedBy` | `G: UpdatedAt`
 - Auto-created non-destructively by `ensureMessageTemplatesSheet_()`. Blank or missing rows/fields fall back safely to `DEFAULT_MESSAGE_TEMPLATES_` in `00_Config.js`. Cached in `ScriptCache` (`SCIFAIR_MSG_TEMPLATES_V1`, `< 90 KB`) and invalidated on `apiSaveMessageTemplate()` and `apiAdminFlushCache()`.
 
-### `Outbox` (11 Columns A–K — Async Resilience Queue, `v3.4.3+`)
-`A: JobId` | `B: CreatedAt` | `C: BookingId` | `D: JobType` (`DOC_CREATE` | `DOC_SYNC` | `NOTIFY_DECISION` | `NOTIFY_DIFF` | `NOTIFY_CLARIFY` | `NOTIFY_CALENDAR_IMPACT` | `CHAT_SUBMIT` | `CHAT_BLOCK` | `CHAT_DIFF`) | `E: DedupeKey` | `F: Status` (`PENDING` | `RUNNING` | `DONE` | `FAILED` | `DEAD`) | `G: Attempts` | `H: NextAttemptAt` | `I: LeaseUntil` | `J: LastError` | `K: DoneAt`
-- Auto-created non-destructively by `ensureOutboxSheet_()`. Stores IDs only (`BookingId`, `JobType`, `DedupeKey`); handlers re-read `Backend!Queue` by `BookingId` at drain time (`drainOutbox()`).
-- Claimed under short `ScriptLock` with a 5-minute lease (`LeaseUntil`), executed outside the lock, retried on `1, 5, 15, 60`-minute backoff, and marked `DEAD` with a Google Chat alert after 6 attempts. `DOC_SYNC` jobs coalesce per `BookingId` (latest wins).
+### `Outbox` (12 Columns A–L — Async Resilience Queue, `v3.4.3+`, Col L added `v3.6.2`)
+`A: JobId` | `B: CreatedAt` | `C: BookingId` | `D: JobType` (`DOC_CREATE` | `DOC_SYNC` | `NOTIFY_DECISION` | `NOTIFY_DIFF` | `NOTIFY_CLARIFY` | `NOTIFY_CALENDAR_IMPACT` | `CHAT_SUBMIT` | `CHAT_BLOCK` | `CHAT_DIFF`) | `E: DedupeKey` | `F: Status` (`PENDING` | `RUNNING` | `DONE` | `FAILED` | `DEAD`) | `G: Attempts` | `H: NextAttemptAt` | `I: LeaseUntil` | `J: LastError` | `K: DoneAt` | `L: PayloadJson`
+- Auto-created non-destructively by `ensureOutboxSheet_()` (auto-appends Col L `PayloadJson` onto existing 11-column sheets). Stores job IDs plus optional structured JSON metadata in Col L (e.g., `{"impactReason":"..."}` for `NOTIFY_CALENDAR_IMPACT`); handlers re-read `Backend!Queue` by `BookingId` at drain time (`drainOutbox()`).
+- ISO timestamp cells (`CreatedAt`, `NextAttemptAt`, `LeaseUntil`, `DoneAt`) are apostrophe-prefixed so Google Sheets stores UTC ISO strings verbatim without timezone Date coercion.
+- Claimed under short `ScriptLock` with a 5-minute lease (`LeaseUntil`; blank/invalid leases on `RUNNING` rows are reclaimed), executed outside the lock, verified for `(JobId, Status=RUNNING, Attempts)` ownership in `finalizeOutboxJob_()`, retried on `1, 5, 15, 60`-minute backoff, and marked `DEAD` with a Google Chat alert (`fields`/`buttons`) after 6 attempts. `DOC_SYNC` jobs coalesce per `BookingId` (latest wins).
 
 ### `StaffActivityAudit` (6 Columns A–F — Admin/Staff Governance Audit Trail, `v3.6.0+`)
 `A: Timestamp` | `B: ActorEmail` | `C: Action` | `D: TargetId` | `E: BeforeJson` | `F: AfterJson`
 - Auto-created lazily by `ensureStaffActivityAuditSheet_()`. Records before/after JSON snapshots for Academic Calendar changes, Message Template edits, Equipment Condition updates, Day-of Ops updates, Term Rollover/Archive executions, and TALT decisions. Sensitive keys (`pin`, `token`, `secret`, `password`, `webhook`, `auth`) are automatically redacted before write.
 
-### `BookingOps` (15 Columns A–O — Day-of Prep/Cleanup Checklist & Overnight Hold, `v3.6.0+`)
-`A: BookingId` | `B: EquipmentPreppedAt` | `C: EquipmentPreppedBy` | `D: ChemicalsPreppedAt` | `E: ChemicalsPreppedBy` | `F: CheckedInOutAt` | `G: CheckedInOutBy` | `H: LabCleanedAt` | `I: LabCleanedBy` | `J: ReturnedAt` | `K: ReturnedBy` | `L: IncidentNote` | `M: SessionGroup` | `N: OvernightHold` (`TRUE`|`FALSE`) | `O: UpdatedAt`
-- Auto-created lazily by `ensureBookingOpsSheet_()` and joined by `BookingId` in `apiGetInitialAppData()` so `Backend!Queue` remains strictly 26 columns (`A–Z`).
+### `BookingOps` (20 Columns A–T — Day-of Checklist, Overnight Hold & Split Prep/Supervise Ack, `v3.6.0+` / `v3.6.1a+`)
+`A: BookingId` | `B: EquipmentPreppedAt` | `C: EquipmentPreppedBy` | `D: ChemicalsPreppedAt` | `E: ChemicalsPreppedBy` | `F: CheckedInOutAt` | `G: CheckedInOutBy` | `H: LabCleanedAt` | `I: LabCleanedBy` | `J: ReturnedAt` | `K: ReturnedBy` | `L: IncidentNote` | `M: SessionGroup` | `N: OvernightHold` (`TRUE`|`FALSE`) | `O: UpdatedAt` | `P: PrepAssignee` | `Q: PrepAckBy` | `R: PrepAckAt` | `S: SuperviseAckBy` | `T: SuperviseAckAt`
+- Auto-created lazily by `ensureBookingOpsSheet_()` and joined by `BookingId` in `apiGetInitialAppData()` (all 20 fields for Staff; `sessionGroup`/`overnightHold` only for owner `myBookings`; **omitted completely** from redacted non-owner student `activeBookings`) so `Backend!Queue` remains strictly 26 columns (`A–Z`).
 
 ### `BookingTemplates` (9 Columns A–I — Reusable Project Templates, `v3.6.0+`)
 `A: TemplateId` | `B: ProjectKey` | `C: TemplateName` | `D: OwnerEmail` | `E: EquipmentJson` | `F: ChemicalsJson` | `G: Procedure` | `H: WasteJson` | `I: UpdatedAt`
@@ -129,3 +130,10 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - `Backend!Queue`: Strictly unchanged at **26 columns (`A–Z`)**.
 - `Student!Lab Inventory` (Equipment rows ONLY, right-appended via `INVENTORY_CONDITION_COLS`): Added optional `MaintenanceStartDate` (`yyyy-MM-dd`) and `MaintenanceEndDate` (`yyyy-MM-dd`) for date-only multi-day maintenance windows.
 - `Backend!BookingOps`: `PrepAssignee` is now also editable from Booking Logs (`#editBookingModal` -> `apiUpdateBookingFromLog()`) with `Backend!StaffActivityAudit` (`STAFF_EDIT`) logging.
+
+## v3.6.2 Additions & Schema Sync (Non-Destructive)
+- `Backend!Queue`: Strictly unchanged at **26 columns (`A–Z`)**.
+- `Backend!Outbox`: Non-destructively extended to **12 columns (`A–L`)** by right-appending Col L (`PayloadJson`) via `ensureOutboxSheet_()`, with apostrophe-prefixed ISO timestamps.
+- `Backend!BookingOps`: Canonical **20 columns (`A–T`)** documented above; `readBookingOpsMap_()` bounds reads to `Math.min(sheet.getLastColumn(), 20)` and formats Date cells.
+- **Core Audit Tabs (10 Expected Tabs):** `runInternalSheetAuditCore_()` validates 4 Student tabs (`Projects`, `Schedule`, `Supervisors`, `Lab Inventory`) + 6 Backend tabs (`Config`, `Queue`, `Logs`, `Stats`, `TutorialStatus`, `Outbox`) and reports `"All 10 expected tabs present"`.
+- **OAuth Scopes (`appsscript.json`):** Preserves `https://mail.google.com/` + `https://www.googleapis.com/auth/script.send_mail` for alias sending (`talt.muids@mahidol.ac.th`); legacy `gmail.send` stays removed.

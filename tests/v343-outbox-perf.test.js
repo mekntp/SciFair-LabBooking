@@ -37,8 +37,16 @@ function test(id, name, fn) {
   }
 }
 
-const D1 = '2026-12-21';
-const D2 = '2026-12-22';
+function addDaysYmd(offsetDays) {
+  const dt = new Date(Date.now() + offsetDays * 86400000);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const D1 = addDaysYmd(7);
+const D2 = addDaysYmd(8);
 
 function createV343Env(opts = {}) {
   const activeEmail = opts.activeEmail || 'nattapat.poo@mahidol.ac.th';
@@ -378,12 +386,13 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
     // Force job due now
     outboxSheet._rows[1][7] = new Date(Date.now() - 1000).toISOString();
     const beforeMs = Date.now();
+    env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
     const sum = env.sandbox.drainOutbox(5);
     assert(sum.processed >= 1, 'Expected at least 1 processed job');
     assert.strictEqual(env.callsWhileLocked.length, 0, 'Outbox execution must run outside ScriptLock');
     if (attempt < 6) {
       assert.strictEqual(outboxSheet._rows[1][5], 'FAILED');
-      const nextMs = new Date(outboxSheet._rows[1][7]).getTime();
+      const nextMs = new Date(String(outboxSheet._rows[1][7]).replace(/^'/, '')).getTime();
       const diffMin = Math.round((nextMs - beforeMs) / 60000);
       assert(Math.abs(diffMin - expectedBackoffsMin[attempt - 1]) <= 1, `Attempt ${attempt} expected ~${expectedBackoffsMin[attempt - 1]}m backoff, got ${diffMin}m`);
     } else {
@@ -398,8 +407,9 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
   env.setDocShouldThrow(false);
   env.backendSheets.Queue._rows[1][14] = 'https://docs.google.com/document/d/DUMMY_DOC_V343_0000000001/edit?tab=t.0';
   const beforeDocCalls = env.docCalls.length;
-  outboxSheet._rows.push(['JOB-S1', new Date().toISOString(), sub.data.bookingId, 'DOC_SYNC', '', 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '']);
-  outboxSheet._rows.push(['JOB-S2', new Date().toISOString(), sub.data.bookingId, 'DOC_SYNC', '', 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '']);
+  outboxSheet._rows.push(['JOB-S1', new Date().toISOString(), sub.data.bookingId, 'DOC_SYNC', '', 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
+  outboxSheet._rows.push(['JOB-S2', new Date().toISOString(), sub.data.bookingId, 'DOC_SYNC', '', 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
+  env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
   env.sandbox.drainOutbox(10);
   assert.strictEqual(outboxSheet._rows[2][9], 'COALESCED', 'Earlier DOC_SYNC row must be marked COALESCED');
   assert.strictEqual(outboxSheet._rows[3][5], 'DONE', 'Latest DOC_SYNC row must be marked DONE');
@@ -407,7 +417,8 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
 
   // MailApp quota check + at-most-once sent-marker
   env.setRemainingQuota(0);
-  outboxSheet._rows.push(['JOB-M1', new Date().toISOString(), sub.data.bookingId, 'NOTIFY_DECISION', `${sub.data.bookingId}|APPROVED|v1`, 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '']);
+  outboxSheet._rows.push(['JOB-M1', new Date().toISOString(), sub.data.bookingId, 'NOTIFY_DECISION', `${sub.data.bookingId}|APPROVED|v1`, 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
+  env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
   env.sandbox.drainOutbox(10);
   const mailRow = outboxSheet._rows[outboxSheet._rows.length - 1];
   assert.strictEqual(mailRow[5], 'FAILED', 'Zero MailApp quota must fail job for retry');
@@ -417,12 +428,14 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
   // Restore quota -> sends once, then duplicate job with same dedupeKey skips send (at-most-once)
   env.setRemainingQuota(50);
   mailRow[7] = new Date(Date.now() - 1000).toISOString();
+  env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
   env.sandbox.drainOutbox(10);
   assert.strictEqual(mailRow[5], 'DONE');
   const sentAfterFirst = env.gmailSent.length;
   assert.strictEqual(sentAfterFirst, 1, 'Email should send once when quota available');
 
-  outboxSheet._rows.push(['JOB-M2', new Date().toISOString(), sub.data.bookingId, 'NOTIFY_DECISION', `${sub.data.bookingId}|APPROVED|v1`, 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '']);
+  outboxSheet._rows.push(['JOB-M2', new Date().toISOString(), sub.data.bookingId, 'NOTIFY_DECISION', `${sub.data.bookingId}|APPROVED|v1`, 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
+  env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
   env.sandbox.drainOutbox(10);
   assert.strictEqual(env.gmailSent.length, sentAfterFirst, 'Sent-marker must enforce at-most-once email delivery');
 });

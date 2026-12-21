@@ -574,6 +574,7 @@ function runV310Tests() {
       wasteDisposal: 'None'
     });
     assert.strictEqual(friRes.ok, true);
+    env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
     env.sandbox.drainOutbox();
     const friTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][2];
     const activeTables = friTab.children.filter(c => c._type === 'TABLE' && !c.isRemoved());

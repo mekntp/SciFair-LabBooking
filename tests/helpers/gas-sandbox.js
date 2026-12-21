@@ -181,7 +181,6 @@ function createClientDomHarness(opts = {}) {
         _innerHTML: '',
         innerText: '',
         textContent: '',
-        href: '',
         title: '',
         checked: false,
         disabled: false,
@@ -257,7 +256,11 @@ function createClientDomHarness(opts = {}) {
     getElementById: (id) => makeEl(id),
     querySelector: () => null,
     querySelectorAll: () => [],
-    createElement: (tag) => makeEl('dyn_' + tag + '_' + Math.random().toString(36).slice(2, 8)),
+    createElement: (tag) => {
+      const upper = String(tag || '').toUpperCase();
+      const extra = upper === 'A' ? { tagName: upper, href: '' } : { tagName: upper };
+      return makeEl('dyn_' + tag + '_' + Math.random().toString(36).slice(2, 8), extra);
+    },
     addEventListener: (ev, fn) => {
       if (!docListeners[ev]) docListeners[ev] = [];
       docListeners[ev].push(fn);

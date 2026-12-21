@@ -696,6 +696,7 @@ function createWorkflowEnv(overrides = {}) {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(rebook.ok, true, rebook.message);
+    env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
     env.sandbox.drainOutbox();
     assert(env.sheetsData.Queue[2][16].endsWith(' (2)'), 'Expected (2) suffix for duplicate date/period tab');
   });
@@ -723,7 +724,7 @@ function createWorkflowEnv(overrides = {}) {
       supervisor: 'Ms.Nan',
       status: 'APPROVED',
       feedback: 'Silent room switch',
-      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2 }],
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }],
       chemicals: [],
       adminPin: '2026',
       sendEmail: false
@@ -738,7 +739,7 @@ function createWorkflowEnv(overrides = {}) {
       supervisor: 'Ms.Nan',
       status: 'APPROVED',
       feedback: 'Moved to Bio Lab 2',
-      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2 }],
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }],
       chemicals: [],
       adminPin: '2026',
       sendEmail: true

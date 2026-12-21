@@ -232,7 +232,9 @@ function resolveUserRoleAndSupervisors_(userEmail) {
       matchedSupervisorName = entry.displayName;
       if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm)) {
         isStaff = true;
-        userRoleLabel = entry.role; // TA, LabTech, Admin
+        userRoleLabel = entry.roleNorm === 'ADMIN'
+          ? 'Admin'
+          : (entry.roleNorm === 'LABTECH' ? 'LabTech' : (entry.roleNorm === 'TA' ? 'TA' : entry.role));
       } else if (entry.roleNorm === 'TEACHER' || entry.roleNorm === 'HOD') {
         userRoleLabel = entry.roleNorm === 'HOD' ? 'HoD' : 'Teacher';
       } else {
@@ -241,14 +243,12 @@ function resolveUserRoleAndSupervisors_(userEmail) {
     }
   });
 
-  // SuperAdmin baseline resolves strictly to canonical 'Admin' role
+  // SuperAdmin baseline resolves strictly to canonical 'Admin' role even if also listed as TA/LabTech
   const cfg = getConfigMap_();
   const superAdminEmail = String(cfg.SUPERADMIN_EMAIL || ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
   if (cleanEmail && superAdminEmail && cleanEmail === superAdminEmail) {
     isStaff = true;
-    if (!ECOSYSTEM_CONFIG.STAFF_ROLES.includes(userRoleLabel.toUpperCase())) {
-      userRoleLabel = 'Admin';
-    }
+    userRoleLabel = 'Admin';
   }
 
   const roleUpper = String(userRoleLabel || '').toUpperCase().trim();
@@ -288,7 +288,7 @@ function requireStaffAccess_() {
 function requireAdminAccess_() {
   const email = getActiveUserEmailOrThrow_();
   const roleInfo = resolveUserRoleAndSupervisors_(email);
-  if (String(roleInfo.role || '').trim() !== 'Admin') {
+  if (String(roleInfo.role || '').trim().toUpperCase() !== 'ADMIN') {
     throw new Error('AUTH_DENIED: Admin role required');
   }
   return { email, roleInfo };

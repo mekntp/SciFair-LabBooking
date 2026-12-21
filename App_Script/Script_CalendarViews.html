@@ -747,10 +747,14 @@
     const procEl = document.getElementById('procedureField');
     const notesEl = document.getElementById('notesField');
     const srcEl = document.getElementById('sourceBookingIdField');
+    const sessGroupEl = document.getElementById('sessionGroupField');
+    const overnightEl = document.getElementById('overnightHoldCheck');
     if (procEl) procEl.value = b.procedure || '';
     if (typeof renderWasteTableRows === 'function') renderWasteTableRows(b.wasteDisposal || '');
     if (notesEl) notesEl.value = b.notes || '';
     if (srcEl) srcEl.value = b.sourceBookingId || '';
+    if (sessGroupEl) sessGroupEl.value = b.sessionGroup || '';
+    if (overnightEl) overnightEl.checked = Boolean(b.overnightHold);
     renderClientRiskAssessmentTable('riskAssessmentBody', b.riskAssessment || []);
     const btn = document.getElementById('submitBtn');
     if (btn) {

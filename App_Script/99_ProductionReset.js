@@ -114,6 +114,22 @@ function cleanupDummyTestArtifacts_() {
       queueSheet.deleteRow(queueRowsToDelete[j]);
     }
 
+    const pruneDummyRows_ = (sheet, idColIdx) => {
+      if (!sheet || sheet.getLastRow() < 2 || removedBookingIds.size === 0) return 0;
+      const vals = sheet.getDataRange().getValues();
+      const toDel = [];
+      for (let i = 1; i < vals.length; i++) {
+        const bId = String(vals[i][idColIdx] || '').trim();
+        if (bId && removedBookingIds.has(bId)) toDel.push(i + 1);
+      }
+      for (let j = toDel.length - 1; j >= 0; j--) {
+        sheet.deleteRow(toDel[j]);
+      }
+      return toDel.length;
+    };
+    const removedOutboxCount = pruneDummyRows_(backendSS.getSheetByName('Outbox'), OUTBOX_COL.IDX.BOOKING_ID);
+    const removedBookingOpsCount = pruneDummyRows_(backendSS.getSheetByName('BookingOps'), 0);
+
     affectedSlots.forEach(slot => {
       rebuildScheduleSlotRow_(slot.dateStr, slot.period);
     });
@@ -124,6 +140,8 @@ function cleanupDummyTestArtifacts_() {
     return {
       removedQueueRows: queueRowsToDelete.length,
       removedLogRows: removedLogCount,
+      removedOutboxRows: removedOutboxCount,
+      removedBookingOpsRows: removedBookingOpsCount,
       deletedTabsCount: docCleanup.deletedTabIds.length,
       preservedInitialTabId: docCleanup.preservedInitialTabId
     };
@@ -241,6 +259,33 @@ function resetProductionDatabase() {
     const prepLogSheet = backendSS.getSheetByName('ChemicalPrepLog');
     const clearedPrepLogs = prepLogSheet ? clearSheetDataRows_(prepLogSheet) : 0;
 
+    const filterKeepBlockRows_ = (sheet, idColIdx) => {
+      if (!sheet || sheet.getLastRow() <= 1) return 0;
+      const vals = sheet.getDataRange().getValues();
+      const width = Math.max(1, vals[0].length);
+      const kept = [];
+      let cleared = 0;
+      for (let i = 1; i < vals.length; i++) {
+        const bId = String(vals[i][idColIdx] || '').trim();
+        if (bId && preservedBlockIds.has(bId)) {
+          const norm = new Array(width).fill('');
+          for (let c = 0; c < Math.min(width, vals[i].length); c++) norm[c] = vals[i][c];
+          kept.push(norm);
+        } else {
+          cleared++;
+        }
+      }
+      clearSheetDataRows_(sheet);
+      if (kept.length > 0) {
+        sheet.getRange(2, 1, kept.length, width).setValues(kept);
+      }
+      return cleared;
+    };
+    const clearedOutboxRows = filterKeepBlockRows_(backendSS.getSheetByName('Outbox'), OUTBOX_COL.IDX.BOOKING_ID);
+    const clearedBookingOpsRows = filterKeepBlockRows_(backendSS.getSheetByName('BookingOps'), 0);
+    const bookingTemplatesSheet = backendSS.getSheetByName('BookingTemplates');
+    const clearedTemplateRows = bookingTemplatesSheet ? clearSheetDataRows_(bookingTemplatesSheet) : 0;
+
     let deletedDummyTabsCount = 0;
     if (testDocId && dummyTabUrls.length > 0) {
       try {
@@ -273,6 +318,9 @@ function resetProductionDatabase() {
       preservedBlockLogRows: preservedBlockLogs.length,
       clearedStatRows: clearedStats,
       clearedPrepLogRows: clearedPrepLogs,
+      clearedOutboxRows: clearedOutboxRows,
+      clearedBookingOpsRows: clearedBookingOpsRows,
+      clearedTemplateRows: clearedTemplateRows,
       deletedDummyTabsCount: deletedDummyTabsCount,
       minAdvanceBookingDays: refreshedCfg.MIN_ADVANCE_BOOKING_DAYS,
       enableAdvanceLeadTimeLock: refreshedCfg.ENABLE_ADVANCE_LEAD_TIME_LOCK,

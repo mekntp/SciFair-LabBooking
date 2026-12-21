@@ -23,11 +23,15 @@
     period: 'Period 4',
     overallStatus: 'WARN',
     issueSummary: '1 sheet header warning detected',
-    timestamp: '2026-09-15 03:00'
+    timestamp: '2026-09-15 03:00',
+    prepMention: '@P\'Mek',
+    superviseMention: '@P\'Fern',
+    prepName: 'P\'Mek',
+    supervisorName: 'P\'Fern'
   };
 
   function isCurrentUserAdmin() {
-    return Boolean(APP_DATA && String(APP_DATA.userRoleLabel || '').trim() === 'Admin' && effectiveIsTalt());
+    return Boolean(APP_DATA && String(APP_DATA.userRoleLabel || '').trim().toUpperCase() === 'ADMIN' && effectiveIsTalt());
   }
 
   function loadAdminMessageTemplates(forceReload) {

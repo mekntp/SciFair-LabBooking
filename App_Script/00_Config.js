@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.6.1b',
+  APP_VERSION: 'v3.6.2',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -282,6 +282,13 @@ const DEFAULT_MESSAGE_TEMPLATES_ = {
     body: '{{projectName}} ({{bookingId}}) requested {{date}} {{period}}.',
     allowedPlaceholders: ['projectName', 'bookingId', 'date', 'period']
   },
+  CHAT_TALT_APPROVED_ASSIGNMENT: {
+    templateKey: 'CHAT_TALT_APPROVED_ASSIGNMENT',
+    channel: 'Chat',
+    titleOrSubject: 'TALT Approved Assignment Line',
+    body: 'Prep: {{prepMention}} | Supervise: {{superviseMention}}',
+    allowedPlaceholders: ['prepMention', 'superviseMention', 'prepName', 'supervisorName', 'bookingId']
+  },
   CHAT_NIGHTLY_AUDIT_ALERT: {
     templateKey: 'CHAT_NIGHTLY_AUDIT_ALERT',
     channel: 'Chat',
@@ -386,7 +393,11 @@ function getConfigMap_(forceRefresh = false) {
     }
   }
 
-  cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG, JSON.stringify(configMap), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+  try {
+    cache.put(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG, JSON.stringify(configMap), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+  } catch (cachePutErr) {
+    Logger.log('[Config] Cache write warning (degrading gracefully): ' + (cachePutErr && cachePutErr.message ? cachePutErr.message : cachePutErr));
+  }
   return configMap;
 }
 
@@ -1062,6 +1073,9 @@ function menuFlushAndSync() {
   }
   if (typeof invalidateLabInventoryCache_ === 'function') {
     invalidateLabInventoryCache_();
+  }
+  if (typeof invalidateMessageTemplatesCache_ === 'function') {
+    invalidateMessageTemplatesCache_();
   }
   getConfigMap_(true);
   getTutorialStatusMap_(true);

@@ -1,4 +1,4 @@
-# User Acceptance Testing (UAT) Checklist (`v3.6.1b`)
+# User Acceptance Testing (UAT) Checklist (`v3.6.2`)
 
 Deduplicated UAT matrix (`UAT-01..UAT-51`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
@@ -178,3 +178,10 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 - [ ] **UAT-78 (B3 Edit Prep Assignee in Booking Logs):** Open **Booking Logs**, click **Edit (PIN)** on the `Dummy` / `Test` booking, change **Assigned Prep**, save, and confirm `Backend!BookingOps` updates `PrepAssignee` while `Backend!Queue` remains 26 columns (`A–Z`).
 - [ ] **UAT-79 (B4 Chemical Prep Edit Modal):** On **Chemical Prep**, click **✏️ Edit** on a logged batch card, verify the centered modal backdrop opens with pre-filled fields, update a field, save, and verify success toast + refreshed card.
 - [ ] **UAT-80 (B5 Smart Next-Bookable-Week):** During a multi-week school break or lead-time lock, load the portal and verify Weekly View (and Daily View default date) jumps directly to the first eligible week with an open bookable school day.
+
+## 14. `v3.6.2` Phase A Pre-Release Security, Reliability & QoL Checks (Use Workbook A → Row 34 `Dummy` / `Test` ONLY)
+- [ ] **UAT-81 (Admin Calendar Manager & Impact Preview):** Sign in as Admin, open **Calendar & Audit** (`navCalendarBtn`), verify school days load without console errors, preview a change, and confirm commit triggers refresh + Outbox kick (`loadInitialData` + `kickOutboxAsync`).
+- [ ] **UAT-82 (Admin Message Templates Modal):** Open **Message Templates**, click **Edit** on `CHAT_TALT_APPROVED_ASSIGNMENT` (or any template), verify the centered `.modal-backdrop` dialog opens cleanly and closes on backdrop click.
+- [ ] **UAT-83 (Reusable Project Templates on Row 34 Dummy):** Switch to Student Simulator (or Booking Form) on `Dummy` / `Test` (Row 34), enter an equipment + waste row, save a template, and confirm it persists under `projectId = Dummy` without serialization errors.
+- [ ] **UAT-84 (Equipment Condition Conflict Toast):** Open **🔧 Equipment Condition**, mark an item used by an active `Dummy` booking as `Under Maintenance` during that booking's date window, save, and verify the warning toast lists the conflicting booking and slot stock refreshes.
+- [ ] **UAT-85 (System Health & 10-Tab Schema Audit):** Open **Stats → Check Health** (and Stealth Gateway → **Run Internal Sheet Audit**), verify `APP_VERSION = v3.6.2`, `"All 10 expected tabs present"`, and non-staff `S2` privacy isolation (zero `BookingOps` or cross-team notification leaks).

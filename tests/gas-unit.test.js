@@ -25,17 +25,27 @@ const suites = [
   'v350-ops-features.test.js',
   'v360-phase4.test.js',
   'v361a-polish-ack.test.js',
-  'v361b-fixes.test.js'
+  'v361b-fixes.test.js',
+  'v362-prerelease-fixes.test.js'
 ];
 
 const failures = [];
+const originalExit = process.exit.bind(process);
 
 function runSuite(label, fn) {
+  process.exit = (code) => {
+    const exitCode = code || 0;
+    if (exitCode !== 0) {
+      throw new Error(`Suite exited with code ${exitCode}`);
+    }
+  };
   try {
     fn();
   } catch (err) {
     failures.push({ suite: label, error: err });
     console.error(`FAIL [${label}]: ${err && err.message ? err.message : err}`);
+  } finally {
+    process.exit = originalExit;
   }
 }
 

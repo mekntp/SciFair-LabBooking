@@ -572,11 +572,11 @@ function runV312Tests() {
       supervisor: 'Mek',
       feedback: 'Added Ethanol',
       equipment: [
-        { fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 },
+        { fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' },
         { fromLab: 'No. Bring your own', name: 'Timer', qty: 2 }
       ],
       chemicals: [
-        { fromLab: 'Yes', name: 'Ethanol', state: 'Liquid', concentration: '70%', qty: 50, unit: 'mL' }
+        { fromLab: 'Yes', name: 'Ethanol', state: 'Liquid', concentration: '70%', qty: 50, unit: 'mL', approval: 'Approved' }
       ],
       adminPin: '2026',
       sendEmail: false
@@ -723,7 +723,7 @@ function runV312Tests() {
       labRoom: 'Bio Lab 1',
       supervisor: 'Fay',
       feedback: 'Initial ok',
-      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
       chemicals: [],
       adminPin: '2026',
       sendEmail: false
@@ -739,7 +739,7 @@ function runV312Tests() {
       labRoom: 'Bio Lab 1',
       supervisor: 'Turner',
       feedback: 'Initial ok',
-      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 2 }],
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 2, approval: 'Approved' }],
       chemicals: [],
       adminPin: '2026',
       sendEmail: true

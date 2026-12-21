@@ -557,7 +557,7 @@
 
     ['student', 'teacher', 'staff'].forEach(t => {
       try {
-        localStorage.removeItem(("scifair_tut_v1:" + (email) + ":" + (t)));
+        localStorage.removeItem(getTutorialLocalStorageKey(t));
       } catch (e) {}
     });
     data.tutorialStatus = { studentDone: false, teacherDone: false, staffDone: false };
