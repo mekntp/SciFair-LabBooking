@@ -1266,11 +1266,20 @@ function apiUpdateBookingFromLog(editPayload) {
       queueSheet.getRange(targetRow, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(feedback));
       const prevOpsMap = (bookingId && typeof readBookingOpsMap_ === 'function') ? readBookingOpsMap_(backendSS) : {};
       const prevPrep = (bookingId && prevOpsMap[bookingId]) ? String(prevOpsMap[bookingId].prepAssignee || '').trim() : '';
-      if (hasPrepField && bookingId && typeof upsertBookingOpsRow_ === 'function') {
-        upsertBookingOpsRow_(backendSS, bookingId, {
-          prepAssignee: prepAssignee,
-          updatedBy: email
-        });
+      const prepChanged = Boolean(hasPrepField && prevPrep !== prepAssignee);
+      const supChanged = Boolean(prevSup !== supervisor);
+      if (bookingId && (hasPrepField || supChanged) && typeof upsertBookingOpsRow_ === 'function') {
+        const opsPatch = { updatedBy: email };
+        if (hasPrepField) opsPatch.prepAssignee = prepAssignee;
+        if (prepChanged) {
+          opsPatch.prepAckBy = '';
+          opsPatch.prepAckAt = '';
+        }
+        if (supChanged) {
+          opsPatch.superviseAckBy = '';
+          opsPatch.superviseAckAt = '';
+        }
+        upsertBookingOpsRow_(backendSS, bookingId, opsPatch);
       }
       rebuildScheduleSlotRow_(existingRec.date, period);
       SpreadsheetApp.flush();
@@ -1325,6 +1334,25 @@ function apiUpdateBookingFromLog(editPayload) {
             dispatchBookingEditDiffEmail_(updatedRec);
           } else {
             dispatchBookingEditDiffChat_(updatedRec);
+          }
+          if ((prepChanged || supChanged) && status === 'APPROVED' && typeof sendTaltGoogleChatCard_ === 'function' && typeof buildSpaceStatusCardOpts_ === 'function') {
+            const cfg = getConfigMap_();
+            const cardOpts = buildSpaceStatusCardOpts_('APPROVED', {
+              bookingId: bookingId,
+              projectName: existingRec.projectName,
+              members: existingRec.members,
+              section: existingRec.section || existingRec.grade,
+              dateStr: existingRec.date,
+              period: period,
+              labRoom: labRoom,
+              supervisor: supervisor,
+              prepAssignee: hasPrepField ? prepAssignee : (prevPrep || supervisor),
+              docUrl: docUrl,
+              actorEmail: email,
+              actionTimestamp: new Date()
+            }, cfg);
+            cardOpts.title = '🔄 Assignment Updated (Re-acknowledge)';
+            sendTaltGoogleChatCard_(cardOpts, cfg);
           }
         } catch (mailErr) {
           Logger.log('[Router] Staff edit notification warning: ' + mailErr.message);
