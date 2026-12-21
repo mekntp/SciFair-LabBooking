@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.6.1a',
+  APP_VERSION: 'v3.6.1b',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -227,7 +227,8 @@ const ECOSYSTEM_CONFIG = {
     'EquipmentJson', 'ChemicalsJson', 'Procedure', 'WasteJson', 'UpdatedAt'
   ],
   INVENTORY_CONDITION_COLS: [
-    'ConditionStatus', 'UnavailableQty', 'LastInspectedDate', 'MaintenanceNotes'
+    'ConditionStatus', 'UnavailableQty', 'LastInspectedDate', 'MaintenanceNotes',
+    'MaintenanceStartDate', 'MaintenanceEndDate'
   ],
   INVENTORY_HAZARD_SUGGEST_COLS: [
     'Default_Hazards', 'Default_Control_Measures', 'Default_Disposal'
@@ -328,7 +329,12 @@ function getConfigMap_(forceRefresh = false) {
   if (!forceRefresh) {
     const cached = cache.get(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
     if (cached) {
-      try { return JSON.parse(cached); } catch (e) {}
+      try {
+        const parsed = JSON.parse(cached);
+        if (parsed && (!parsed.APP_VERSION || String(parsed.APP_VERSION).trim() === ECOSYSTEM_CONFIG.APP_VERSION)) {
+          return parsed;
+        }
+      } catch (e) {}
     }
   }
 

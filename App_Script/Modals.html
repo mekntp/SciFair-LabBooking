@@ -92,12 +92,15 @@
           </label>
           <div id="revSupRadios" class="radio-pill-group"></div>
           <div id="revSupTeacherWrap" class="hidden" style="margin-top:8px;">
-            <select id="revSupTeacher"></select>
+            <select id="revSupTeacher" onchange="onReviewSupTeacherChange()"></select>
           </div>
           <div id="revSupConflictWarn" class="hidden" style="margin-top:6px; font-size:11.5px; color:#b91c1c; font-weight:700;"></div>
-          <div style="margin-top:8px;">
-            <label for="revPrepAssignee" style="font-size:11.5px; font-weight:600; color:#334155; margin-bottom:4px; display:block;">Prep Assigned To <span style="font-weight:400; color:#64748b;">(optional — defaults to Supervisor)</span></label>
-            <select id="revPrepAssignee" style="width:100%;"></select>
+          <div style="margin-top:10px;">
+            <label style="font-size:11.5px; font-weight:600; color:#334155; margin-bottom:6px; display:block;">Assign Prep <span style="font-weight:400; color:#64748b;">(defaults to Supervisor — click again to deselect)</span></label>
+            <div id="revPrepRadios" class="radio-pill-group"></div>
+            <div id="revPrepTeacherWrap" class="hidden" style="margin-top:8px;">
+              <select id="revPrepTeacher" onchange="onReviewPrepTeacherChange()"></select>
+            </div>
           </div>
         </div>
       </div>
@@ -243,6 +246,10 @@
         <label>Assigned Supervisor</label>
         <select id="editBookingSup"></select>
       </div>
+    </div>
+    <div style="margin-bottom:8px;">
+      <label for="editBookingPrep">Assigned Prep <span style="font-weight:400; color:#64748b; font-size:11.5px;">(optional — leave blank to match Supervisor)</span></label>
+      <select id="editBookingPrep" style="width:100%;"></select>
     </div>
 
     <label style="font-size:13px; color:#0f3d68; margin-top:6px;">Equipment</label>
@@ -580,6 +587,17 @@
           <input type="number" id="equipCondUnavailQty" min="0" step="1" value="0" style="width:100%;">
         </div>
       </div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div>
+          <label for="equipCondMaintStart" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance Start Date</label>
+          <input type="date" id="equipCondMaintStart" style="width:100%;">
+        </div>
+        <div>
+          <label for="equipCondMaintEnd" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance End Date</label>
+          <input type="date" id="equipCondMaintEnd" style="width:100%;">
+        </div>
+      </div>
+      <div style="font-size:11px; color:#64748b; margin-top:-4px;">Optional date-only window. Leave blank to apply condition/unavailable qty to all dates.</div>
       <div>
         <label for="equipCondNotes" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance Notes</label>
         <textarea id="equipCondNotes" rows="3" maxlength="1000" placeholder="Optional repair details, missing parts, or inspection notes..."></textarea>

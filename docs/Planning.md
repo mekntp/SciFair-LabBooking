@@ -1,6 +1,6 @@
 # Planning & Release Issue Tracker
 
-Active development branch: **`chore/v3.3.5-optimize`** (current release: **`v3.6.0`**, Phase 4 Calendar Manager, Lab Ops, Weekly Report, Governance & Accessibility)  
+Active development branch: **`chore/v3.3.5-optimize`** (current release: **`v3.6.1b`**, Post-QA Bug Fixes, Deselectable Pill UX, Multi-Day Equipment Maintenance & Smart Next-Bookable-Week)  
 Production baseline (`/exec`, `@5`): **`v3.2.5`**
 
 ---
@@ -30,6 +30,6 @@ Production baseline (`/exec`, `@5`): **`v3.2.5`**
 - External / Nexus cross-project DB integration (Project 13 stays strictly isolated between `STUDENT_SHEET_ID` and `BACKEND_SHEET_ID`).
 - `ScriptProperties` Config snapshot Tier-2 cache, `Temp` diff preview modal, client `localStorage` click leaderboard, Stealth JSON state dump, and Profile Verification modal.
 
-## v3.6.1a Pass 2 Status
-- Completed local code, test, and doc edits for T4 UI, T5 Chat payload, T6 UI/Chat/BookingOps persistence, T7 Print Sheet display, `TC-V360-GOV1`, and `TC-V361A-T5/T6A/T7`.
-- Deferred to next pass if needed: `Script_State.html` URL auto-ack handler on initial load, Booking Details / Logs / Staff Dashboard ack status pill rendering, and `#revPrepAssignee` dropdown population inside `openReviewBookingModal()`.
+## v3.6.1b Status
+- Completed local code, offline tests (`tests/v361b-fixes.test.js` + `v361a-polish-ack.test.js` sweep), and documentation updates for `APP_VERSION` sync (`v3.6.1b`), B1 (Equipment Condition dropdown + date-only multi-day maintenance window), B2 (Review Modal Prep pill UI, mirror default, deselectable pills, and 2-button Chat card fix), B3 (Booking Logs Prep Assignee editing -> `Backend!BookingOps`), B4 (Chemical Prep Edit modal `.modal-backdrop` fix), and B5 (Smart Skip to First Next Bookable Week across multi-week breaks).
+- Pending user-run verification: `npm test` / `node tests/gas-unit.test.js`, `clasp push`, and live `/dev` browser QA using ONLY Workbook A → `Projects` Row 34 (`Dummy` / `Test`).

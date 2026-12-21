@@ -197,9 +197,12 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
 function findSupervisorDirectoryEntry_(supervisorLabel, directory) {
   const target = String(supervisorLabel || '').trim().toLowerCase();
   if (!target || !Array.isArray(directory)) return null;
-  return directory.find(s =>
-    s.displayName.toLowerCase() === target || s.name.toLowerCase() === target
-  ) || null;
+  const targetCompact = target.replace(/\s+/g, '');
+  return directory.find(s => {
+    const disp = String(s.displayName || '').toLowerCase();
+    const nm = String(s.name || '').toLowerCase();
+    return disp === target || nm === target || disp.replace(/\s+/g, '') === targetCompact;
+  }) || null;
 }
 
 /**
@@ -411,15 +414,18 @@ function buildSpaceStatusCardOpts_(statusKey, info, cfg) {
     const prepMention = (prepEntry && prepEntry.chatUserId) ? `<users/${prepEntry.chatUserId}>` : escapeEmailHtml_(prepLabel);
 
     const tplDefault = `Prep: ${prepMention} | Supervise: ${supMention}`;
-    const assignLine = (typeof resolveMessageTemplate_ === 'function')
+    const resolvedAssign = (typeof resolveMessageTemplate_ === 'function')
       ? resolveMessageTemplate_('CHAT_TALT_APPROVED_ASSIGNMENT', {
           prepMention: prepMention,
           superviseMention: supMention,
           prepName: escapeEmailHtml_(prepLabel),
           supervisorName: escapeEmailHtml_(supLabel),
           bookingId: escapeEmailHtml_(bookingId)
-        }, { fallback: tplDefault, escapeHtml: false })
-      : tplDefault;
+        }, { escapeHtml: false })
+      : null;
+    const assignLine = (resolvedAssign && typeof resolvedAssign === 'object')
+      ? String(resolvedAssign.body || '').trim()
+      : String(resolvedAssign || '').trim();
     paragraphs.push(assignLine || tplDefault);
 
     if (portalUrl && /^https:\/\//i.test(portalUrl)) {

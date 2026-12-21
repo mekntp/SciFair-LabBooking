@@ -1,4 +1,4 @@
-# User Acceptance Testing (UAT) Checklist (`v3.6.0`)
+# User Acceptance Testing (UAT) Checklist (`v3.6.1b`)
 
 Deduplicated UAT matrix (`UAT-01..UAT-51`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`**.
@@ -171,3 +171,10 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 - [ ] **T5 Audit Visibility:** Submit/approve the `Dummy` / `Test` booking and confirm Google Chat card shows `By: <actorEmail>` and `Asia/Bangkok` (`yyyy-MM-dd HH:mm`) timestamp.
 - [ ] **T6 Split Prep/Supervise:** In `#reviewBookingModal`, choose a Supervisor and a different **Prep Assigned To**, approve, verify `BookingOps.PrepAssignee` is saved, and check the 2-button Google Chat `cardsV2` card (`ackRole=prep` / `ackRole=supervise`).
 - [ ] **T7 Chemical Prep Print:** Open a Chemical Prep Print Sheet and verify `Prepared by: <Name/Email> (<Timestamp>)` is visible.
+
+## 13. `v3.6.1b` Post-QA Bug Fixes & UX Enhancements (Use Workbook A → Row 34 `Dummy` / `Test` ONLY)
+- [ ] **UAT-76 (B1 Equipment Dropdown & Multi-Day Maintenance):** Click **🔧 Equipment Condition** on Staff Dashboard, confirm equipment items populate (zero chemicals), set a multi-day `MaintenanceStartDate`..`MaintenanceEndDate` window, save, and verify stock is deducted only for dates inside that window while dates outside remain bookable.
+- [ ] **UAT-77 (B2 Prep Pills & Deselectable UX + Chat Card):** Open a `Dummy` / `Test` pending booking in `#reviewBookingModal`, select a Supervisor and verify **Assign Prep** mirrors it automatically (including Teacher); click an already-selected Room/Supervisor/Prep pill to verify deselection; approve and verify the 2-button Google Chat `cardsV2` card shows clean text (no `[object Object]`) with both `Acknowledge Prep` and `Acknowledge Supervise` buttons.
+- [ ] **UAT-78 (B3 Edit Prep Assignee in Booking Logs):** Open **Booking Logs**, click **Edit (PIN)** on the `Dummy` / `Test` booking, change **Assigned Prep**, save, and confirm `Backend!BookingOps` updates `PrepAssignee` while `Backend!Queue` remains 26 columns (`A–Z`).
+- [ ] **UAT-79 (B4 Chemical Prep Edit Modal):** On **Chemical Prep**, click **✏️ Edit** on a logged batch card, verify the centered modal backdrop opens with pre-filled fields, update a field, save, and verify success toast + refreshed card.
+- [ ] **UAT-80 (B5 Smart Next-Bookable-Week):** During a multi-week school break or lead-time lock, load the portal and verify Weekly View (and Daily View default date) jumps directly to the first eligible week with an open bookable school day.

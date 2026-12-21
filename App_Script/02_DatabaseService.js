@@ -1181,6 +1181,8 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
     actionLabel: status,
     labRoom: labRoom,
     supervisor: supervisor,
+    prepAssignee: (docSyncExtra && docSyncExtra.prepAssignee) || '',
+    actionTimestamp: (docSyncExtra && docSyncExtra.actionTimestamp) || '',
     feedback: feedback,
     docUrl: docUrl,
     tabTitle: tabTitle
@@ -1197,6 +1199,8 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
     members: parsedRec.members,
     labRoom: labRoom,
     supervisor: supervisor,
+    prepAssignee: (docSyncExtra && docSyncExtra.prepAssignee) || '',
+    actionTimestamp: (docSyncExtra && docSyncExtra.actionTimestamp) || '',
     feedback: feedback,
     docUrl: docUrl,
     memberEmails: memberEmails,

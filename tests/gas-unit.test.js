@@ -24,7 +24,8 @@ const suites = [
   'v343-outbox-perf.test.js',
   'v350-ops-features.test.js',
   'v360-phase4.test.js',
-  'v361a-polish-ack.test.js'
+  'v361a-polish-ack.test.js',
+  'v361b-fixes.test.js'
 ];
 
 const failures = [];

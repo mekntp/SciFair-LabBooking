@@ -2,7 +2,7 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Branch Release:** `v3.6.0` (`chore/v3.3.5-optimize` — Phase 4 Admin Calendar Manager, Lab Ops, Weekly Report, Governance & Accessibility)  
+**Active Branch Release:** `v3.6.1b` (`chore/v3.3.5-optimize` — Post-QA Bug Fixes, Deselectable Pill UX, Multi-Day Equipment Maintenance & Smart Next-Bookable-Week)  
 **Production Baseline (`/exec`, `@5`):** `v3.2.5` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`)
 
 ---
@@ -42,4 +42,4 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 - **Notification Routing:** All `[SciFairBooking]` emails send via `GmailApp` from `talt.muids@mahidol.ac.th` (`https://mail.google.com/` + `gmail.send` with `MailApp` fallback); real-time submission/clarification/block events post `cardsV2` Google Chat cards while `talt.muids@mahidol.ac.th` email receives only the 6:45 AM Daily Digest (`APPROVED`, `PENDING`, `NEEDS CLARIFICATION` only — Lab Classes excluded; also auto-expires past-date `NEEDS CLARIFICATION` rows to `EXPIRED`).
 - **Self-Contained Health Audit:** Staff run **`apiRunInternalSheetAudit()`** from Stealth Gateway checking schema, Projects↔Queue, Schedule↔Queue, Room capacity, and Inventory stock values strictly within Student + Backend Workbooks.
 
-- **Latest Patch (`v3.6.1a` Pass 2):** Added staff Equipment Condition modal (`#equipmentConditionModal`), actor email + `Asia/Bangkok` timestamps in Google Chat cards, split Prep/Supervise assignment selector + 2-button Chat `cardsV2` approval card, and `Prepared by:` line on Chemical Prep Print Sheets.
+- **Latest Patch (`v3.6.1b`):** Fixed empty Equipment Condition dropdown (equipment-only filter + Promise RPC) and added optional date-only multi-day maintenance windows (`MaintenanceStartDate`/`MaintenanceEndDate`); upgraded Review Modal **Assign Prep** to match Supervisor pill + Teacher dropdown UI with auto-mirroring and click-to-deselect pills across Room/Supervisor/Prep; fixed `finalizeBookingStatusChange_()` + `buildSpaceStatusCardOpts_()` for 2-button Chat approval cards; added **Assigned Prep** editing in Booking Logs (`#editBookingModal` -> `Backend!BookingOps`); fixed silent Chemical Prep **Edit** button (`.modal-backdrop`); and upgraded Weekly/Daily initial date selection to skip multi-week breaks to the first eligible open bookable week.

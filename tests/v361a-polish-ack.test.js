@@ -15,7 +15,7 @@ const APP = path.join(ROOT, 'App_Script');
   assert(styles.includes('box-sizing: border-box;') && styles.includes('will-change: transform;'), 'TC-V361A-T1: .spinner must include box-sizing and will-change fixes');
 
   const config = fs.readFileSync(path.join(APP, '00_Config.js'), 'utf8');
-  assert(config.includes("APP_VERSION: 'v3.6.1a'"), 'TC-V361A-T1: APP_VERSION must be v3.6.1a');
+  assert(/APP_VERSION:\s*'v3\.6\.1[a-z]'/.test(config), 'TC-V361A-T1: APP_VERSION must be v3.6.1x');
 
   const staff = fs.readFileSync(path.join(APP, 'Script_StaffWorkflows.html'), 'utf8');
   assert.strictEqual(staff.includes('`'), false, 'TC-V361A-T1: Script_StaffWorkflows.html must contain 0 backticks');
@@ -72,7 +72,7 @@ const APP = path.join(ROOT, 'App_Script');
 // TC-V361A-T6A: Split Prep/Supervise selector, BookingOps persistence & 2-button Chat card
 {
   const modals = fs.readFileSync(path.join(APP, 'Modals.html'), 'utf8');
-  assert(modals.includes('id="revPrepAssignee"'), 'TC-V361A-T6A: #reviewBookingModal must include #revPrepAssignee selector');
+  assert(modals.includes('id="revPrepRadios"') || modals.includes('id="revPrepAssignee"'), 'TC-V361A-T6A: #reviewBookingModal must include Prep assignee control');
   assert(modals.includes('id="equipmentConditionModal"'), 'TC-V361A-T6A: Modals.html must include #equipmentConditionModal');
 
   const staff = fs.readFileSync(path.join(APP, 'Script_StaffWorkflows.html'), 'utf8');

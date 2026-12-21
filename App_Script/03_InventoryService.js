@@ -533,6 +533,8 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
     unavailableQty: ['unavailableqty', 'unavailable qty', 'damaged qty', 'maintenance qty'],
     lastInspectedDate: ['lastinspecteddate', 'last inspected date', 'last inspected'],
     maintenanceNotes: ['maintenancenotes', 'maintenance notes', 'condition notes'],
+    maintenanceStartDate: ['maintenancestartdate', 'maintenance start date', 'maintenance start'],
+    maintenanceEndDate: ['maintenanceenddate', 'maintenance end date', 'maintenance end'],
     defaultHazards: ['default_hazards', 'default hazards', 'hazards'],
     defaultControlMeasures: ['default_control_measures', 'default control measures', 'control measures'],
     defaultDisposal: ['default_disposal', 'default disposal', 'disposal']
@@ -559,7 +561,9 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
     const unavailableQty = (isEquip && Number.isFinite(rawUnavail) && rawUnavail > 0) ? Math.floor(rawUnavail) : 0;
     const lastInspectedDate = (isEquip && opt.lastInspectedDate >= 0) ? formatCellDateIso_(r[opt.lastInspectedDate]) : '';
     const maintenanceNotes = (isEquip && opt.maintenanceNotes >= 0) ? String(r[opt.maintenanceNotes] || '').trim() : '';
-    const effectiveStock = computeEffectiveEquipmentStock_(stockInfo, isEquip, conditionStatus, unavailableQty);
+    const maintenanceStartDate = (isEquip && opt.maintenanceStartDate >= 0) ? formatCellDateIso_(r[opt.maintenanceStartDate]) : '';
+    const maintenanceEndDate = (isEquip && opt.maintenanceEndDate >= 0) ? formatCellDateIso_(r[opt.maintenanceEndDate]) : '';
+    const effectiveStock = computeEffectiveEquipmentStock_(stockInfo, isEquip, conditionStatus, unavailableQty, '', maintenanceStartDate, maintenanceEndDate);
 
     const maxConcVal = (isChem && opt.maxConcVal >= 0) ? parseChemicalMetaNumber_(r[opt.maxConcVal]) : null;
     const maxConcUnit = (isChem && opt.maxConcUnit >= 0 && maxConcVal != null) ? normalizeConcUnit_(r[opt.maxConcUnit]) : '';
@@ -595,6 +599,8 @@ function getLabInventoryList_(optStudentSS, forceRefresh) {
       unavailableQty: unavailableQty,
       lastInspectedDate: lastInspectedDate,
       maintenanceNotes: maintenanceNotes,
+      maintenanceStartDate: maintenanceStartDate,
+      maintenanceEndDate: maintenanceEndDate,
       formula: cleanFormula,
       molarMass: molarMass,
       maxConcValue: maxConcVal,
@@ -842,7 +848,9 @@ function getAvailableStockForSlot_(dateStr, period, excludeRowNum) {
       const optSlot = mapOptionalHeaders_(invValues[0], {
         category: ['category'],
         conditionStatus: ['conditionstatus', 'condition status', 'equipment status', 'maintenance status'],
-        unavailableQty: ['unavailableqty', 'unavailable qty', 'damaged qty', 'maintenance qty']
+        unavailableQty: ['unavailableqty', 'unavailable qty', 'damaged qty', 'maintenance qty'],
+        maintenanceStartDate: ['maintenancestartdate', 'maintenance start date', 'maintenance start'],
+        maintenanceEndDate: ['maintenanceenddate', 'maintenance end date', 'maintenance end']
       });
       invValues.slice(1).forEach(r => {
         const name = String(r[col.name] || '').trim();
@@ -851,7 +859,9 @@ function getAvailableStockForSlot_(dateStr, period, excludeRowNum) {
           const isEquip = optSlot.category >= 0 && String(r[optSlot.category] || '').trim().toLowerCase() === 'equipment';
           const cond = (isEquip && optSlot.conditionStatus >= 0) ? normalizeEquipmentConditionStatus_(r[optSlot.conditionStatus]) : 'Available';
           const unavail = (isEquip && optSlot.unavailableQty >= 0) ? Number(r[optSlot.unavailableQty]) : 0;
-          const eff = computeEffectiveEquipmentStock_(stockInfo, isEquip, cond, Number.isFinite(unavail) && unavail > 0 ? Math.floor(unavail) : 0);
+          const mStart = (isEquip && optSlot.maintenanceStartDate >= 0) ? formatCellDateIso_(r[optSlot.maintenanceStartDate]) : '';
+          const mEnd = (isEquip && optSlot.maintenanceEndDate >= 0) ? formatCellDateIso_(r[optSlot.maintenanceEndDate]) : '';
+          const eff = computeEffectiveEquipmentStock_(stockInfo, isEquip, cond, Number.isFinite(unavail) && unavail > 0 ? Math.floor(unavail) : 0, dateStr, mStart, mEnd);
           stockMap[name] = eff.isUnlimited ? 'Unlimited' : eff.qty;
         }
       });
@@ -917,16 +927,49 @@ function normalizeEquipmentConditionStatus_(rawVal) {
 }
 
 /**
- * Computes effective bookable stock for Equipment taking ConditionStatus and UnavailableQty into account.
+ * Checks whether a target booking date (yyyy-MM-dd) falls within an optional inclusive
+ * maintenance date window [maintenanceStartDate, maintenanceEndDate].
+ * When both bounds are blank, returns true (applies to all dates).
+ * @param {string} [dateStr]
+ * @param {string} [maintenanceStartDate]
+ * @param {string} [maintenanceEndDate]
+ * @returns {boolean}
+ */
+function isDateInMaintenanceWindow_(dateStr, maintenanceStartDate, maintenanceEndDate) {
+  const start = String(maintenanceStartDate || '').trim();
+  const end = String(maintenanceEndDate || '').trim();
+  if (!start && !end) return true;
+  let target = String(dateStr || '').trim();
+  if (!target) {
+    try {
+      target = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE || 'Asia/Bangkok', 'yyyy-MM-dd');
+    } catch (e) {
+      target = new Date().toISOString().slice(0, 10);
+    }
+  }
+  if (start && target < start) return false;
+  if (end && target > end) return false;
+  return true;
+}
+
+/**
+ * Computes effective bookable stock for Equipment taking ConditionStatus, UnavailableQty,
+ * and optional date-only multi-day maintenance window [maintenanceStartDate, maintenanceEndDate] into account.
  * Never alters Chemical rows.
  * @param {{ isUnlimited: boolean, qty: number }} stockInfo
  * @param {boolean} isEquipment
  * @param {string} conditionStatus
  * @param {number} unavailableQty
+ * @param {string} [dateStr]
+ * @param {string} [maintenanceStartDate]
+ * @param {string} [maintenanceEndDate]
  * @returns {{ isUnlimited: boolean, qty: number }}
  */
-function computeEffectiveEquipmentStock_(stockInfo, isEquipment, conditionStatus, unavailableQty) {
+function computeEffectiveEquipmentStock_(stockInfo, isEquipment, conditionStatus, unavailableQty, dateStr, maintenanceStartDate, maintenanceEndDate) {
   if (!isEquipment) return stockInfo;
+  if (!isDateInMaintenanceWindow_(dateStr, maintenanceStartDate, maintenanceEndDate)) {
+    return stockInfo;
+  }
   const blockedStatuses = ['Damaged', 'Under Maintenance', 'Missing'];
   if (blockedStatuses.includes(conditionStatus)) {
     return { isUnlimited: false, qty: 0 };

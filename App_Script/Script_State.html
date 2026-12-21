@@ -558,25 +558,54 @@
     return new Date(d.getFullYear(), d.getMonth(), day === 0 ? d.getDate() - 6 : d.getDate() - (day - 1));
   }
 
+  function findFirstNextBookableDate(todayStr, availableDates) {
+    var hasExplicit = Array.isArray(availableDates) && availableDates.length > 0;
+    var futureSchoolDates = (typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.sortedDates) && APP_DATA.sortedDates.length > 0)
+      ? APP_DATA.sortedDates.slice()
+      : ((typeof APP_DATA !== 'undefined' && APP_DATA && Array.isArray(APP_DATA.allSchoolDates))
+          ? APP_DATA.allSchoolDates.filter(function(d) { return !todayStr || d >= todayStr; })
+          : []);
+    var allowed = (!hasExplicit && typeof getAllowedBookableDates === 'function') ? getAllowedBookableDates() : [];
+    var pool = hasExplicit
+      ? availableDates.slice().sort()
+      : ((Array.isArray(allowed) && allowed.length > 0) ? allowed.slice().sort() : futureSchoolDates.slice().sort());
+    var eligible = pool.filter(function(d) { return Boolean(d) && (!todayStr || d >= todayStr); });
+    var metaMap = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.dateMetaMap && Object.keys(APP_DATA.dateMetaMap).length > 0)
+      ? APP_DATA.dateMetaMap
+      : null;
+
+    var firstWithOpen = eligible.find(function(ds) {
+      if (metaMap && !metaMap[ds]) return false;
+      if (typeof hasOpenSlotOnDate === 'function') {
+        return hasOpenSlotOnDate(ds);
+      }
+      return true;
+    });
+    if (firstWithOpen) return firstWithOpen;
+
+    var firstValidEligible = eligible.find(function(ds) {
+      return !metaMap || Boolean(metaMap[ds]);
+    });
+    if (firstValidEligible) return firstValidEligible;
+
+    var firstFutureSchool = futureSchoolDates.find(function(ds) {
+      return Boolean(ds) && (!todayStr || ds >= todayStr) && (!metaMap || Boolean(metaMap[ds]));
+    });
+    return firstFutureSchool || '';
+  }
+
   function getActiveSchoolWeekMonday(todayStr, availableDates) {
     if (!todayStr) return null;
     const baseMon = getMondayOfDate(todayStr);
-    const avail = Array.isArray(availableDates) ? availableDates : [];
-    if (avail.length === 0) {
-      const parts = String(todayStr).split('-');
-      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      const day = d.getDay();
-      if (day === 6 || day === 0) {
-        return new Date(baseMon.getFullYear(), baseMon.getMonth(), baseMon.getDate() + 7);
-      }
-      return baseMon;
+    const firstBookable = findFirstNextBookableDate(todayStr, availableDates);
+    if (firstBookable) return getMondayOfDate(firstBookable);
+
+    const parts = String(todayStr).split('-');
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const day = d.getDay();
+    if (day === 6 || day === 0) {
+      return new Date(baseMon.getFullYear(), baseMon.getMonth(), baseMon.getDate() + 7);
     }
-    const thisFri = new Date(baseMon.getFullYear(), baseMon.getMonth(), baseMon.getDate() + 4);
-    const friStr = formatDateYMD(thisFri);
-    const hasRemainingThisWeek = avail.some(ds => ds >= todayStr && ds <= friStr);
-    if (hasRemainingThisWeek) return baseMon;
-    const nextAvail = avail.find(ds => ds > friStr);
-    if (nextAvail) return getMondayOfDate(nextAvail);
     return baseMon;
   }
 
@@ -870,7 +899,7 @@
       if (prevCalVal && allListedDates.includes(prevCalVal)) {
         calDateSel.value = prevCalVal;
       } else if (APP_DATA.todayStr) {
-        const defaultDate = allListedDates.find(d => d >= APP_DATA.todayStr) || allListedDates[allListedDates.length - 1];
+        const defaultDate = findFirstNextBookableDate(APP_DATA.todayStr) || allListedDates.find(d => d >= APP_DATA.todayStr) || allListedDates[allListedDates.length - 1];
         if (defaultDate) calDateSel.value = defaultDate;
       }
     }
@@ -964,7 +993,7 @@
     }
 
     if (data.todayStr) {
-      WEEK_START_DATE = getActiveSchoolWeekMonday(data.todayStr, data.availableDates);
+      WEEK_START_DATE = getActiveSchoolWeekMonday(data.todayStr);
     }
 
     const hasQueueVisibility = Boolean(data.isStaff || data.isTalt || isObserverView(data));

@@ -288,20 +288,155 @@
     if (defF && defF.classList) defF.classList.remove('hidden');
   }
 
-  function onReviewSupRadioChange(val) {
-    const wrap = document.getElementById('revSupTeacherWrap');
+  let REVIEW_LAST_ROOM = '';
+  let REVIEW_LAST_SUP = '';
+  let REVIEW_LAST_PREP = '';
+  let REVIEW_PREP_MANUALLY_SET = false;
+
+  function getReviewSelectedSupervisor() {
+    var supRadio = (typeof document.querySelector === 'function')
+      ? document.querySelector('#revSupRadios input[name="revSupRadio"]:checked')
+      : null;
+    var sup = supRadio ? String(supRadio.value || '').trim() : '';
+    if (sup === '__TEACHER__') {
+      var teacherSel = document.getElementById('revSupTeacher');
+      sup = teacherSel ? String(teacherSel.value || '').trim() : '';
+    }
+    return sup;
+  }
+
+  function getReviewSelectedPrep() {
+    var prepRadio = (typeof document.querySelector === 'function')
+      ? document.querySelector('#revPrepRadios input[name="revPrepRadio"]:checked')
+      : null;
+    var prep = prepRadio ? String(prepRadio.value || '').trim() : '';
+    if (prep === '__TEACHER__') {
+      var prepTeacherSel = document.getElementById('revPrepTeacher');
+      prep = prepTeacherSel ? String(prepTeacherSel.value || '').trim() : '';
+    }
+    return prep;
+  }
+
+  function onReviewPrepRadioChange(val) {
+    var wrap = document.getElementById('revPrepTeacherWrap');
     if (!wrap) return;
-    const isTeacher = val === '__TEACHER__';
+    var isTeacher = val === '__TEACHER__';
     if (wrap.classList) wrap.classList.toggle('hidden', !isTeacher);
-    if (isTeacher) {
-      const sel = document.getElementById('revSupTeacher');
-      if (sel) {
-        if (typeof sel.focus === 'function') sel.focus();
-        if (typeof sel.showPicker === 'function') {
-          try { sel.showPicker(); } catch (err) { /* ignore gesture block */ }
+    if (!isTeacher) {
+      var sel = document.getElementById('revPrepTeacher');
+      if (sel) sel.value = '';
+    } else {
+      var tSel = document.getElementById('revPrepTeacher');
+      if (tSel) {
+        if (typeof tSel.focus === 'function') tSel.focus();
+        if (typeof tSel.showPicker === 'function') {
+          try { tSel.showPicker(); } catch (err) { /* ignore gesture block */ }
         }
       }
     }
+  }
+
+  function syncReviewPrepFromSupervisor() {
+    if (REVIEW_PREP_MANUALLY_SET) return;
+    var supRadio = (typeof document.querySelector === 'function')
+      ? document.querySelector('#revSupRadios input[name="revSupRadio"]:checked')
+      : null;
+    var supVal = supRadio ? String(supRadio.value || '').trim() : '';
+    var prepRadios = (typeof document.querySelectorAll === 'function')
+      ? document.querySelectorAll('#revPrepRadios input[name="revPrepRadio"]')
+      : [];
+    var prepTeacherWrap = document.getElementById('revPrepTeacherWrap');
+    var prepTeacherSel = document.getElementById('revPrepTeacher');
+    var supTeacherSel = document.getElementById('revSupTeacher');
+
+    Array.from(prepRadios).forEach(function(r) {
+      r.checked = Boolean(supVal) && String(r.value || '').trim().toLowerCase() === supVal.toLowerCase();
+    });
+    REVIEW_LAST_PREP = supVal;
+    var isTeacher = supVal === '__TEACHER__';
+    if (prepTeacherWrap && prepTeacherWrap.classList) {
+      prepTeacherWrap.classList.toggle('hidden', !isTeacher);
+    }
+    if (prepTeacherSel) {
+      prepTeacherSel.value = isTeacher && supTeacherSel ? String(supTeacherSel.value || '') : '';
+    }
+  }
+
+  function onReviewRoomPillClick(radioEl) {
+    if (!radioEl) return;
+    var val = String(radioEl.value || '').trim();
+    if (REVIEW_LAST_ROOM && REVIEW_LAST_ROOM === val) {
+      radioEl.checked = false;
+      REVIEW_LAST_ROOM = '';
+    } else {
+      radioEl.checked = true;
+      REVIEW_LAST_ROOM = val;
+    }
+  }
+
+  function onReviewSupPillClick(radioEl) {
+    if (!radioEl || radioEl.disabled) return;
+    var val = String(radioEl.value || '').trim();
+    if (REVIEW_LAST_SUP && REVIEW_LAST_SUP === val) {
+      radioEl.checked = false;
+      REVIEW_LAST_SUP = '';
+      var wrap = document.getElementById('revSupTeacherWrap');
+      var tSel = document.getElementById('revSupTeacher');
+      if (wrap && wrap.classList) wrap.classList.add('hidden');
+      if (tSel) tSel.value = '';
+      syncReviewPrepFromSupervisor();
+    } else {
+      radioEl.checked = true;
+      REVIEW_LAST_SUP = val;
+      onReviewSupRadioChange(val);
+    }
+  }
+
+  function onReviewPrepPillClick(radioEl) {
+    if (!radioEl || radioEl.disabled) return;
+    REVIEW_PREP_MANUALLY_SET = true;
+    var val = String(radioEl.value || '').trim();
+    if (REVIEW_LAST_PREP && REVIEW_LAST_PREP === val) {
+      radioEl.checked = false;
+      REVIEW_LAST_PREP = '';
+      var wrap = document.getElementById('revPrepTeacherWrap');
+      var tSel = document.getElementById('revPrepTeacher');
+      if (wrap && wrap.classList) wrap.classList.add('hidden');
+      if (tSel) tSel.value = '';
+    } else {
+      radioEl.checked = true;
+      REVIEW_LAST_PREP = val;
+      onReviewPrepRadioChange(val);
+    }
+  }
+
+  function onReviewSupTeacherChange() {
+    syncReviewPrepFromSupervisor();
+  }
+
+  function onReviewPrepTeacherChange() {
+    REVIEW_PREP_MANUALLY_SET = true;
+  }
+
+  function onReviewSupRadioChange(val) {
+    const wrap = document.getElementById('revSupTeacherWrap');
+    if (wrap) {
+      const isTeacher = val === '__TEACHER__';
+      if (wrap.classList) wrap.classList.toggle('hidden', !isTeacher);
+      if (!isTeacher) {
+        const selClear = document.getElementById('revSupTeacher');
+        if (selClear) selClear.value = '';
+      } else {
+        const sel = document.getElementById('revSupTeacher');
+        if (sel) {
+          if (typeof sel.focus === 'function') sel.focus();
+          if (typeof sel.showPicker === 'function') {
+            try { sel.showPicker(); } catch (err) { /* ignore gesture block */ }
+          }
+        }
+      }
+    }
+    syncReviewPrepFromSupervisor();
   }
 
   function suggestBestSupervisorForSlot(dateStr, period, excludeRowNum) {
@@ -371,6 +506,7 @@
       }
     });
     if (matched) {
+      REVIEW_LAST_SUP = suggestion.displayName;
       onReviewSupRadioChange(suggestion.displayName);
       showToast(('Auto-suggested ' + suggestion.displayName + ' (' + suggestion.dailyLoad + ' session(s) today, conflict-free)'), 'success', 5000);
     }
@@ -428,6 +564,8 @@
     const occ = computeSlotOccupancyCounts(item.date, item.period, rowNum);
     const conflictNames = [];
 
+    REVIEW_PREP_MANUALLY_SET = false;
+    REVIEW_LAST_ROOM = String(item.labRoom || '').trim();
     const defaultCap = (APP_DATA && Number(APP_DATA.maxProjectsPerRoom)) || 3;
     document.getElementById('revRoomRadios').innerHTML = (APP_DATA.rooms || []).map(r => {
       const cnt = occ.roomCounts[r] || 0;
@@ -436,7 +574,7 @@
       let capTag = ("(" + (cnt) + ")");
       if (cap === 0) capTag = '(Lab Class \u2014 0)';
       else if (cap < defaultCap) capTag = ("(" + (cnt) + "/" + (cap) + " \u2014 Partial P8)");
-      return ("\n        <label class=\"radio-pill\">\n          <input type=\"radio\" name=\"revRoom\" value=\"" + (escapeHtml(r)) + "\" " + (checked) + ">\n          <span>" + (escapeHtml(r)) + " " + (capTag) + "<\/span>\n        <\/label>\n      ");
+      return ("\n        <label class=\"radio-pill\">\n          <input type=\"radio\" name=\"revRoom\" value=\"" + (escapeHtml(r)) + "\" onclick=\"onReviewRoomPillClick(this)\" " + (checked) + ">\n          <span>" + (escapeHtml(r)) + " " + (capTag) + "<\/span>\n        <\/label>\n      ");
     }).join('');
 
     const taltList = (Array.isArray(APP_DATA.taltRadioOrder) && APP_DATA.taltRadioOrder.length > 0)
@@ -464,17 +602,21 @@
     const isExistingTalt = taltList.some(t => t.toLowerCase() === existingShortLower);
     const isExistingTeacher = Boolean(existingSup) && !isExistingTalt;
 
+    REVIEW_LAST_SUP = '';
     document.getElementById('revSupRadios').innerHTML = taltList.map(tName => {
       const supVal = getSupervisorDisplayName(tName) || tName;
       const cnt = occ.supCounts[supVal.toLowerCase()] || occ.supCounts[tName.toLowerCase()] || 0;
       const blkConflict = (occ.labClassSupMap && (occ.labClassSupMap[supVal.toLowerCase()] || occ.labClassSupMap[tName.toLowerCase()])) || '';
       if (blkConflict) conflictNames.push(("" + (supVal) + ": " + (blkConflict)));
-      const checked = !blkConflict && existingShortLower === tName.toLowerCase() ? 'checked' : '';
+      const isChecked = !blkConflict && existingShortLower === tName.toLowerCase();
+      if (isChecked) REVIEW_LAST_SUP = supVal;
+      const checked = isChecked ? 'checked' : '';
       const disabledAttr = blkConflict ? 'disabled' : '';
       const pillTitle = blkConflict ? (" title=\"Unavailable \u2014 supervising Lab Class: " + (escapeHtml(blkConflict)) + "\"") : '';
       const tag = blkConflict ? ' \ud83d\udd12 Lab Class' : (" (" + (cnt) + ")");
-      return ("\n        <label class=\"radio-pill\" style=\"" + (blkConflict ? 'opacity:0.5; cursor:not-allowed; background:#f1f5f9;' : '') + "\"" + (pillTitle) + ">\n          <input type=\"radio\" name=\"revSupRadio\" value=\"" + (escapeHtml(supVal)) + "\" onchange=\"onReviewSupRadioChange(this.value)\" " + (checked) + " " + (disabledAttr) + ">\n          <span>" + (escapeHtml(tName)) + (tag) + "<\/span>\n        <\/label>\n      ");
-    }).join('') + ("\n      <label class=\"radio-pill\">\n        <input type=\"radio\" name=\"revSupRadio\" value=\"__TEACHER__\" onchange=\"onReviewSupRadioChange(this.value)\" " + (isExistingTeacher ? 'checked' : '') + ">\n        <span>Teacher<\/span>\n      <\/label>\n    ");
+      return ("\n        <label class=\"radio-pill\" style=\"" + (blkConflict ? 'opacity:0.5; cursor:not-allowed; background:#f1f5f9;' : '') + "\"" + (pillTitle) + ">\n          <input type=\"radio\" name=\"revSupRadio\" value=\"" + (escapeHtml(supVal)) + "\" onclick=\"onReviewSupPillClick(this)\" " + (checked) + " " + (disabledAttr) + ">\n          <span>" + (escapeHtml(tName)) + (tag) + "<\/span>\n        <\/label>\n      ");
+    }).join('') + ("\n      <label class=\"radio-pill\">\n        <input type=\"radio\" name=\"revSupRadio\" value=\"__TEACHER__\" onclick=\"onReviewSupPillClick(this)\" " + (isExistingTeacher ? 'checked' : '') + ">\n        <span>Teacher<\/span>\n      <\/label>\n    ");
+    if (isExistingTeacher) REVIEW_LAST_SUP = '__TEACHER__';
 
     const conflictWarnEl = document.getElementById('revSupConflictWarn');
     if (conflictWarnEl) {
@@ -499,41 +641,54 @@
       .join('');
     document.getElementById('revSupTeacherWrap').classList.toggle('hidden', !isExistingTeacher);
 
-    const prepSel = document.getElementById('revPrepAssignee');
-    if (prepSel) {
-      prepSel.innerHTML = '';
-      var prepDefOpt = document.createElement('option');
-      prepDefOpt.value = '';
-      prepDefOpt.textContent = 'Same as Supervisor (Default)';
-      prepSel.appendChild(prepDefOpt);
-      var existingPrep = String(item.prepAssignee || '').trim();
-      var seenPrep = {};
-      taltList.forEach(function(tName) {
-        var val = getSupervisorDisplayName(tName) || tName;
-        var key = String(val).toLowerCase();
-        if (!val || seenPrep[key]) return;
-        seenPrep[key] = true;
-        var opt = document.createElement('option');
-        opt.value = val;
-        opt.textContent = tName;
-        if (existingPrep && (existingPrep.toLowerCase() === key || existingPrep.toLowerCase() === String(tName).toLowerCase())) {
-          opt.selected = true;
-        }
-        prepSel.appendChild(opt);
-      });
+    const prepRadiosBox = document.getElementById('revPrepRadios');
+    const prepTeacherWrap = document.getElementById('revPrepTeacherWrap');
+    const prepTeacherSel = document.getElementById('revPrepTeacher');
+    var existingPrep = String(item.prepAssignee || '').trim();
+    var existingPrepEntry = (APP_DATA.supervisors || []).find(function(s) {
+      return (s.displayName && s.displayName.toLowerCase() === existingPrep.toLowerCase()) ||
+        (s.name && s.name.toLowerCase() === existingPrep.toLowerCase());
+    });
+    var existingPrepShortLower = existingPrepEntry ? String(existingPrepEntry.name || '').toLowerCase() : existingPrep.toLowerCase();
+    var isExistingPrepTalt = Boolean(existingPrep) && taltList.some(function(t) { return t.toLowerCase() === existingPrepShortLower; });
+    var isExistingPrepTeacher = Boolean(existingPrep) && !isExistingPrepTalt;
+    REVIEW_LAST_PREP = '';
+
+    if (prepRadiosBox) {
+      prepRadiosBox.innerHTML = taltList.map(function(tName) {
+        var prepVal = getSupervisorDisplayName(tName) || tName;
+        var isChecked = isExistingPrepTalt && existingPrepShortLower === tName.toLowerCase();
+        if (isChecked) REVIEW_LAST_PREP = prepVal;
+        return ("\n        <label class=\"radio-pill\">\n          <input type=\"radio\" name=\"revPrepRadio\" value=\"" + (escapeHtml(prepVal)) + "\" onclick=\"onReviewPrepPillClick(this)\" " + (isChecked ? 'checked' : '') + ">\n          <span>" + (escapeHtml(tName)) + "<\/span>\n        <\/label>\n      ");
+      }).join('') + ("\n      <label class=\"radio-pill\">\n        <input type=\"radio\" name=\"revPrepRadio\" value=\"__TEACHER__\" onclick=\"onReviewPrepPillClick(this)\" " + (isExistingPrepTeacher ? 'checked' : '') + ">\n        <span>Teacher<\/span>\n      <\/label>\n    ");
+      if (isExistingPrepTeacher) REVIEW_LAST_PREP = '__TEACHER__';
+    }
+    if (prepTeacherSel) {
+      prepTeacherSel.innerHTML = '';
+      var prepDefTeacherOpt = document.createElement('option');
+      prepDefTeacherOpt.value = '';
+      prepDefTeacherOpt.textContent = '-- Select Teacher --';
+      prepTeacherSel.appendChild(prepDefTeacherOpt);
       teacherSupervisors.forEach(function(s) {
-        var val = s.displayName || s.name || '';
-        var key = String(val).toLowerCase();
-        if (!val || seenPrep[key]) return;
-        seenPrep[key] = true;
+        var supDisplay = s.displayName || s.name || '';
+        if (!supDisplay) return;
         var opt = document.createElement('option');
-        opt.value = val;
-        opt.textContent = val;
-        if (existingPrep && (existingPrep.toLowerCase() === key || existingPrep.toLowerCase() === String(s.name || '').toLowerCase())) {
+        opt.value = supDisplay;
+        opt.textContent = supDisplay;
+        if (isExistingPrepTeacher && (existingPrep.toLowerCase() === supDisplay.toLowerCase() || existingPrep.toLowerCase() === String(s.name || '').toLowerCase())) {
           opt.selected = true;
         }
-        prepSel.appendChild(opt);
+        prepTeacherSel.appendChild(opt);
       });
+    }
+    if (prepTeacherWrap && prepTeacherWrap.classList) {
+      prepTeacherWrap.classList.toggle('hidden', !isExistingPrepTeacher);
+    }
+    if (existingPrep && existingPrep.toLowerCase() !== existingSup.toLowerCase()) {
+      REVIEW_PREP_MANUALLY_SET = true;
+    } else {
+      REVIEW_PREP_MANUALLY_SET = false;
+      syncReviewPrepFromSupervisor();
     }
 
     const eqBody = document.getElementById('revEquipBody');
@@ -760,8 +915,8 @@
     setReviewModalBusy(true);
     showGlobalSpinner('Processing Review...', 'Updating Queue, Schedule, Google Doc Tab & Sending Email...');
 
-    const prepSel = document.getElementById('revPrepAssignee');
-    const prepAssignee = (prepSel && String(prepSel.value || '').trim()) ? String(prepSel.value).trim() : supervisor;
+    const selectedPrep = getReviewSelectedPrep();
+    const prepAssignee = selectedPrep || supervisor;
 
     callServer('apiProcessTaltDecision', {
       rowNum: rowNum,
@@ -1857,10 +2012,27 @@
       });
       otherSups.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
 
-      taltSups.concat(otherSups).forEach(s => {
+      const orderedSups = taltSups.concat(otherSups);
+      orderedSups.forEach(s => {
         const label = s.displayName || s.name;
         supSel.add(new Option(label, label));
       });
+      const prepSel = document.getElementById('editBookingPrep');
+      if (prepSel) {
+        prepSel.innerHTML = '';
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = '(Same as Supervisor / Unassigned)';
+        prepSel.appendChild(defOpt);
+        orderedSups.forEach(s => {
+          const label = s.displayName || s.name;
+          if (!label) return;
+          const opt = document.createElement('option');
+          opt.value = label;
+          opt.textContent = label;
+          prepSel.appendChild(opt);
+        });
+      }
     }
   }
 
@@ -1896,6 +2068,10 @@
       });
     }
     document.getElementById('editBookingSup').value = getSupervisorDisplayName(rec.supervisor) || '';
+    const editPrepSel = document.getElementById('editBookingPrep');
+    if (editPrepSel) {
+      editPrepSel.value = rec.prepAssignee ? (getSupervisorDisplayName(rec.prepAssignee) || rec.prepAssignee) : '';
+    }
     const pinEl = document.getElementById('editBookingAdminPin');
     if (pinEl) pinEl.value = '';
     const fbEl = document.getElementById('editBookingFeedback');
@@ -1943,6 +2119,7 @@
       status: document.getElementById('editBookingStatus').value,
       labRoom: document.getElementById('editBookingRoom').value,
       supervisor: document.getElementById('editBookingSup').value,
+      prepAssignee: document.getElementById('editBookingPrep') ? document.getElementById('editBookingPrep').value : '',
       feedback: document.getElementById('editBookingFeedback').value,
       adminPin: document.getElementById('editBookingAdminPin') ? document.getElementById('editBookingAdminPin').value.trim() : '',
       equipment: collectEquipRows('#editEquipBody'),
@@ -2570,7 +2747,11 @@
   }
 
   function findChemPrepBatchById(batchId) {
-    return (APP_DATA.chemicalPrepLogs || []).find(b => b && b.batchId === batchId) || null;
+    var targetId = String(batchId || '').trim();
+    if (!targetId) return null;
+    return (APP_DATA.chemicalPrepLogs || []).find(function(b) {
+      return b && String(b.batchId || '').trim() === targetId;
+    }) || null;
   }
 
   function confirmCompleteChemPrepBatch(batchId) {
@@ -2607,7 +2788,10 @@
   function openChemPrepEditModal(batchId) {
     if (isObserverView() || !effectiveIsTalt()) return;
     const b = findChemPrepBatchById(batchId);
-    if (!b) return;
+    if (!b) {
+      showToast(('Chemical prep batch ' + String(batchId || '') + ' was not found. Refreshing...'), 'warn', 6000);
+      return;
+    }
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     const subEl = document.getElementById('chemPrepEditSub');
     if (subEl) subEl.textContent = ("" + (b.batchId) + " \u2022 " + (b.chemicalName) + " (" + (b.targetMaxConc || '-') + ")");
@@ -2622,6 +2806,8 @@
     setVal('chemPrepEditNote', b.prepNote || '');
     const modal = document.getElementById('chemPrepEditModal');
     if (modal && modal.classList) modal.classList.remove('hidden');
+    const firstInp = document.getElementById('chemPrepEditSolute');
+    if (firstInp && typeof firstInp.focus === 'function') firstInp.focus();
   }
 
   function closeChemPrepEditModal() {
@@ -2800,11 +2986,24 @@
     box.innerHTML = kpiHtml + ("\n      <div class=\"table-responsive\">\n        <table>\n          <thead><tr><th>Batch ID<\/th><th>Chemical<\/th><th>Max Conc<\/th><th>Flask(s)<\/th><th>Solute / Stock<\/th><th>Usage / Remaining<\/th><\/tr><\/thead>\n          <tbody>" + (rowsHtml) + "<\/tbody>\n        <\/table>\n      <\/div>\n    ");
   }
 
-  // --- Staff-only Equipment Condition Modal (v3.6.1a T4) ---
+  // --- Staff-only Equipment Condition Modal (v3.6.1a T4, v3.6.1b B1) ---
   function getEquipmentInventoryList() {
     var inv = (typeof APP_DATA !== 'undefined' && APP_DATA && APP_DATA.inventory) ? APP_DATA.inventory : null;
-    if (inv && Array.isArray(inv.equipment)) return inv.equipment;
-    if (Array.isArray(APP_DATA && APP_DATA.equipmentList)) return APP_DATA.equipmentList;
+    if (Array.isArray(inv)) {
+      return inv.filter(function(item) {
+        return item && String(item.category || '').trim().toLowerCase() === 'equipment';
+      });
+    }
+    if (inv && Array.isArray(inv.equipment)) {
+      return inv.equipment.filter(function(item) {
+        return item && (!item.category || String(item.category).trim().toLowerCase() === 'equipment');
+      });
+    }
+    if (Array.isArray(APP_DATA && APP_DATA.equipmentList)) {
+      return APP_DATA.equipmentList.filter(function(item) {
+        return item && (!item.category || String(item.category).trim().toLowerCase() === 'equipment');
+      });
+    }
     return [];
   }
 
@@ -2844,6 +3043,8 @@
     var sel = document.getElementById('equipCondItemSelect');
     var st = document.getElementById('equipCondStatus');
     var qty = document.getElementById('equipCondUnavailQty');
+    var mStart = document.getElementById('equipCondMaintStart');
+    var mEnd = document.getElementById('equipCondMaintEnd');
     var notes = document.getElementById('equipCondNotes');
     var hint = document.getElementById('equipCondMetaHint');
     if (!sel || !st || !qty || !notes) return;
@@ -2854,15 +3055,22 @@
     if (match) {
       st.value = String(match.conditionStatus || 'Available');
       qty.value = String(Math.max(0, Number(match.unavailableQty) || 0));
+      if (mStart) mStart.value = String(match.maintenanceStartDate || '');
+      if (mEnd) mEnd.value = String(match.maintenanceEndDate || '');
       notes.value = String(match.maintenanceNotes || '');
       if (hint) {
-        hint.textContent = match.lastInspectedDate
-          ? ('Last inspected: ' + String(match.lastInspectedDate))
-          : 'Not inspected yet.';
+        var parts = [];
+        parts.push(match.lastInspectedDate ? ('Last inspected: ' + String(match.lastInspectedDate)) : 'Not inspected yet.');
+        if (match.maintenanceStartDate || match.maintenanceEndDate) {
+          parts.push('Window: ' + (match.maintenanceStartDate || 'Open') + ' to ' + (match.maintenanceEndDate || 'Open'));
+        }
+        hint.textContent = parts.join(' | ');
       }
     } else {
       st.value = 'Available';
       qty.value = '0';
+      if (mStart) mStart.value = '';
+      if (mEnd) mEnd.value = '';
       notes.value = '';
       if (hint) hint.textContent = '';
     }
@@ -2872,24 +3080,34 @@
     var sel = document.getElementById('equipCondItemSelect');
     var st = document.getElementById('equipCondStatus');
     var qty = document.getElementById('equipCondUnavailQty');
+    var mStart = document.getElementById('equipCondMaintStart');
+    var mEnd = document.getElementById('equipCondMaintEnd');
     var notes = document.getElementById('equipCondNotes');
     var btn = document.getElementById('btnSaveEquipCond');
     var itemName = sel ? String(sel.value || '').trim() : '';
     if (!itemName) {
-      showToast('Please select an equipment item first.', 'warning');
+      showToast('Please select an equipment item first.', 'warn');
+      return;
+    }
+    var startVal = mStart ? String(mStart.value || '').trim() : '';
+    var endVal = mEnd ? String(mEnd.value || '').trim() : '';
+    if (startVal && endVal && endVal < startVal) {
+      showToast('Maintenance End Date must be on or after Start Date.', 'warn');
       return;
     }
     var payload = {
       itemName: itemName,
       conditionStatus: st ? String(st.value || 'Available') : 'Available',
       unavailableQty: qty ? Math.max(0, Math.floor(Number(qty.value) || 0)) : 0,
+      maintenanceStartDate: startVal,
+      maintenanceEndDate: endVal,
       maintenanceNotes: notes ? String(notes.value || '').trim() : ''
     };
     if (btn) btn.disabled = true;
-    callServer('apiUpdateEquipmentCondition', payload, function(res) {
+    callServer('apiUpdateEquipmentCondition', payload).then(function(res) {
       if (btn) btn.disabled = false;
       if (!res || !res.ok) {
-        showToast((res && res.error) ? res.error : 'Failed to update equipment condition.', 'error');
+        showToast((res && (res.message || res.error)) ? (res.message || res.error) : 'Failed to update equipment condition.', 'error');
         return;
       }
       var updated = res.data || {};
@@ -2899,12 +3117,14 @@
           it.conditionStatus = updated.conditionStatus;
           it.unavailableQty = updated.unavailableQty;
           it.lastInspectedDate = updated.lastInspectedDate;
+          it.maintenanceStartDate = updated.maintenanceStartDate || '';
+          it.maintenanceEndDate = updated.maintenanceEndDate || '';
           it.maintenanceNotes = updated.maintenanceNotes;
         }
       });
       closeEquipmentConditionModal();
       showToast(res.message || ('Updated equipment condition for ' + itemName + '.'), 'success');
-    }, function(err) {
+    }).catch(function(err) {
       if (btn) btn.disabled = false;
       showToast((err && err.message) ? err.message : 'Error updating equipment condition.', 'error');
     });
@@ -3006,6 +3226,11 @@
   }
 
   bindStaffWorkflowDelegation();
+  if (typeof window !== 'undefined') {
+    window.openChemPrepEditModal = openChemPrepEditModal;
+    window.closeChemPrepEditModal = closeChemPrepEditModal;
+    window.saveChemPrepEditModal = saveChemPrepEditModal;
+  }
 
   /**
    * P4-3 (v3.6.0): Day-of Prep/Cleanup/Check-In/Incident Checklist Panel & Print Sheet

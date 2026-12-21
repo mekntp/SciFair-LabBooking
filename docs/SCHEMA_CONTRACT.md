@@ -22,7 +22,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - **A–F (Required):** `Category` (`Equipment` | `Chemical`) | `Item / Chemical Name` | `Type` (`Tool` | `Solid` | `Liquid`) | `Total Stock` | `Unit` | `Notes`
 - **G–M (Optional CLEAPSS Chemical Metadata via `setupLabInventoryColumns_()`):** `Formula` | `Molar Mass` | `Max Conc. Value` | `Max Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Stock Conc. Value` | `Stock Conc. Unit` (`M` | `% w/v` | `% v/v` | `-`) | `Min Grade` (`10` | `11` | `12` | `TT` | `-`). Optional trailing columns (e.g. Col N `CLEAPSS Year` for `convertCleapssYearToMinGrade_()`) are preserved by `setupLabInventoryColumns_()`.
 - Rich-text hyperlinks on `Item / Chemical Name` (or an optional `Hazcard` / `Hazcard URL` column) are extracted by `getLabInventoryList_()` into `hazcardUrl` for staff Approval Queue, Review Modal, and Chemical Prep links.
-- **Optional Right-Appended Equipment Condition Columns (`v3.6.0`, Equipment Rows ONLY):** `ConditionStatus` (`Available` | `Under Maintenance` | `Damaged` | `Missing`), `UnavailableQty`, `LastInspectedDate`, `MaintenanceNotes`. Deducts `UnavailableQty` (or sets bookable stock to `0` when unusable) without affecting Chemical rows.
+- **Optional Right-Appended Equipment Condition Columns (`v3.6.0` / `v3.6.1b`, Equipment Rows ONLY):** `ConditionStatus` (`Available` | `Under Maintenance` | `Damaged` | `Missing`), `UnavailableQty`, `LastInspectedDate`, `MaintenanceNotes`, `MaintenanceStartDate` (`yyyy-MM-dd`, optional), `MaintenanceEndDate` (`yyyy-MM-dd`, optional). Deducts `UnavailableQty` (or sets bookable stock to `0` when unusable) strictly for dates within `[MaintenanceStartDate, MaintenanceEndDate]` (inclusive; open-ended if one bound is set; applies to all dates when both are blank) without affecting Chemical rows.
 - **Optional Right-Appended Hazcard Risk Auto-Suggest Columns (`v3.6.0`, Chemical Rows ONLY):** `Default_Hazards`, `Default_Control_Measures`, `Default_Disposal`. Auto-populates the Booking Form's `Chemical Hazards` row on chemical selection; blanks are handled gracefully.
 - Empty stock cell, `Unlimited`, `N/A`, `-`, or `∞` parses as `isUnlimited: true`; numeric `0` blocks borrowing. Separating numeric values from units prevents Google Sheets from coercing `15%` into `0.15`.
 
@@ -124,3 +124,8 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 - `Backend!BookingOps`: Includes `PrepAssignee`, `PrepAckBy`, `PrepAckAt`, `SuperviseAckBy`, `SuperviseAckAt`.
 - `Supervisors` directory: Optional `ChatUserId` column used for `<users/USER_ID>` mentions in Google Chat `cardsV2` cards (falls back cleanly to display name/email).
 - `Backend!ChemicalPrepLog`: Includes `PreparedBy` and `PreparedAt` rendered on Chemical Prep UI cards and Print Sheets.
+
+## v3.6.1b Additions (Non-Destructive)
+- `Backend!Queue`: Strictly unchanged at **26 columns (`A–Z`)**.
+- `Student!Lab Inventory` (Equipment rows ONLY, right-appended via `INVENTORY_CONDITION_COLS`): Added optional `MaintenanceStartDate` (`yyyy-MM-dd`) and `MaintenanceEndDate` (`yyyy-MM-dd`) for date-only multi-day maintenance windows.
+- `Backend!BookingOps`: `PrepAssignee` is now also editable from Booking Logs (`#editBookingModal` -> `apiUpdateBookingFromLog()`) with `Backend!StaffActivityAudit` (`STAFF_EDIT`) logging.

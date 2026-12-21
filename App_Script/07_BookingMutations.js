@@ -1179,6 +1179,10 @@ function apiUpdateBookingFromLog(editPayload) {
     const rawSupervisor = String(editPayload.supervisor || '').trim();
     const matchedSup = rawSupervisor ? findSupervisorDirectoryEntry_(rawSupervisor, readSupervisorsDirectory_()) : null;
     const supervisor = matchedSup ? matchedSup.displayName : rawSupervisor;
+    const hasPrepField = Object.prototype.hasOwnProperty.call(editPayload, 'prepAssignee');
+    const rawPrepAssignee = String(editPayload.prepAssignee || '').trim();
+    const matchedPrep = rawPrepAssignee ? findSupervisorDirectoryEntry_(rawPrepAssignee, readSupervisorsDirectory_()) : null;
+    const prepAssignee = matchedPrep ? matchedPrep.displayName : rawPrepAssignee;
     const feedback = String(editPayload.feedback || '');
     const equipment = Array.isArray(editPayload.equipment) ? editPayload.equipment : [];
     const chemicals = Array.isArray(editPayload.chemicals) ? editPayload.chemicals : [];
@@ -1260,6 +1264,14 @@ function apiUpdateBookingFromLog(editPayload) {
         finalChemsJson
       ]]);
       queueSheet.getRange(targetRow, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(feedback));
+      const prevOpsMap = (bookingId && typeof readBookingOpsMap_ === 'function') ? readBookingOpsMap_(backendSS) : {};
+      const prevPrep = (bookingId && prevOpsMap[bookingId]) ? String(prevOpsMap[bookingId].prepAssignee || '').trim() : '';
+      if (hasPrepField && bookingId && typeof upsertBookingOpsRow_ === 'function') {
+        upsertBookingOpsRow_(backendSS, bookingId, {
+          prepAssignee: prepAssignee,
+          updatedBy: email
+        });
+      }
       rebuildScheduleSlotRow_(existingRec.date, period);
       SpreadsheetApp.flush();
 
@@ -1290,6 +1302,9 @@ function apiUpdateBookingFromLog(editPayload) {
       if (prevStatus !== status) changes.push({ label: 'Approval Status', fromVal: prevStatus || '-', toVal: status });
       if (prevRoom !== labRoom) changes.push({ label: 'Assigned Lab Room', fromVal: prevRoom || '-', toVal: labRoom });
       if (prevSup !== supervisor) changes.push({ label: 'Assigned Supervisor', fromVal: prevSup || '-', toVal: supervisor });
+      if (hasPrepField && prevPrep !== prepAssignee) {
+        changes.push({ label: 'Assigned Prep', fromVal: prevPrep || '(Same as Supervisor)', toVal: prepAssignee || '(Same as Supervisor)' });
+      }
       if ((prevFeedback || '') !== feedback) changes.push({ label: 'Feedback / Comments', fromVal: prevFeedback || '-', toVal: feedback });
       const oldEqStr = summarizeItemsList_(prevEquip, false);
       const newEqStr = summarizeItemsList_(equipment, false);
@@ -1333,8 +1348,17 @@ function apiUpdateBookingFromLog(editPayload) {
         Logger.log('[Router] Staff edit log warning: ' + logErr.message);
       }
 
+      if (typeof recordStaffActivityAudit_ === 'function') {
+        recordStaffActivityAudit_(backendSS, {
+          actorEmail: email,
+          action: 'STAFF_EDIT',
+          targetId: bookingId || ('ROW_' + targetRow),
+          before: { status: prevStatus, labRoom: prevRoom, supervisor: prevSup, prepAssignee: prevPrep },
+          after: { status: status, labRoom: labRoom, supervisor: supervisor, prepAssignee: hasPrepField ? prepAssignee : prevPrep }
+        });
+      }
       recordUsageStat_('STAFF_EDIT', projectName, `${bookingId} updated`, roleInfo.role, email);
-      return { bookingId: bookingId };
+      return { bookingId: bookingId, prepAssignee: hasPrepField ? prepAssignee : prevPrep };
     });
     return { data: out, message: 'Booking updated successfully.' };
   }, false);
@@ -2516,6 +2540,18 @@ function apiUpdateEquipmentCondition(payload) {
     const unavailableQty = Math.max(0, Math.floor(Number(payload.unavailableQty) || 0));
     const lastInspectedDate = String(payload.lastInspectedDate || Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd')).trim();
     const maintenanceNotes = String(payload.maintenanceNotes || '').trim().slice(0, 1000);
+    const maintenanceStartDate = String(payload.maintenanceStartDate || '').trim();
+    const maintenanceEndDate = String(payload.maintenanceEndDate || '').trim();
+    const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (maintenanceStartDate && !isoDateRe.test(maintenanceStartDate)) {
+      throw new Error('VALIDATION_ERROR: Maintenance Start Date must be in yyyy-MM-dd format');
+    }
+    if (maintenanceEndDate && !isoDateRe.test(maintenanceEndDate)) {
+      throw new Error('VALIDATION_ERROR: Maintenance End Date must be in yyyy-MM-dd format');
+    }
+    if (maintenanceStartDate && maintenanceEndDate && maintenanceEndDate < maintenanceStartDate) {
+      throw new Error('VALIDATION_ERROR: Maintenance End Date must be on or after Start Date');
+    }
 
     return withScriptLock_(15000, () => {
       const studentSS = getStudentSS_();
@@ -2542,7 +2578,9 @@ function apiUpdateEquipmentCondition(payload) {
         conditionStatus: ['conditionstatus', 'condition status'],
         unavailableQty: ['unavailableqty', 'unavailable qty'],
         lastInspectedDate: ['lastinspecteddate', 'last inspected date'],
-        maintenanceNotes: ['maintenancenotes', 'maintenance notes']
+        maintenanceNotes: ['maintenancenotes', 'maintenance notes'],
+        maintenanceStartDate: ['maintenancestartdate', 'maintenance start date'],
+        maintenanceEndDate: ['maintenanceenddate', 'maintenance end date']
       });
 
       let targetRow = -1;
@@ -2559,7 +2597,9 @@ function apiUpdateEquipmentCondition(payload) {
             conditionStatus: String(fullData[i][condCols.conditionStatus] || ''),
             unavailableQty: Number(fullData[i][condCols.unavailableQty]) || 0,
             lastInspectedDate: formatCellDateIso_(fullData[i][condCols.lastInspectedDate]),
-            maintenanceNotes: String(fullData[i][condCols.maintenanceNotes] || '')
+            maintenanceNotes: String(fullData[i][condCols.maintenanceNotes] || ''),
+            maintenanceStartDate: formatCellDateIso_(fullData[i][condCols.maintenanceStartDate]),
+            maintenanceEndDate: formatCellDateIso_(fullData[i][condCols.maintenanceEndDate])
           };
           break;
         }
@@ -2572,10 +2612,14 @@ function apiUpdateEquipmentCondition(payload) {
       invSheet.getRange(targetRow, condCols.unavailableQty + 1).setValue(unavailableQty);
       invSheet.getRange(targetRow, condCols.lastInspectedDate + 1).setValue(sanitizeFormulaCell_(lastInspectedDate));
       invSheet.getRange(targetRow, condCols.maintenanceNotes + 1).setValue(sanitizeFormulaCell_(maintenanceNotes));
+      invSheet.getRange(targetRow, condCols.maintenanceStartDate + 1).setValue(sanitizeFormulaCell_(maintenanceStartDate));
+      invSheet.getRange(targetRow, condCols.maintenanceEndDate + 1).setValue(sanitizeFormulaCell_(maintenanceEndDate));
       SpreadsheetApp.flush();
-      invalidateInventoryCache_();
+      if (typeof invalidateLabInventoryCache_ === 'function') {
+        invalidateLabInventoryCache_();
+      }
 
-      const afterState = { conditionStatus, unavailableQty, lastInspectedDate, maintenanceNotes };
+      const afterState = { conditionStatus, unavailableQty, lastInspectedDate, maintenanceNotes, maintenanceStartDate, maintenanceEndDate };
       recordStaffActivityAudit_(backendSS, {
         actorEmail: email,
         action: 'EQUIPMENT_CONDITION_UPDATE',

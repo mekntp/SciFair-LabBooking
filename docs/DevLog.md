@@ -1,6 +1,16 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.6.0`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.6.1b`.
+
+---
+
+## 2026-12-19 — `v3.6.1b`: Post-QA Bug Fixes, Deselectable Pill UX, Multi-Day Equipment Maintenance & Smart Next-Bookable-Week
+- **Root Causes Diagnosed & Fixed:**
+  1. **Empty Equipment Condition Dropdown + Save Bug (B1):** `getEquipmentInventoryList()` checked `APP_DATA.inventory.equipment` instead of filtering the flat `APP_DATA.inventory` array (`category === 'equipment'`); `saveEquipmentCondition()` passed callbacks to Promise-based `callServer()`; and `apiUpdateEquipmentCondition()` called nonexistent `invalidateInventoryCache_()` instead of `invalidateLabInventoryCache_()`. Added non-destructive `MaintenanceStartDate` / `MaintenanceEndDate` (`yyyy-MM-dd`) date-only window support in `computeEffectiveEquipmentStock_()` / `getAvailableStockForSlot_()`.
+  2. **Review Modal Prep Pills & Chat Card Fix (B2):** Replaced `#revPrepAssignee` dropdown with `#revPrepRadios` + `#revPrepTeacher` mirroring Supervisor until manually changed, and added click-again deselection across Room, Supervisor, and Prep pills. Fixed `finalizeBookingStatusChange_()` to forward `prepAssignee` + `actionTimestamp` into `dispatchBookingDecisionNotification_()`, and fixed `buildSpaceStatusCardOpts_()` where `resolveMessageTemplate_()` returned an object instead of `.body` string.
+  3. **Booking Logs Prep Edit (B3):** Added `#editBookingPrep` in `#editBookingModal` and persisted edits to `Backend!BookingOps` (`upsertBookingOpsRow_()`) + `StaffActivityAudit` inside `apiUpdateBookingFromLog()`, preserving `Backend!Queue` at strictly 26 columns (`A–Z`).
+  4. **Silent Chemical Prep Edit Button (B4):** `#chemPrepEditModal` used undefined `.modal-overlay` instead of `.modal-backdrop` from `Styles.html`, causing the modal to unhide inline off-screen at the bottom of the tab. Switched to `.modal-backdrop` with backdrop click-to-close and hardened `findChemPrepBatchById()`.
+  5. **Multi-Week Break Calendar Jump (B5):** `Script_State.html` passed nonexistent `data.availableDates` to `getActiveSchoolWeekMonday()`, causing it to fall back to a `+7d` weekend-only jump. Added `findFirstNextBookableDate()` + `hasOpenSlotOnDate()` scanning `getAllowedBookableDates()` / `APP_DATA.sortedDates` so Weekly View and Daily View land directly on the first eligible open school week across multi-week breaks.
 
 ---
 

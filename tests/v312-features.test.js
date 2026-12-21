@@ -631,6 +631,7 @@ function runV312Tests() {
       navigator: { userAgent: 'Mozilla/5.0', platform: 'Win32', maxTouchPoints: 0 },
       document: {
         getElementById: makeEl,
+        querySelector: () => null,
         querySelectorAll: () => [],
         createElement: (tag) => makeEl(`__${tag}_${Math.random()}`),
         addEventListener: () => {},

@@ -59,6 +59,31 @@
     return totalOpen;
   }
 
+  function hasOpenSlotOnDate(dateStr) {
+    if (!dateStr || typeof APP_DATA === 'undefined' || !APP_DATA) return false;
+    const meta = APP_DATA.dateMetaMap ? APP_DATA.dateMetaMap[dateStr] : null;
+    if (!meta) return false;
+    const periods = Array.isArray(meta.periods) ? meta.periods : [];
+    if (periods.length === 0) return false;
+    const hasRooms = Array.isArray(APP_DATA.rooms) && APP_DATA.rooms.length > 0;
+    if (!hasRooms) return true;
+    const isAdmin = (typeof effectiveIsTalt === 'function') ? effectiveIsTalt() : false;
+    const isObs = (typeof isObserverView === 'function') ? isObserverView() : false;
+    const projSel = (typeof document !== 'undefined') ? document.getElementById('projectSelect') : null;
+    const currentProj = (!isObs && !isAdmin && APP_DATA.projects && APP_DATA.projects.length > 0 && projSel && projSel.value !== '')
+      ? APP_DATA.projects[projSel.value]
+      : null;
+
+    return periods.some(function(periodLabel) {
+      const baseP = String(periodLabel || '').startsWith('P8') ? 'P8' : String(periodLabel || '').trim();
+      if (!baseP) return false;
+      if (currentProj && currentProj.allowedLunch && baseP !== currentProj.allowedLunch && baseP !== 'P8') {
+        return false;
+      }
+      return getPeriodCapacitySummary(dateStr, baseP) > 0;
+    });
+  }
+
   function isBookingForCurrentTeam(booking) {
     if (!booking || effectiveIsTalt() || isObserverView()) return false;
     const projSel = document.getElementById('projectSelect');
@@ -94,7 +119,7 @@
       grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"><\/div><div>Loading current week...<\/div><\/div>';
     }
     const runJump = function() {
-      WEEK_START_DATE = getActiveSchoolWeekMonday(APP_DATA.todayStr, APP_DATA.availableDates);
+      WEEK_START_DATE = getActiveSchoolWeekMonday(APP_DATA.todayStr);
       renderWeekCalendar();
     };
     if (typeof setTimeout === 'function') setTimeout(runJump, 80);
@@ -273,7 +298,9 @@
       ? APP_DATA.allSchoolDates
       : (APP_DATA.sortedDates || []);
     if (allDates.length === 0) return;
-    const target = (APP_DATA.todayStr && allDates.find(d => d >= APP_DATA.todayStr)) || allDates[allDates.length - 1];
+    const target = (APP_DATA.todayStr && typeof findFirstNextBookableDate === 'function' ? findFirstNextBookableDate(APP_DATA.todayStr) : '') ||
+      (APP_DATA.todayStr && allDates.find(d => d >= APP_DATA.todayStr)) ||
+      allDates[allDates.length - 1];
     if (target) {
       calDateSel.value = target;
       renderCalendarGrid();
