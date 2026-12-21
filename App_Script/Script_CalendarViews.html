@@ -577,7 +577,7 @@
     const prepAckName = booking.prepAckBy ? (getSupervisorDisplayName(booking.prepAckBy) || booking.prepAckBy) : prepLabel;
     const supAckName = booking.superviseAckBy ? (getSupervisorDisplayName(booking.superviseAckBy) || booking.superviseAckBy) : supDisplay;
     const supAckHtml = (isStaffDetail && (supDisplay || prepLabel))
-      ? ("\n        <div class=\"detail-row\"><strong>Acknowledgment:<\/strong><span style=\"display:flex; gap:6px; flex-wrap:wrap;\">" +
+      ? ("\n        <div class=\"detail-row\"><strong>Acknowledgment:<\/strong><span style=\"display:flex; flex-direction:column; gap:6px; align-items:flex-start;\">" +
           ("<span class=\"badge-chip\" style=\"" + (booking.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Prep: " + (booking.prepAckAt ? ('Acknowledged by ' + escapeHtml(prepAckName)) : ('Pending (' + escapeHtml(prepLabel || 'Unassigned') + ')')) + "<\/span>") +
           ("<span class=\"badge-chip\" style=\"" + (booking.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Supervise: " + (booking.superviseAckAt ? ('Acknowledged by ' + escapeHtml(supAckName)) : ('Pending (' + escapeHtml(supDisplay || 'Unassigned') + ')')) + "<\/span>") +
         "<\/span><\/div>")
