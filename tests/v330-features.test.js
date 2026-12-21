@@ -261,7 +261,7 @@ function createV330Env(options = {}) {
     assert.strictEqual(h.elements['activeProjectDropdown'].classList.contains('hidden'), true);
   });
 
-  test('TC-V330B-04', 'Zero native alert/confirm in HTML partials; long-dwell showToast (>=7500ms), showConfirmModal, callServer & withButtonLock', () => {
+  test('TC-V330B-04', 'Zero native alert/confirm in HTML partials; tiered showToast (>=4500ms info/success, >=8000ms warn/error), showConfirmModal, callServer & withButtonLock', () => {
     const htmlFiles = fs.readdirSync(APP_SCRIPT_DIR).filter(f => f.endsWith('.html'));
     const nativeCalls = [];
     for (const f of htmlFiles) {
@@ -275,7 +275,7 @@ function createV330Env(options = {}) {
     }
     assert.deepStrictEqual(nativeCalls, [], 'Native browser alert/confirm calls found: ' + nativeCalls.join(', '));
 
-    // Verify long-dwell toast enforces minimum >= 7500ms & includes close button
+    // Verify tiered toast dwell enforces >= 4500ms for info/success and >= 8000ms for warn/error
     const recordedTimers = [];
     const h = createClientDomHarness({
       setTimeout: (fn, ms) => {
@@ -285,7 +285,10 @@ function createV330Env(options = {}) {
     });
     const toastEl = h.clientCtx.showToast('Saved cleanly!', 'success', 2000);
     assert(toastEl, 'Toast DOM element created');
-    assert(recordedTimers.some(ms => ms >= 7500), 'Toast duration must enforce >= 7500ms');
+    assert(recordedTimers.some(ms => ms >= 4500), 'Success toast duration must enforce >= 4500ms');
+    const warnToastEl = h.clientCtx.showToast('Room cap warning!', 'warn', 2000);
+    assert(warnToastEl, 'Warn toast DOM element created');
+    assert(recordedTimers.some(ms => ms >= 8000), 'Warn/error toast duration must enforce >= 8000ms');
 
     // Verify in-app confirmation dialog opens & resolves cleanly
     const pConfirm = h.clientCtx.showConfirmModal('Override Room Cap?', 'Confirm override', { isConfirm: true });

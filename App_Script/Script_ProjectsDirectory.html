@@ -518,10 +518,10 @@
         if (!res || !res.ok || !res.data) {
           const msg = (res && res.message) ? res.message : 'Unable to load Projects Directory.';
           if (errorBox) {
-            errorBox.textContent = msg;
+            errorBox.innerHTML = '<div class="empty-state-cta"><span>' + escapeHtml(msg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadProjectsDirectory({ forceRefresh: true })">\u21bb Retry<\/button><\/div>';
             if (errorBox.classList) errorBox.classList.remove('hidden');
           }
-          if (typeof showToast === 'function') showToast(msg, 'error', 6000);
+          if (typeof showToast === 'function') showToast(msg, 'error');
           return false;
         }
 
@@ -543,7 +543,7 @@
         if (loadingBox && loadingBox.classList) loadingBox.classList.add('hidden');
         const msg = (err && err.message) ? err.message : 'Server error loading Projects Directory.';
         if (errorBox) {
-          errorBox.textContent = msg;
+          errorBox.innerHTML = '<div class="empty-state-cta"><span>' + escapeHtml(msg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadProjectsDirectory({ forceRefresh: true })">\u21bb Retry<\/button><\/div>';
           if (errorBox.classList) errorBox.classList.remove('hidden');
         }
         return false;

@@ -41,18 +41,24 @@
       renderAdminMessageTemplates();
       return;
     }
-    if (box) box.textContent = 'Loading message templates...';
+    if (box) {
+      box.innerHTML = (typeof buildSkeletonRowsHtml === 'function')
+        ? buildSkeletonRowsHtml(3)
+        : 'Loading message templates...';
+    }
     callServer('apiGetMessageTemplates')
       .then(function(res) {
         if (res && res.ok && res.data && Array.isArray(res.data.templates)) {
           window.ADMIN_MESSAGE_TEMPLATES = res.data.templates;
           renderAdminMessageTemplates();
         } else {
-          if (box) box.textContent = (res && res.message) || 'Failed to load message templates.';
+          var errText = (res && res.message) || 'Failed to load message templates.';
+          if (box) box.innerHTML = '<div class="review-section-card empty-state-cta"><span>' + escapeHtml(errText) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadAdminMessageTemplates(true)">\u21bb Retry<\/button><\/div>';
         }
       })
       .catch(function(err) {
-        if (box) box.textContent = (err && err.message) || 'Server error loading templates.';
+        var errText = (err && err.message) || 'Server error loading templates.';
+        if (box) box.innerHTML = '<div class="review-section-card empty-state-cta"><span>' + escapeHtml(errText) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadAdminMessageTemplates(true)">\u21bb Retry<\/button><\/div>';
       });
   }
 
@@ -69,7 +75,10 @@
       return chFilter === 'ALL' || String(t.channel || '') === chFilter;
     });
     if (items.length === 0) {
-      box.innerHTML = '<div class="review-section-card" style="text-align:center; color:#64748b; padding:20px;">No message templates match this filter.<\/div>';
+      var resetTplBtn = chFilter !== 'ALL'
+        ? '<button type="button" class="btn btn-secondary btn-compact" onclick="var f=document.getElementById(\'adminTemplatesChannelFilter\');if(f){f.value=\'ALL\';}renderAdminMessageTemplates();">Reset Filters<\/button>'
+        : '';
+      box.innerHTML = '<div class="review-section-card empty-state-cta"><span>No message templates match this filter.<\/span>' + resetTplBtn + '<\/div>';
       return;
     }
     box.innerHTML = items.map(function(t) {

@@ -1,6 +1,14 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.0a`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.0b`.
+
+---
+
+## 2026-12-22 — `v3.7.0b`: Phase C Draft — UX Overhaul Pass 2 (Dense Work Surfaces, Perceived Speed, Bell Deep-Links & Button/Checkbox Normalization)
+- **Booking Form Ergonomics & Full Draft Parity (C1):** Relocated `#chemHazcardSuggestBanner` inside `#chemSectionWrap` with reactive `refreshChemHazcardSuggestBanner()` on row add/edit/remove and an explicit **"✨ Apply Suggestions"** CTA (`applyAllChemHazcardSuggestions()`) that prefills both Chemical Hazards and Waste Disposal without breaking legacy `applyHazcardRiskAutoSuggest(meta)` behavior. Added sticky `#bookingSectionJumper` with `highlightInvalidBookingSection()` on validation failure, auto-collapsed `#projectTemplateBar` when a team has 0 templates, replaced `<br><br>` spacers with `.form-section-card`, and persisted `riskAssessment`, `sessionGroup`, and `overnightHold` in localStorage auto-save drafts.
+- **Dense Staff Surfaces & Responsive Cards (C2):** Split `ChemicalPrep.html` into `Prep Batches` and `Day-of Operations` sub-views (`switchChemPrepSubTab()`), wrapped split breakdown tables in `<details class="chem-split-details">` with `@media print` auto-expand so printouts never clip, added `< 768px` CSS card layouts (`data-label`) for **Approval Queue** and **Booking Logs**, and moved the **My Bookings** progress tracker into a dedicated `colspan="6"` sub-row (`.my-booking-tracker-row`).
+- **Perceived Speed, Bell Deep-Links & Skeletons (C3):** Eliminated the artificial 80ms `setTimeout` spinner flash in `changeWeek()`/`jumpToCurrentWeek()`, preserved `TAB_SCROLL_POS[tabId]` across `switchTab()`, tiered `showToast()` dwell (`4500ms` info/success vs `8000–8500ms` warn/error), auto-fetched unread notifications in `initForm()` with `openNotificationDeepLink()` opening the target booking's modal directly, and added pure-CSS `.skeleton` shimmer rows + inline `Retry`/`Reset Filters` CTAs across lazy-loaded tabs.
+- **Root-Cause Button & Checkbox Normalization:** `<a class="btn">` previously rendered taller than `<button class="btn">` (`60px` vs `44px`) because anchors default to `box-sizing: content-box` while buttons default to `border-box`. Adding `box-sizing: border-box; line-height: 1.2; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;` on `.btn` and removing stray inline padding/min-height overrides aligned every button uniformly. Excluding checkboxes/radios from the global `input { width: 100%; min-height: 44px; }` rule and adding a canonical 18×18px `input[type="checkbox"]` rule (while keeping `.stealth-pill input[type="checkbox"]` at `0x0` and touch `min-height: 44px` on `<label>` wrappers) standardized every checkbox across the app.
 
 ---
 

@@ -9,7 +9,7 @@
       <div class="prjdir-sync-strip">
         <span id="prjDirCountSummary" aria-live="polite">Showing 0 of 0 projects</span>
         <span id="prjDirSyncLabel">• Not synced yet</span>
-        <button type="button" id="prjDirRefreshBtn" class="btn btn-secondary" style="min-height:44px;">↻ Refresh</button>
+        <button type="button" id="prjDirRefreshBtn" class="btn btn-secondary">↻ Refresh</button>
       </div>
     </div>
 
@@ -56,14 +56,25 @@
           <input type="checkbox" id="prjDirToggleDuplicates"> Duplicates Only
         </label>
       </div>
-      <button type="button" id="prjDirResetBtn" class="btn btn-secondary" style="min-height:44px;">Reset Filters</button>
+      <button type="button" id="prjDirResetBtn" class="btn btn-secondary">Reset Filters</button>
     </div>
   </div>
 
   <div id="prjDirWarningsBox" class="prjdir-warnings hidden" role="status"></div>
-  <div id="prjDirLoadingBox" class="prjdir-state-box hidden" role="status">Loading projects directory from Workbook A...</div>
+  <div id="prjDirLoadingBox" class="prjdir-state-box hidden" role="status">
+    <div class="skeleton-wrap" aria-label="Loading projects directory">
+      <div class="skeleton-row"><span class="skeleton skeleton-line-lg"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line-sm"></span></div>
+      <div class="skeleton-row"><span class="skeleton skeleton-line-lg"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line-sm"></span></div>
+      <div class="skeleton-row"><span class="skeleton skeleton-line-lg"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line-sm"></span></div>
+    </div>
+  </div>
   <div id="prjDirErrorBox" class="prjdir-state-box hidden" role="alert"></div>
-  <div id="prjDirEmptyBox" class="prjdir-state-box hidden">No projects match your current filters.</div>
+  <div id="prjDirEmptyBox" class="prjdir-state-box hidden">
+    <div class="empty-state-cta">
+      <span>No projects match your current filters.</span>
+      <button type="button" class="btn btn-secondary btn-compact" onclick="resetProjectsDirectoryFilters()">Reset Filters</button>
+    </div>
+  </div>
 
   <div id="prjDirTableWrap" class="prjdir-table-wrap hidden">
     <table class="prjdir-table" id="prjDirTable">
@@ -89,9 +100,9 @@
   <div id="prjDirCardList" class="prjdir-card-list hidden"></div>
 
   <div id="prjDirPagination" class="prjdir-pagination hidden">
-    <button type="button" id="prjDirPrevBtn" class="btn btn-secondary" style="min-height:44px;">← Previous</button>
+    <button type="button" id="prjDirPrevBtn" class="btn btn-secondary">← Previous</button>
     <span id="prjDirPageLabel" style="font-size:12.5px; font-weight:600; color:#334155;">Page 1 of 1</span>
-    <button type="button" id="prjDirNextBtn" class="btn btn-secondary" style="min-height:44px;">Next →</button>
+    <button type="button" id="prjDirNextBtn" class="btn btn-secondary">Next →</button>
   </div>
 
   <div id="prjDirCopyModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="prjDirCopyModalTitle" style="position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;">
@@ -100,7 +111,7 @@
       <p style="margin:0 0 10px 0; font-size:12.5px; color:#475569;">Select and copy the deduplicated email addresses below:</p>
       <textarea id="prjDirCopyTextarea" readonly rows="4" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace; font-size:12px;"></textarea>
       <div style="display:flex; justify-content:flex-end; margin-top:12px;">
-        <button type="button" id="prjDirCopyCloseBtn" class="btn btn-secondary" style="min-height:44px;">Close</button>
+        <button type="button" id="prjDirCopyCloseBtn" class="btn btn-secondary">Close</button>
       </div>
     </div>
   </div>

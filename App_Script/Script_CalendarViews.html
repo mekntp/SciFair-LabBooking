@@ -99,31 +99,16 @@
     );
   }
 
-  // --- 1. Weekly 5-Day School Calendar View ---
+  // --- 1. Weekly 5-Day School Calendar View (Synchronous in-memory navigation, v3.7.0b) ---
   function changeWeek(daysDelta) {
-    const grid = document.getElementById('weekGridContainer');
-    if (grid) {
-      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"><\/div><div>Loading week schedule...<\/div><\/div>';
-    }
-    const runRender = function() {
-      WEEK_START_DATE = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + daysDelta);
-      renderWeekCalendar();
-    };
-    if (typeof setTimeout === 'function') setTimeout(runRender, 80);
-    else runRender();
+    if (!WEEK_START_DATE) return;
+    WEEK_START_DATE = new Date(WEEK_START_DATE.getFullYear(), WEEK_START_DATE.getMonth(), WEEK_START_DATE.getDate() + daysDelta);
+    renderWeekCalendar();
   }
 
   function jumpToCurrentWeek() {
-    const grid = document.getElementById('weekGridContainer');
-    if (grid) {
-      grid.innerHTML = '<div class="grid-loader-placeholder"><div class="spinner"><\/div><div>Loading current week...<\/div><\/div>';
-    }
-    const runJump = function() {
-      WEEK_START_DATE = getActiveSchoolWeekMonday(APP_DATA.todayStr);
-      renderWeekCalendar();
-    };
-    if (typeof setTimeout === 'function') setTimeout(runJump, 80);
-    else runJump();
+    WEEK_START_DATE = getActiveSchoolWeekMonday(APP_DATA.todayStr);
+    renderWeekCalendar();
   }
 
   function renderWeekCalendar() {
@@ -1132,7 +1117,11 @@
     });
 
     if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b; padding:18px;">No bookings found for your project(s).<\/td><\/tr>';
+      const hasMyFilter = Boolean(statusF || q);
+      const resetMyBtn = hasMyFilter
+        ? '<div><button type="button" class="btn btn-secondary btn-compact" onclick="resetMyBookingsFilters()">Reset Filters<\/button><\/div>'
+        : '';
+      tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state-cta"><span>No bookings found for your project(s).<\/span>' + resetMyBtn + '<\/div><\/td><\/tr>';
       return;
     }
 
@@ -1145,7 +1134,15 @@
       const btnText = r.status === 'NEEDS CLARIFICATION' ? 'Answer Clarify' : 'View Details';
       const btnCls = r.status === 'NEEDS CLARIFICATION' ? 'btn btn-warn' : 'btn btn-secondary';
       const trackerHtml = buildBookingProgressTrackerHtml(r);
-      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "<\/td>\n        <td><strong>" + (escapeHtml(r.projectName)) + "<\/strong>" + (trackerHtml) + "<\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-tag " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + " btn-compact\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>");
+      return ("<tr>\n        <td><strong>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/strong><br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(r.period)) + "<\/span><\/td>\n        <td>" + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + "<\/td>\n        <td><strong>" + (escapeHtml(r.projectName)) + "<\/strong><\/td>\n        <td>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<br><span style=\"font-size:12px; color:#475569;\">" + (escapeHtml(supDisp || 'Unassigned')) + "<\/span><\/td>\n        <td><span class=\"status-tag " + (badgeCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n        <td>\n          <div style=\"display:flex; gap:5px; flex-wrap:wrap;\">\n            <button type=\"button\" class=\"" + (btnCls) + " btn-compact\" onclick=\"openMyBookingDetail(" + (Number(r.rowNum)) + ")\">" + (btnText) + "<\/button>\n            <button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"duplicateBookingToForm(" + (Number(r.rowNum)) + ")\" title=\"Copy items & procedure to a new booking\">\ud83d\udcd1 Book Again<\/button>\n          <\/div>\n        <\/td>\n      <\/tr>\n      <tr class=\"my-booking-tracker-row\"><td colspan=\"6\">" + (trackerHtml) + "<\/td><\/tr>");
     }).join('');
+  }
+
+  function resetMyBookingsFilters() {
+    var statusEl = document.getElementById('myBookingsStatusFilter');
+    var searchEl = document.getElementById('myBookingsSearch');
+    if (statusEl) statusEl.value = '';
+    if (searchEl) searchEl.value = '';
+    renderMyBookings();
   }
 </script>

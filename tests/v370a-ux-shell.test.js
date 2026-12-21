@@ -5,7 +5,7 @@
  *   - TC-V370A-01: CSS Tokens, 12 Missing Primitives, Contrast, Reduced Motion, ProjectsDirectory <style> removal & 3 aria-labelledby fixes
  *   - TC-V370A-02: Grouped Staff/Admin Navigation (all 13 nav*Btn IDs + 4 badge spans, Student 4 flat tabs, Observer 5 read-only views, Staff/Admin dropdowns)
  *   - TC-V370A-03: Tall Staff Modals (sticky header/footer, explicit Prep assignment, single-step Edit-and-Notify, equipCond auto-disable, focus-restore + Escape overlays), iPad (#blockWeekGrid scroll), BookingLogs heading/labels & HtmlService safety
- *   - TC-V370A-04: Acknowledgment Pills display 👌 right after acknowledged TALT staff name (Prep & Supervise) while keeping pending pills distinct without 👌; APP_VERSION synced to v3.7.0a
+ *   - TC-V370A-04: Acknowledgment Pills display 👌 right after acknowledged TALT staff name (Prep & Supervise) while keeping pending pills distinct without 👌; APP_VERSION synced across 00_Config.js & Footer.html
  */
 const fs = require('fs');
 const path = require('path');
@@ -219,11 +219,12 @@ test('TC-V370A-03', 'Sticky modal headers/footers, single-step Edit-and-Notify, 
   });
 });
 
-test('TC-V370A-04', 'Acknowledgment pills display 👌 right after acknowledged TALT staff name (Prep & Supervise) while pending pills omit 👌; APP_VERSION is v3.7.0a', () => {
+test('TC-V370A-04', 'Acknowledgment pills display 👌 right after acknowledged TALT staff name (Prep & Supervise) while pending pills omit 👌; APP_VERSION stays synced across Config & Footer', () => {
   const configJs = fs.readFileSync(path.join(APP_SCRIPT_DIR, '00_Config.js'), 'utf8');
   const footerHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Footer.html'), 'utf8');
-  assert(configJs.includes("APP_VERSION: 'v3.7.0a'"), '00_Config.js APP_VERSION must be v3.7.0a');
-  assert(footerHtml.includes("'v3.7.0a'"), 'Footer.html fallback version must be v3.7.0a');
+  const verMatch = configJs.match(/APP_VERSION:\s*'(v3\.7\.\d+[a-z]?)'/);
+  assert(verMatch && verMatch[1], '00_Config.js APP_VERSION must be v3.7.x');
+  assert(footerHtml.includes(`'${verMatch[1]}'`), `Footer.html fallback version must match ${verMatch[1]}`);
 
   // Dynamic verification in Client VM for Slot Detail Modal & Staff Dashboard & Booking Logs
   const h = createClientDomHarness();

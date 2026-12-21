@@ -138,7 +138,7 @@
   }
 
   label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 5px; color: #334155; }
-  input, select, textarea {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
     width: 100%;
     padding: 9px 12px;
     min-height: 44px;
@@ -151,6 +151,18 @@
     outline: none;
     touch-action: manipulation;
     transition: border-color 0.15s;
+  }
+  input[type="checkbox"] {
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    padding: 0 !important;
+    margin: 0;
+    flex-shrink: 0;
+    vertical-align: middle;
+    accent-color: var(--color-primary, #0f3d68);
+    cursor: pointer;
   }
   textarea { min-height: auto; }
   input:focus, select:focus, textarea:focus {
@@ -165,7 +177,7 @@
 
   /* Prevent iPadOS / iOS Safari & Chrome auto-zoom on form input focus */
   @media (max-width: 1024px), (pointer: coarse) {
-    input, select, textarea {
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea {
       font-size: 16px !important;
     }
   }
@@ -184,18 +196,24 @@
   th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; font-size: 13px; vertical-align: top; }
   th { background: #f8fafc; font-weight: 700; color: #1e293b; }
 
-  /* Buttons */
+  /* Buttons — Normalized box-sizing & uniform height across <button class="btn"> and <a class="btn"> */
   .btn {
+    box-sizing: border-box;
     padding: 8px 14px;
     min-height: 44px;
+    line-height: 1.2;
     border: none;
     border-radius: 6px;
     cursor: pointer;
+    font-family: inherit;
     font-weight: 600;
     font-size: 13px;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
+    text-decoration: none;
+    vertical-align: middle;
     touch-action: manipulation;
     -webkit-appearance: none;
     -webkit-tap-highlight-color: transparent;
@@ -204,13 +222,13 @@
   .btn:disabled { opacity: 0.6; cursor: not-allowed; }
   .btn-primary { background: #0f3d68; color: #fff; }
   .btn-primary:hover:not(:disabled) { background: #164e83; }
-  .btn-success { background: #15803d; color: #fff; padding: 8px 12px; min-height: 44px; font-size: 12px; }
+  .btn-success { background: #15803d; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
   .btn-success:hover:not(:disabled) { background: #166534; }
-  .btn-warn { background: #d97706; color: #fff; padding: 8px 12px; min-height: 44px; font-size: 12px; }
+  .btn-warn { background: #d97706; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
   .btn-warn:hover:not(:disabled) { background: #b45309; }
-  .btn-danger { background: #dc2626; color: #fff; padding: 8px 12px; min-height: 44px; font-size: 12px; }
+  .btn-danger { background: #dc2626; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
   .btn-danger:hover:not(:disabled) { background: #b91c1c; }
-  .btn-secondary { background: #475569; color: #fff; font-size: 12px; padding: 8px 13px; min-height: 44px; }
+  .btn-secondary { background: #475569; color: #fff; font-size: 12.5px; padding: 8px 14px; min-height: 44px; }
   .btn-secondary:hover:not(:disabled) { background: #334155; }
 
   /* Single-Click Radio Pills for Approval Queue */
@@ -417,9 +435,6 @@
     margin-bottom: 4px;
   }
   .rev-clarify-check-label input[type="checkbox"] {
-    width: 17px !important;
-    height: 17px !important;
-    min-height: 17px !important;
     margin: 0;
   }
 
@@ -511,11 +526,13 @@
   /* Modal Confirmation Checkbox Row */
   .confirm-check-row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
+    min-height: 44px;
+    box-sizing: border-box;
     background: #fffbeb;
     border: 1px solid #fde68a;
-    padding: 12px;
+    padding: 8px 12px;
     border-radius: 8px;
     cursor: pointer;
     margin-top: 10px;
@@ -523,12 +540,7 @@
     color: #78350f;
   }
   .confirm-check-row input[type="checkbox"] {
-    width: 20px !important;
-    height: 20px !important;
-    min-height: 20px !important;
-    flex-shrink: 0;
-    margin-top: 2px;
-    cursor: pointer;
+    margin: 0;
   }
 
   .badge {
@@ -1772,6 +1784,8 @@
     opacity: 0;
     width: 0 !important;
     height: 0 !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
     pointer-events: none;
   }
   .stealth-pill span {
@@ -2351,9 +2365,344 @@
     outline: 3px solid #2563eb;
     outline-offset: 2px;
   }
+  /* v3.7.0b: Phase C — Booking Form Cards, Sticky Section Jumper, Chem Prep Sub-Tabs, Mobile Cards, Skeletons & Print Rules */
+  .booking-section-jumper {
+    position: sticky;
+    top: 6px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(6px);
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 8px 10px;
+    margin-bottom: 14px;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+  }
+  .section-jump-label {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #475569;
+    margin-right: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .section-jump-pill {
+    box-sizing: border-box;
+    min-height: 36px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #1e293b;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s ease;
+  }
+  .section-jump-pill:hover {
+    background: #e2e8f0;
+    border-color: #94a3b8;
+  }
+  .section-jump-pill.active {
+    background: #0f3d68;
+    border-color: #0f3d68;
+    color: #ffffff;
+  }
+  .section-jump-pill.section-has-error {
+    background: #fef2f2;
+    border-color: #dc2626;
+    color: #b91c1c;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18);
+  }
+  .form-section-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    scroll-margin-top: 72px;
+  }
+  .form-section-card.section-has-error {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
+  }
+  .template-bar-wrap {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 14px;
+  }
+  .template-bar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .template-bar-toggle {
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    min-height: 36px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #0f3d68;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .template-bar-body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #cbd5e1;
+  }
+  .hazcard-suggest-banner {
+    background: #ecfeff;
+    border: 1px solid #67e8f9;
+    border-left: 4px solid #0891b2;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: #155e75;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .hazcard-suggest-text {
+    flex: 1;
+    min-width: 220px;
+    line-height: 1.5;
+  }
+
+  /* Chemical Prep 2-View Switcher & Scannable Split Accordions */
+  .chem-subtab-bar {
+    display: inline-flex;
+    gap: 6px;
+    background: #e2e8f0;
+    padding: 4px;
+    border-radius: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .chem-subtab-btn {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #334155;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+  }
+  .chem-subtab-btn:hover {
+    background: rgba(255, 255, 255, 0.65);
+  }
+  .chem-subtab-btn.active {
+    background: #0f3d68;
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(15, 61, 104, 0.25);
+  }
+  .chem-split-details {
+    margin-top: 8px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+  }
+  .chem-split-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    cursor: pointer;
+    list-style: none;
+    min-height: 36px;
+    font-size: 12px;
+    font-weight: 800;
+    color: #0f3d68;
+  }
+  .chem-split-summary::-webkit-details-marker { display: none; }
+  .chem-split-summary::before {
+    content: "▸";
+    display: inline-block;
+    margin-right: 4px;
+    transition: transform 0.15s ease;
+  }
+  .chem-split-details[open] > .chem-split-summary::before {
+    transform: rotate(90deg);
+  }
+
+  /* My Bookings Dedicated Progress Tracker Sub-Row */
+  .my-booking-tracker-row td {
+    padding: 0 10px 12px 10px;
+    border-top: none;
+    background: #f8fafc;
+  }
+
+  /* Pure-CSS Loading Skeleton Shimmer Rows */
+  .skeleton-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 8px 0;
+  }
+  .skeleton-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #ffffff;
+  }
+  .skeleton {
+    display: block;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+    background-size: 200% 100%;
+    animation: skeletonShimmer 1.35s ease-in-out infinite;
+  }
+  .skeleton-line { height: 14px; width: 100%; }
+  .skeleton-line-lg { height: 16px; width: 62%; }
+  .skeleton-line-sm { height: 12px; width: 38%; }
+  @keyframes skeletonShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  .empty-state-cta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 20px 14px;
+    text-align: center;
+    color: #64748b;
+    font-size: 13px;
+  }
+
+  /* Responsive Mobile Card Layouts (< 768px) for Approval Queue & Booking Logs */
+  @media (max-width: 767px) {
+    .approval-table,
+    .log-table-compact {
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+    .approval-table thead,
+    .log-table-compact thead {
+      display: none;
+    }
+    .approval-table tbody,
+    .log-table-compact tbody {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .approval-table tbody tr,
+    .log-table-compact tbody tr {
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #0f3d68;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    }
+    .approval-table tbody td,
+    .log-table-compact tbody td {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border: none;
+      border-bottom: 1px solid #f1f5f9;
+      padding: 7px 0;
+      width: 100% !important;
+      box-sizing: border-box;
+      white-space: normal !important;
+      text-align: left !important;
+    }
+    .approval-table tbody td:last-child,
+    .log-table-compact tbody td:last-child {
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+    .approval-table tbody td[data-label]::before,
+    .log-table-compact tbody td[data-label]::before {
+      content: attr(data-label);
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.35px;
+      color: #64748b;
+    }
+    .log-table-compact tbody td.log-chk-col {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+    }
+    .approval-table tbody td[colspan],
+    .log-table-compact tbody td[colspan] {
+      text-align: center !important;
+      border-bottom: none;
+    }
+    .approval-table tbody td[colspan]::before,
+    .log-table-compact tbody td[colspan]::before {
+      display: none;
+    }
+  }
+
+  /* Print Safety: Always auto-expand <details> split accordions so nothing is cut off */
+  @media print {
+    details,
+    details.chem-split-details {
+      display: block !important;
+    }
+    details > *:not(summary),
+    details.chem-split-details > *:not(summary) {
+      display: block !important;
+    }
+    .booking-section-jumper,
+    .chem-subtab-bar {
+      display: none !important;
+    }
+  }
+
   @media (max-width: 1024px), (pointer: coarse) {
     .btn,
     .tab-btn,
+    .section-jump-pill,
+    .chem-subtab-btn,
+    .prjdir-check-label,
+    .rev-clarify-check-label,
     .header-icon-btn,
     .tutorial-help-btn,
     .block-grid-cell,

@@ -82,7 +82,7 @@
       const chemLinksHtml = (Array.isArray(item.chemicals) && item.chemicals.length > 0)
         ? ("<div style=\"font-size:11px; color:#334155; margin-top:2px;\">\ud83e\uddea " + (item.chemicals.map(ch => renderChemNameWithHazcard(ch.name)).join(', ')) + "<\/div>")
         : '';
-      tr.innerHTML = ("\n        <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(formatFrontendDate(item.date))) + "<\/b><br>" + (escapeHtml(item.period)) + "<\/td>\n        <td>" + (renderBookingIdBadge(item.bookingId, item.docUrl, item.syncStatus)) + "<\/td>\n        <td><b>" + (escapeHtml(item.projectName)) + "<\/b><br><span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(item.grade || '-')) + " &bull; " + (escapeHtml(item.teacher || '-')) + "<\/span>" + (chemLinksHtml) + "<\/td>\n        <td style=\"font-size:12px; color:#334155;\">" + (escapeHtml(item.members || '-')) + "<\/td>\n        <td>" + (actionBtnHtml) + "<\/td>\n      ");
+      tr.innerHTML = ("\n        <td data-label=\"Date\" style=\"white-space:nowrap;\"><b>" + (escapeHtml(formatFrontendDate(item.date))) + "<\/b><br>" + (escapeHtml(item.period)) + "<\/td>\n        <td data-label=\"Tab ID\">" + (renderBookingIdBadge(item.bookingId, item.docUrl, item.syncStatus)) + "<\/td>\n        <td data-label=\"Project\"><b>" + (escapeHtml(item.projectName)) + "<\/b><br><span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(item.grade || '-')) + " &bull; " + (escapeHtml(item.teacher || '-')) + "<\/span>" + (chemLinksHtml) + "<\/td>\n        <td data-label=\"Members\" style=\"font-size:12px; color:#334155;\">" + (escapeHtml(item.members || '-')) + "<\/td>\n        <td data-label=\"Review &amp; Action\">" + (actionBtnHtml) + "<\/td>\n      ");
       tbody.appendChild(tr);
     });
   }
@@ -1788,7 +1788,11 @@
     populateBulkTaltSelect();
 
     if (rows.length === 0) {
-      tbody.innerHTML = ("<tr><td colspan=\"" + (isObserver ? 7 : 8) + "\" style=\"text-align:center; color:#64748b; padding:20px;\">No matching bookings found for the selected filters.<\/td><\/tr>");
+      var hasActiveLogFilter = Boolean(projF || gradeF || periodF || statusF || q);
+      var resetLogBtnHtml = hasActiveLogFilter
+        ? '<div><button type="button" class="btn btn-secondary btn-compact" onclick="resetBookingLogFilters()">Reset Filters<\/button><\/div>'
+        : '';
+      tbody.innerHTML = ("<tr><td colspan=\"" + (isObserver ? 7 : 8) + "\"><div class=\"empty-state-cta\"><span>No matching bookings found for the selected filters.<\/span>" + resetLogBtnHtml + "<\/div><\/td><\/tr>");
       const pagElEmpty = document.getElementById('allBookingsLogPagination');
       if (pagElEmpty) pagElEmpty.innerHTML = '';
       updateBulkToolbarSelectionUI();
@@ -1813,7 +1817,7 @@
       const isChecked = Boolean(bId && window.SELECTED_LOG_ROWS && window.SELECTED_LOG_ROWS.has(bId));
       const chkCell = isObserver
         ? ''
-        : ("<td class=\"log-chk-col\" style=\"text-align:center;\"><input type=\"checkbox\" class=\"log-row-chk\" data-action=\"toggle-log-row\" data-booking-id=\"" + (escapeHtml(bId)) + "\" data-rownum=\"" + (rNum) + "\" " + (isChecked ? 'checked' : '') + " aria-label=\"Select " + (escapeHtml(bId)) + "\"><\/td>");
+        : ("<td class=\"log-chk-col\" data-label=\"Select\" style=\"text-align:center;\"><input type=\"checkbox\" class=\"log-row-chk\" data-action=\"toggle-log-row\" data-booking-id=\"" + (escapeHtml(bId)) + "\" data-rownum=\"" + (rNum) + "\" " + (isChecked ? 'checked' : '') + " aria-label=\"Select " + (escapeHtml(bId)) + "\"><\/td>");
       const subjChip = (isBlkRow && r.subject) ? ("<div style=\"margin-top:2px;\"><span class=\"badge-chip\" style=\"background:#ede9fe; color:#5b21b6;\">" + (escapeHtml(r.subject)) + "<\/span><\/div>") : '';
       const maskedFeedback = maskSupervisorEmailsInText(r.feedback || '-');
       const hasFeedbackText = Boolean(maskedFeedback && maskedFeedback !== '-');
@@ -1843,7 +1847,7 @@
       const logActorHtml = (logActor || logTs)
         ? ("<div style=\"font-size:10.5px; color:#64748b; margin-top:2px;\">" + (escapeHtml(logActor || '-')) + (logTs ? (" &bull; " + (escapeHtml(logTs))) : '') + "<\/div>")
         : '';
-      return ("\n        <tr>\n          " + (chkCell) + "\n          <td style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/b> (" + (escapeHtml(r.period)) + ")<br>\n            " + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + (logActorHtml) + "\n          <\/td>\n          <td>\n            <b style=\"cursor:pointer;\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\" title=\"Click to open Booking Details\">" + (escapeHtml(r.projectName)) + "<\/b>" + (subjChip) + "<br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(r.projectId || '-')) + " &bull; " + (escapeHtml(r.grade || '-')) + "<\/span>\n          <\/td>\n          <td>\n            <b>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<\/b><br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || 'Unassigned')) + "<\/span>" + (logAckPills) + "\n          <\/td>\n          <td style=\"font-size:12px;\">\n            " + (eqHtml) + "\n            " + (isBlkRow ? '' : chHtml) + "\n          <\/td>\n          <td><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n          <td style=\"font-size:12px;\">" + (fbCellHtml) + "<\/td>\n          <td>" + (actionBtn) + "<\/td>\n        <\/tr>\n      ");
+      return ("\n        <tr>\n          " + (chkCell) + "\n          <td data-label=\"Date &amp; Tab ID\" style=\"white-space:nowrap;\">\n            <b>" + (escapeHtml(formatFrontendDate(r.date))) + "<\/b> (" + (escapeHtml(r.period)) + ")<br>\n            " + (renderBookingIdBadge(r.bookingId, r.docUrl, r.syncStatus)) + (logActorHtml) + "\n          <\/td>\n          <td data-label=\"Project &amp; Grade\">\n            <b style=\"cursor:pointer;\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\" title=\"Click to open Booking Details\">" + (escapeHtml(r.projectName)) + "<\/b>" + (subjChip) + "<br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(r.projectId || '-')) + " &bull; " + (escapeHtml(r.grade || '-')) + "<\/span>\n          <\/td>\n          <td data-label=\"Room &amp; Supervisor\">\n            <b>" + (escapeHtml(r.labRoom || 'Unassigned')) + "<\/b><br>\n            <span style=\"font-size:11.5px; color:#475569;\">" + (escapeHtml(supDisplay || 'Unassigned')) + "<\/span>" + (logAckPills) + "\n          <\/td>\n          <td data-label=\"Equipment &amp; Chemicals\" style=\"font-size:12px;\">\n            " + (eqHtml) + "\n            " + (isBlkRow ? '' : chHtml) + "\n          <\/td>\n          <td data-label=\"Status\"><span class=\"status-tag " + (stCls) + "\">" + (escapeHtml(r.status)) + "<\/span><\/td>\n          <td data-label=\"Feedback\" style=\"font-size:12px;\">" + (fbCellHtml) + "<\/td>\n          <td data-label=\"Action\">" + (actionBtn) + "<\/td>\n        <\/tr>\n      ");
     }).join('');
 
     const pagEl = document.getElementById('allBookingsLogPagination');
@@ -2615,11 +2619,40 @@
     }
 
     if (allGroups.length === 0) {
-      container.innerHTML = '<div class="review-section-card" style="text-align:center; padding:24px; color:#64748b;">No approved hazardous chemical requests awaiting preparation or matching logged batches.<\/div>';
+      var chemResetBtn = q ? '<div><button type="button" class="btn btn-secondary btn-compact" onclick="resetChemPrepFilters()">Reset Filters<\/button><\/div>' : '';
+      container.innerHTML = '<div class="review-section-card empty-state-cta"><span>No approved hazardous chemical requests awaiting preparation or matching logged batches.<\/span>' + chemResetBtn + '<\/div>';
       return;
     }
 
     container.innerHTML = allGroups.map((g, gIdx) => renderSingleChemPrepCardHtml(g, gIdx)).join('');
+  }
+
+  function resetChemPrepFilters() {
+    var searchEl = document.getElementById('chemPrepSearchInput');
+    var statusEl = document.getElementById('chemPrepStatusFilter');
+    if (searchEl) searchEl.value = '';
+    if (statusEl) statusEl.value = 'ACTIVE';
+    renderChemicalPrep();
+  }
+
+  function switchChemPrepSubTab(mode) {
+    var isDayOps = mode === 'dayOfOps';
+    var batchesPane = document.getElementById('chemPrepBatchesPane');
+    var dayOpsPane = document.getElementById('chemPrepDayOfOpsPane');
+    var batchesBtn = document.getElementById('chemSubTabBatchesBtn');
+    var dayOpsBtn = document.getElementById('chemSubTabDayOfOpsBtn');
+    if (batchesPane && batchesPane.classList) batchesPane.classList.toggle('hidden', isDayOps);
+    if (dayOpsPane && dayOpsPane.classList) dayOpsPane.classList.toggle('hidden', !isDayOps);
+    if (batchesBtn) {
+      if (batchesBtn.classList) batchesBtn.classList.toggle('active', !isDayOps);
+      if (batchesBtn.setAttribute) batchesBtn.setAttribute('aria-selected', !isDayOps ? 'true' : 'false');
+    }
+    if (dayOpsBtn) {
+      if (dayOpsBtn.classList) dayOpsBtn.classList.toggle('active', isDayOps);
+      if (dayOpsBtn.setAttribute) dayOpsBtn.setAttribute('aria-selected', isDayOps ? 'true' : 'false');
+    }
+    if (isDayOps) renderDayOfOpsPanel();
+    else renderChemicalPrep();
   }
 
   function enrichChemSplitRequest(rq) {
@@ -2660,7 +2693,7 @@
       return ("<span class=\"badge-chip\" style=\"background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;\">" + (escapeHtml(rm)) + ": " + (cnt) + " group" + (cnt === 1 ? '' : 's') + "<\/span>");
     }).join(' ');
     const rowsHtml = items.map(it => ("\n        <tr>\n          <td style=\"font-weight:700; white-space:nowrap;\"><button type=\"button\" class=\"chem-prep-receipt-link\" data-action=\"open-chem-prep-receipt\" data-booking-id=\"" + (escapeHtml(it.bookingId || '')) + "\" data-rownum=\"" + (Number(it.rowNum || 0)) + "\">" + (escapeHtml(it.projectId)) + "<\/button><\/td>\n          <td>" + (escapeHtml(it.projectName)) + " <span style=\"color:#64748b; font-size:11px;\">(" + (escapeHtml(formatFrontendDate(it.date))) + " " + (escapeHtml(it.period)) + ")<\/span><\/td>\n          <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(it.labRoom)) + "<\/b><\/td>\n          <td style=\"white-space:nowrap;\"><b>" + (escapeHtml(String(it.volVal))) + " " + (escapeHtml(it.unitVal)) + "<\/b>" + (it.concStr ? (" @ " + (escapeHtml(it.concStr))) : '') + "<\/td>\n          <td style=\"white-space:nowrap; color:#0369a1; font-weight:700;\">" + (escapeHtml(formatCompactClientNum(it.maxEqVolMl))) + " mL stock<\/td>\n        <\/tr>\n      ")).join('');
-    return ("\n      <div class=\"chem-split-breakdown\" style=\"margin-top:8px; padding:8px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;\">\n        <div style=\"display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;\">\n          <span style=\"font-size:12px; font-weight:800; color:#0f3d68;\">\ud83d\udce6 " + (escapeHtml(titleLabel || 'Split & Distribution Breakdown')) + " (" + (items.length) + " group" + (items.length === 1 ? '' : 's') + ")<\/span>\n          <div style=\"display:flex; gap:6px; flex-wrap:wrap;\">" + (roomSummaryPills) + "<\/div>\n        <\/div>\n        <div class=\"table-responsive\">\n          <table style=\"width:100%; font-size:12px;\">\n            <thead><tr><th>Project ID<\/th><th>Project / Slot<\/th><th>Floor / Lab Room<\/th><th>Required Portion<\/th><th>Stock Eq.<\/th><\/tr><\/thead>\n            <tbody>" + (rowsHtml) + "<\/tbody>\n          <\/table>\n        <\/div>\n      <\/div>\n    ");
+    return ("\n      <details class=\"chem-split-breakdown chem-split-details\">\n        <summary class=\"chem-split-summary\">\n          <span>\ud83d\udce6 " + (escapeHtml(titleLabel || 'Split & Distribution Breakdown')) + " (" + (items.length) + " group" + (items.length === 1 ? '' : 's') + ")<\/span>\n          <span style=\"display:inline-flex; gap:6px; flex-wrap:wrap;\">" + (roomSummaryPills) + "<\/span>\n        <\/summary>\n        <div class=\"table-responsive\" style=\"margin-top:8px;\">\n          <table style=\"width:100%; font-size:12px;\">\n            <thead><tr><th>Project ID<\/th><th>Project / Slot<\/th><th>Floor / Lab Room<\/th><th>Required Portion<\/th><th>Stock Eq.<\/th><\/tr><\/thead>\n            <tbody>" + (rowsHtml) + "<\/tbody>\n          <\/table>\n        <\/div>\n      <\/details>\n    ");
   }
 
   function renderSingleChemPrepCardHtml(g, gIdx) {
@@ -3306,6 +3339,9 @@
         if (batchId) printChemPrepBatchSplitSheet(batchId);
       } else if (action === 'print-all-chem-prep-batches') {
         printAllChemPrepSplitSheets();
+      } else if (action === 'switch-chem-prep-subtab') {
+        var nextSub = readDataAttr(el, 'data-subtab', 'subtab');
+        if (nextSub) switchChemPrepSubTab(nextSub);
       } else if (action === 'auto-suggest-supervisor') {
         applyAutoSuggestSupervisor();
       }
@@ -3336,6 +3372,8 @@
     window.openChemPrepEditModal = openChemPrepEditModal;
     window.closeChemPrepEditModal = closeChemPrepEditModal;
     window.saveChemPrepEditModal = saveChemPrepEditModal;
+    window.switchChemPrepSubTab = switchChemPrepSubTab;
+    window.resetChemPrepFilters = resetChemPrepFilters;
   }
 
   /**
@@ -3557,10 +3595,13 @@
     if (!box) return;
     var weekInp = document.getElementById('weeklyReportWeekStart');
     var weekStart = weekInp ? String(weekInp.value || '').trim() : '';
-    box.textContent = 'Loading weekly report...';
+    box.innerHTML = (typeof buildSkeletonRowsHtml === 'function')
+      ? buildSkeletonRowsHtml(2)
+      : 'Loading weekly report...';
     callServer('apiGetWeeklyReport', { weekStart: weekStart }).then(function(res) {
       if (!res || !res.ok) {
-        box.textContent = (res && res.message) || 'Failed to load weekly report.';
+        var msg = (res && res.message) || 'Failed to load weekly report.';
+        box.innerHTML = '<div class="empty-state-cta"><span>' + escapeHtml(msg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadWeeklyReportView()">\u21bb Retry<\/button><\/div>';
         return;
       }
       var d = res.data || {};
@@ -3590,10 +3631,11 @@
       detail.style.color = '#334155';
       var topEq = (d.topEquipmentDemand || []).map(function(x) { return x.name + ' (' + x.totalQty + ')'; }).join(', ') || 'None';
       var rooms = Object.keys(d.roomUtilization || {}).map(function(rm) { return rm + ': ' + d.roomUtilization[rm]; }).join(' | ') || 'None';
-      detail.textContent = 'Room Utilization: ' + rooms + '  •  Top Equipment Demand: ' + topEq;
+      detail.textContent = 'Room Utilization: ' + rooms + '  \u2022  Top Equipment Demand: ' + topEq;
       box.appendChild(detail);
     }).catch(function(err) {
-      box.textContent = 'Weekly report error: ' + (err && err.message ? err.message : err);
+      var errMsg = 'Weekly report error: ' + (err && err.message ? err.message : err);
+      box.innerHTML = '<div class="empty-state-cta"><span>' + escapeHtml(errMsg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadWeeklyReportView()">\u21bb Retry<\/button><\/div>';
     });
   }
 
@@ -3603,10 +3645,13 @@
   function loadSystemHealthView() {
     var box = document.getElementById('systemHealthBox');
     if (!box) return;
-    box.textContent = 'Checking system health...';
+    box.innerHTML = (typeof buildSkeletonRowsHtml === 'function')
+      ? buildSkeletonRowsHtml(2)
+      : 'Checking system health...';
     callServer('apiGetSystemHealth').then(function(res) {
       if (!res || !res.ok) {
-        box.textContent = (res && res.message) || 'Failed to load system health.';
+        var msg = (res && res.message) || 'Failed to load system health.';
+        box.innerHTML = '<div class="empty-state-cta"><span>' + escapeHtml(msg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadSystemHealthView()">\u21bb Retry<\/button><\/div>';
         return;
       }
       var d = res.data || {};
@@ -3629,7 +3674,8 @@
         box.appendChild(row);
       }
     }).catch(function(err) {
-      box.textContent = 'System health error: ' + (err && err.message ? err.message : err);
+      var errMsg = 'System health error: ' + (err && err.message ? err.message : err);
+      box.innerHTML = '<div class="empty-state-cta"><span>' + escapeHtml(errMsg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadSystemHealthView()">\u21bb Retry<\/button><\/div>';
     });
   }
 </script>
