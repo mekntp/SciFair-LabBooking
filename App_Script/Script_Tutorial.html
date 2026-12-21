@@ -1,0 +1,603 @@
+<script>
+  /**
+   * @file Script_Tutorial.html
+   * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff) plus non-persisting section ? help triggers on Booking Form.
+   * @exports getTutorialTrackKey, getTutorialLocalStorageKey, hasCompletedTutorial, markTutorialDone, resolveTutorialSteps, handleTutorialKeydown, updateTutorialSpotlightPosition, renderTutorialStep, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
+   * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
+   */
+
+  const TUTORIAL_STEPS_BY_TRACK = {
+    student: [
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#weekGridContainer',
+        title: 'Weekly Calendar & Green Navigation',
+        description: 'View open rooms and scheduled bookings Monday\u2013Friday. Color badges show Open (Blue), Pending (Yellow), Approved (Green), and Curriculum Lab Classes (Red). Use the green This Week pill between < Prev Week and Next Week > anytime.',
+        tip: 'Click any blue "+ Click to Book" slot to pre-fill Date & Period, or click the circular Refresh icon next to ? for live updates.'
+      },
+      {
+        tabId: 'calTab',
+        navBtnId: 'navCalBtn',
+        targetSelector: '#dailyTableWrapper',
+        title: 'Daily View, Green Today Pill & Availability',
+        description: 'Step through individual school dates using <, green Today, and >. Tap any colored card to inspect supervisor, room, Risk Assessment, and item approval (green = Lab can provide; pink/red = Bring your own), or reply to Clarifications.',
+        tip: 'You can inspect Daily View even inside the advance booking lead-time buffer.'
+      },
+      {
+        tabId: 'studentTab',
+        navBtnId: 'navBookBtn',
+        targetSelector: '#bookingForm',
+        requiresProject: true,
+        title: 'Lab Booking Form, Unlisted Items & Lunch Labels',
+        description: 'Period dropdowns show grade lunch labels: P4 (G11 Lunch), P5 (G12 Lunch), P6 (G10 Lunch). Pick "Ask the lab" to request lab stock or unlisted custom items (an advisory modal reminds you to check approval before prep), or "No, Bring your own". Distilled water is automatically Bring own.',
+        tip: 'Chemicals check CLEAPSS max concentration limits; Autoclave/Incubator bookings remind you to check availability with Ms. Fern. Drafts auto-save locally!'
+      },
+      {
+        tabId: 'studentTab',
+        navBtnId: 'navBookBtn',
+        targetSelector: '#riskAssessmentSectionWrap',
+        requiresProject: true,
+        title: '6-Topic Risk Assessment Table',
+        description: 'Review all 6 Hazard topics (Chemical, Thermal, Sharps & Glassware, Biological & Microbial, Electrical, Mechanical & Physical Hazards). Fill Risk and Measure using the inline subtitles & examples, or leave non-applicable rows blank.',
+        tip: 'Blank Risk/Measure cells record as "Students haven\'t identified the relevant risk" / "a safety measure" in your Google Doc. Tap the ? icon beside Risk Assessment anytime!'
+      },
+      {
+        tabId: 'myBookingsTab',
+        navBtnId: 'navMyBookingsBtn',
+        targetSelector: '#myBookingsTab',
+        title: 'My Bookings, Clarifications, Book Again & Expired',
+        description: 'Track Pending, Needs Clarification, Approved, Rejected, or Expired (past-date unanswered clarification) statuses. Use Edit, Cancel, Doc Tab ID badges, or Book Again (which copies your form cleanly and passes prior review context to TALT).',
+        tip: 'Watch for orange "Clarify" pills so your booking does not expire past its scheduled date!'
+      },
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#activeProjectBanner',
+        requiresVisibleTarget: true,
+        title: 'Active Science Fair Team Switcher',
+        description: 'Displays your active Science Fair project team and opens a quick team switcher if you collaborate on multiple projects.',
+        tip: 'On iPadOS, tapping any Tab ID opens the Google Docs app directly when available.'
+      },
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#btnOnboardingGuide',
+        title: 'Refresh Button & Replay Tutorial Anytime',
+        description: 'Completion status is saved per release so this walkthrough restarts only on major updates and stays quiet on daily visits.',
+        tip: 'Click the circular Refresh button to reload live data, or click this circled ? icon anytime to replay the tour!'
+      }
+    ],
+    teacher: [
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#weekGridContainer',
+        title: 'Weekly Lab Schedule Overview',
+        description: 'Monitor upcoming student Science Fair reservations and scheduled Lab Classes Monday\u2013Friday in read-only mode.',
+        tip: 'Use < Prev Week, the green This Week pill, and Next Week > to check supervision dates.'
+      },
+      {
+        tabId: 'calTab',
+        navBtnId: 'navCalBtn',
+        targetSelector: '#dailyTableWrapper',
+        title: 'Daily View & Session Inspector',
+        description: 'Navigate with <, green Today, and >, and click any booking card to inspect supervisor, green/pink item availability, Risk Assessment, and procedure.',
+        tip: 'Assigned Science Teachers / HoD are automatically CC\'d on booking approval and change emails.'
+      },
+      {
+        tabId: 'approveTab',
+        navBtnId: 'navApproveBtn',
+        targetSelector: '#approveTab',
+        title: 'Approval Queue (Read-Only View)',
+        description: 'See student bookings awaiting TALT room and supervisor assignment alongside Google Doc tab links and CLEAPSS Hazcard links.',
+        tip: 'TALT Staff handle room/supervisor sign-off; your view lets you inspect pending experiments safely.'
+      },
+      {
+        tabId: 'logsTab',
+        navBtnId: 'navLogsBtn',
+        targetSelector: '#logsTab',
+        title: 'Compact Booking Logs & Details Auto-Scroll',
+        description: 'Filter history by project, grade, period, or status (including Expired). Rows stay compact; click Expand \u2197 on Equipment, Chemicals, or Feedback (or View Details) to jump right to that section inside the Booking Modal.',
+        tip: 'Click any Tab ID badge to open the formatted Google Doc booking tab (with Risk Assessment table).'
+      },
+      {
+        tabId: 'statsTab',
+        navBtnId: 'navStatsBtn',
+        targetSelector: '#statsTab',
+        title: 'Lab Utilization & Project Stats',
+        description: 'Review weekly booking load, room utilization, top requested equipment, and project participation frequencies.',
+        tip: 'Teachers and HoD can inspect all 5 monitoring views safely in Read-Only Observer Mode.'
+      },
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#btnOnboardingGuide',
+        title: 'Refresh Icon & Replay Teacher Guide',
+        description: 'Click the circular Refresh icon next to ? to pull fresh bookings without reloading the page, or tap ? anytime to replay this guide.',
+        tip: 'Your walkthrough completion is saved per version automatically.'
+      }
+    ],
+    staff: [
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#userBadge',
+        title: 'Staff Role, Hidden My Bookings & Simulator',
+        description: 'In Staff Admin View, "My Bookings" is hidden to keep navigation focused while giving you all 4 periods and lead-time bypass.',
+        tip: 'Click your email badge anytime to toggle "Viewing as Student \u21c4" (which restores My Bookings and switches ? to the Student guide!).'
+      },
+      {
+        tabId: 'calTab',
+        navBtnId: 'navCalBtn',
+        targetSelector: '#dailyTableWrapper',
+        title: 'Daily Room Matrix, Green Today & 3-Line Space Alerts',
+        description: 'Inspect Chem Lab 2, Bio Lab 1, and Bio Lab 2 side-by-side using <, green Today, and >. Real-time Google Chat webhooks now post shortened 3-line alerts, while TALT email receives the 7 AM Daily Digest.',
+        tip: 'Click "+ Book / Manage" in any room cell to pre-select that date, period, and room, or hit Refresh (\u21bb) next to ?.'
+      },
+      {
+        tabId: 'approveTab',
+        navBtnId: 'navApproveBtn',
+        targetSelector: '#approveTab',
+        title: 'Approval Queue, Availability Styling & Conflict Guard',
+        description: 'Review PENDING bookings in #reviewBookingModal: toggle "Does the lab have?" Yes/No pills (rendered green vs. pink/red in Review, Emails & Docs), inspect prior Book Again carry-forward context, and review CLEAPSS dilution checks.',
+        tip: 'TALTs already supervising a BLK- Lab Class in the same (Date, Period) are disabled and hard-blocked from slot approval.'
+      },
+      {
+        tabId: 'chemPrepTab',
+        navBtnId: 'navChemPrepBtn',
+        targetSelector: '#chemPrepTab',
+        title: 'Chemical Prep Batch Calculator & Locking',
+        description: 'Aggregate approved chemical requests across groups with cabinet Stock Conc dilution math, automatic [10, 100, 250, 500, 1000] mL flask splitting, and Pending forecast previews.',
+        tip: 'Click "Mark Prepared & Lock Selected" to log the batch in Backend!ChemicalPrepLog and lock requests against double preparation.'
+      },
+      {
+        tabId: 'taltTab',
+        navBtnId: 'navBlockBtn',
+        targetSelector: '#taltTab',
+        title: 'Block Out & Manage Curriculum Lab Classes',
+        description: 'Select multiple Mon\u2013Fri slots (no room is preselected by default), choose from the 17-option Subject dropdown (or mass-edit Subject by Title), and lock as UNAVAILABLE (initially assigned to "Staff").',
+        tip: 'Manage, reschedule, release, or reassign existing BLK- slots in the Currently Booked Lab Class Slots manager below.'
+      },
+      {
+        tabId: 'logsTab',
+        navBtnId: 'navLogsBtn',
+        targetSelector: '#logsTab',
+        title: 'Booking Logs: Compact Rows, Bulk Actions & PIN Edits',
+        description: 'Rows clamp Equipment/Chemicals/Feedback to 2\u20133 lines \u2014 click Expand \u2197 or PIN-free Details to jump directly to that section in the modal. Use checkboxes for Bulk Assign TALT / Set Subject / Release (BLK- only) or Bulk Reject (0 notifications; NO Bulk Approve).',
+        tip: 'Deleting BLK- Lab Classes & inline Booking Log edits require the Admin PIN (student bookings cannot be deleted). Past-date NEEDS CLARIFICATION auto-expires to EXPIRED.'
+      },
+      {
+        tabId: 'statsTab',
+        navBtnId: 'navStatsBtn',
+        targetSelector: '#statsTab',
+        title: 'Utilization Analytics & Chemical Prep Stats',
+        description: 'Monitor weekly demand, room utilization, top 5 gear, and Chemical Prep batch summaries backed by Backend!Stats and Backend!Queue.',
+        tip: 'All supervisor emails inside Audit Logs and Chemical Prep display as supervisor names.'
+      },
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#btnOnboardingGuide',
+        title: 'Refresh Data & Replay Role Tour',
+        description: 'Use the circular Refresh button (\u21bb) beside ? to reload sheet state cleanly, or click ? to replay the Staff (or Simulator Student) tour.',
+        tip: 'All returning users restart the updated walkthrough once per major version.'
+      },
+      {
+        tabId: 'weekTab',
+        navBtnId: 'navWeekBtn',
+        targetSelector: '#devSignature',
+        title: 'Stealth Admin Gateway (Ctrl+Shift+Q)',
+        description: 'Open Stealth Gateway via Ctrl+Shift+Q or footer signature to check Internal Sheet Health Audit, RAM cache, GChat webhook, and JSON Export / PIN-gated Missing-Only Import.',
+        tip: 'Missing-Only JSON Import requires the Admin PIN and never overwrites existing records.'
+      }
+    ]
+  };
+
+  window.TUTORIAL_STATE = {
+    isActive: false,
+    track: 'student',
+    steps: [],
+    currentIndex: 0,
+    ephemeral: false
+  };
+  var TUTORIAL_STATE = window.TUTORIAL_STATE;
+
+  const BOOKING_SECTION_HELP = {
+    equipment: {
+      tabId: 'studentTab',
+      navBtnId: 'navBookBtn',
+      targetSelector: '#equipSectionWrap',
+      title: 'Equipment: "Ask the lab" vs "No, Bring your own"',
+      description: 'Choose "Ask the lab" to borrow listed lab gear OR ask TALT whether an unlisted/custom item is available. TALT marks each item Approved (lab supplies it), Bring own (lab does not have it), or Declined (not permitted). Choose "No, Bring your own" when bringing your own.',
+      tip: 'Handling non-hazardous solids needs Digital Balance, Spatula & Weighing Paper; diluting max-conc solutions needs Pipette/Cylinder, Volumetric Flask, Beaker & Dropper.'
+    },
+    chemical: {
+      tabId: 'studentTab',
+      navBtnId: 'navBookBtn',
+      targetSelector: '#chemSectionWrap',
+      title: 'Chemicals: "Ask the lab" & CLEAPSS Max Limits',
+      description: 'Choose "Ask the lab" to request chemicals from the lab (including unlisted items for TALT to check) or "No, Bring your own". Enter your experiment\'s working concentration (in M or % w/v) up to the CLEAPSS ceiling and total solution volume (mL).',
+      tip: 'Non-hazardous solids (e.g., NaCl) hide concentration and lock to Solid (g). Hazardous solids & liquids lock to Liquid (mL) at or below CLEAPSS limits. Distilled water is automatically set to Bring your own.'
+    },
+    risk: {
+      tabId: 'studentTab',
+      navBtnId: 'navBookBtn',
+      targetSelector: '#riskAssessmentSectionWrap',
+      title: 'Risk Assessment: 6 Hazard Topics & Examples',
+      description: 'Use each row\'s subtitle & example to describe the specific Risk and safety Measure for hazards present in your session (Chemical, Thermal, Sharps & Glassware, Biological & Microbial, Electrical, Mechanical & Physical Hazards).',
+      tip: 'Leave rows blank if a hazard does not apply \u2014 Google Docs automatically records blank Risk/Measure entries as "Students haven\'t identified the relevant risk" / "a safety measure".'
+    }
+  };
+
+  function startBookingSectionHelp(sectionKey) {
+    const step = BOOKING_SECTION_HELP[sectionKey];
+    if (!step) return;
+    window.TUTORIAL_STATE.isActive = true;
+    window.TUTORIAL_STATE.track = 'student';
+    window.TUTORIAL_STATE.steps = [step];
+    window.TUTORIAL_STATE.currentIndex = 0;
+    window.TUTORIAL_STATE.ephemeral = true;
+
+    const overlay = document.getElementById('onboarding-tutorial-overlay');
+    if (overlay) overlay.classList.remove('hidden');
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', updateTutorialSpotlightPosition);
+      window.addEventListener('scroll', updateTutorialSpotlightPosition, true);
+    }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', handleTutorialKeydown);
+    }
+    renderTutorialStep(0);
+  }
+
+  function getTutorialTrackKey() {
+    const data = window.APP_DATA || {};
+    if (typeof effectiveIsTalt === 'function' && effectiveIsTalt()) {
+      return 'staff';
+    }
+    const isSim = (typeof SIMULATE_STUDENT !== 'undefined') ? Boolean(SIMULATE_STUDENT) : false;
+    const roleUpper = String(data.userRoleLabel || '').toUpperCase();
+    const observerActive = !isSim && (
+      Boolean(data.isObserver) || roleUpper === 'TEACHER' || roleUpper === 'HOD'
+    );
+    return observerActive ? 'teacher' : 'student';
+  }
+
+  function getTutorialLocalStorageKey(track) {
+    const data = window.APP_DATA || {};
+    const email = String(data.userEmail || 'anonymous').toLowerCase().trim();
+    return ("scifair_tut_v2:" + (email) + ":" + (track));
+  }
+
+  function hasCompletedTutorial(track) {
+    const data = window.APP_DATA || {};
+    const st = data.tutorialStatus || {};
+    let serverDone = false;
+    if (track === 'staff') serverDone = Boolean(st.staffDone);
+    else if (track === 'teacher') serverDone = Boolean(st.teacherDone);
+    else serverDone = Boolean(st.studentDone);
+
+    let localDone = false;
+    try {
+      localDone = localStorage.getItem(getTutorialLocalStorageKey(track)) === '1';
+      if (serverDone && !localDone) {
+        localStorage.setItem(getTutorialLocalStorageKey(track), '1');
+      }
+    } catch (e) {}
+
+    return serverDone || localDone;
+  }
+
+  function markTutorialDone(track, action) {
+    const alreadyDone = hasCompletedTutorial(track);
+    try {
+      localStorage.setItem(getTutorialLocalStorageKey(track), '1');
+    } catch (e) {}
+
+    const data = window.APP_DATA || {};
+    if (!data.tutorialStatus) data.tutorialStatus = {};
+    if (track === 'staff') data.tutorialStatus.staffDone = true;
+    else if (track === 'teacher') data.tutorialStatus.teacherDone = true;
+    else data.tutorialStatus.studentDone = true;
+
+    // Avoid redundant server writes if replaying an already-completed track via '?' button
+    if (alreadyDone && action === 'SKIPPED') return;
+
+    if (typeof google !== 'undefined' && google.script && google.script.run &&
+        typeof google.script.run.apiMarkTutorialStatus === 'function') {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.ok && res.data && window.APP_DATA) {
+            window.APP_DATA.tutorialStatus = res.data;
+          }
+        })
+        .withFailureHandler(function() {})
+        .apiMarkTutorialStatus({ track: track, action: action || 'COMPLETED' });
+    }
+  }
+
+  function resolveTutorialSteps(track) {
+    const rawList = TUTORIAL_STEPS_BY_TRACK[track] || TUTORIAL_STEPS_BY_TRACK.student;
+    const data = window.APP_DATA || {};
+    const hasProjects = Array.isArray(data.projects) && data.projects.length > 0;
+
+    return rawList.filter(step => {
+      if (step.requiresProject && !hasProjects) return false;
+      const navBtn = step.navBtnId ? document.getElementById(step.navBtnId) : null;
+      if (navBtn && navBtn.classList && navBtn.classList.contains('hidden')) return false;
+      if (step.requiresVisibleTarget) {
+        const el = typeof document.querySelector === 'function' ? document.querySelector(step.targetSelector) : null;
+        if (!el || (el.classList && el.classList.contains('hidden'))) return false;
+      }
+      return true;
+    });
+  }
+
+  function maybeAutoStartTutorial(hasDeepLink) {
+    if (hasDeepLink) return;
+    if (window.TUTORIAL_STATE.isActive) return;
+
+    const modalIds = ['slotDetailModal', 'reviewBookingModal', 'editBookingModal', 'bookingResultModal', 'stealthAdminModal'];
+    const anyModalOpen = modalIds.some(id => {
+      const el = document.getElementById(id);
+      return el && el.classList && !el.classList.contains('hidden');
+    });
+    if (anyModalOpen) return;
+
+    const track = getTutorialTrackKey();
+    if (hasCompletedTutorial(track)) return;
+
+    const runStart = function() {
+      if (!window.TUTORIAL_STATE.isActive && !hasCompletedTutorial(track)) {
+        startGuidedTutorial({ manual: false, track: track });
+      }
+    };
+    if (typeof setTimeout === 'function') {
+      setTimeout(runStart, 350);
+    } else {
+      runStart();
+    }
+  }
+
+  function startGuidedTutorial(opts) {
+    const options = opts || {};
+    const track = options.track || getTutorialTrackKey();
+    const steps = resolveTutorialSteps(track);
+    if (!steps || steps.length === 0) return;
+
+    window.TUTORIAL_STATE.isActive = true;
+    window.TUTORIAL_STATE.track = track;
+    window.TUTORIAL_STATE.steps = steps;
+    window.TUTORIAL_STATE.currentIndex = 0;
+    window.TUTORIAL_STATE.ephemeral = false;
+
+    const overlay = document.getElementById('onboarding-tutorial-overlay');
+    if (overlay) overlay.classList.remove('hidden');
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', updateTutorialSpotlightPosition);
+      window.addEventListener('scroll', updateTutorialSpotlightPosition, true);
+    }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', handleTutorialKeydown);
+    }
+
+    renderTutorialStep(0);
+  }
+
+  function handleTutorialKeydown(e) {
+    if (!window.TUTORIAL_STATE.isActive) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeGuidedTutorial(true, 'SKIPPED');
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      nextTutorialStep();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      prevTutorialStep();
+    }
+  }
+
+  function updateTutorialSpotlightPosition() {
+    if (!window.TUTORIAL_STATE.isActive) return;
+    const step = window.TUTORIAL_STATE.steps[window.TUTORIAL_STATE.currentIndex];
+    const spotlightRect = document.getElementById('tutorial-spotlight-rect');
+    const hudCard = document.getElementById('tutorial-hud-card');
+    if (!step || !spotlightRect) return;
+
+    const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+      ? document.querySelector(step.targetSelector)
+      : null;
+    if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const pad = 6;
+        const winW = window.innerWidth || 1024;
+        const winH = window.innerHeight || 768;
+        const top = Math.max(4, Math.round(rect.top - pad));
+        const left = Math.max(4, Math.round(rect.left - pad));
+        const width = Math.max(24, Math.min(winW - left - 4, Math.round(rect.width + pad * 2)));
+        const height = Math.max(24, Math.min(winH - top - 4, Math.round(rect.height + pad * 2)));
+
+        spotlightRect.style.top = top + 'px';
+        spotlightRect.style.left = left + 'px';
+        spotlightRect.style.width = width + 'px';
+        spotlightRect.style.height = height + 'px';
+        spotlightRect.style.opacity = '1';
+
+        if (hudCard) {
+          const overlapsBottomHud = (rect.bottom > (winH - 255)) && (rect.top > 250);
+          hudCard.classList.toggle('hud-top', overlapsBottomHud);
+        }
+        return;
+      }
+    }
+    spotlightRect.style.opacity = '0';
+    if (hudCard) hudCard.classList.remove('hud-top');
+  }
+
+  function renderTutorialStep(stepIdx) {
+    const steps = window.TUTORIAL_STATE.steps || [];
+    const step = steps[stepIdx];
+    if (!step) return;
+
+    window.TUTORIAL_STATE.currentIndex = stepIdx;
+
+    if (step.tabId && typeof switchTab === 'function') {
+      const navBtn = step.navBtnId ? document.getElementById(step.navBtnId) : null;
+      switchTab(step.tabId, navBtn, { skipScroll: true });
+    }
+
+    const trackBadge = document.getElementById('tutorialTrackBadge');
+    const stepCounter = document.getElementById('tutorialStepCounter');
+    const titleEl = document.getElementById('tutorialStepTitle');
+    const descEl = document.getElementById('tutorialStepDescription');
+    const tipEl = document.getElementById('tutorialStepTip');
+    const prevBtn = document.getElementById('btnTutorialPrev');
+    const nextBtn = document.getElementById('btnTutorialNext');
+    const dotsBox = document.getElementById('tutorialDotsContainer');
+
+    if (trackBadge) {
+      const t = window.TUTORIAL_STATE.track;
+      trackBadge.innerText = t === 'staff' ? 'Staff Guide' : (t === 'teacher' ? 'Teacher Guide' : 'Student Guide');
+      trackBadge.classList.toggle('track-staff', t === 'staff' || t === 'teacher');
+    }
+    if (stepCounter) stepCounter.innerText = ("Step " + (stepIdx + 1) + " of " + (steps.length));
+    if (titleEl) titleEl.innerText = step.title;
+    if (descEl) descEl.innerText = step.description;
+    if (tipEl) tipEl.innerText = step.tip || '';
+
+    if (prevBtn) prevBtn.disabled = (stepIdx === 0);
+    if (nextBtn) {
+      nextBtn.innerText = (stepIdx === steps.length - 1) ? 'Finish Tour \u2713' : 'Next \u2192';
+    }
+
+    if (dotsBox) {
+      dotsBox.innerHTML = '';
+      for (let i = 0; i < steps.length; i++) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'tutorial-dot' + (i === stepIdx ? ' active' : '');
+        dot.setAttribute('aria-label', ("Go to tutorial step " + (i + 1)));
+        dot.onclick = (function(idx) {
+          return function() { renderTutorialStep(idx); };
+        })(i);
+        dotsBox.appendChild(dot);
+      }
+    }
+
+    const alignSpotlight = function() {
+      const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+      ? document.querySelector(step.targetSelector)
+      : null;
+      if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+        try {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (e) {}
+      }
+      updateTutorialSpotlightPosition();
+    };
+    if (typeof setTimeout === 'function') {
+      setTimeout(function() {
+        alignSpotlight();
+        setTimeout(updateTutorialSpotlightPosition, 180);
+      }, 60);
+    } else {
+      alignSpotlight();
+    }
+  }
+
+  function nextTutorialStep() {
+    const idx = window.TUTORIAL_STATE.currentIndex;
+    const steps = window.TUTORIAL_STATE.steps || [];
+    if (idx < steps.length - 1) {
+      renderTutorialStep(idx + 1);
+    } else {
+      closeGuidedTutorial(true, 'COMPLETED');
+    }
+  }
+
+  function prevTutorialStep() {
+    const idx = window.TUTORIAL_STATE.currentIndex;
+    if (idx > 0) {
+      renderTutorialStep(idx - 1);
+    }
+  }
+
+  function closeGuidedTutorial(markDone, action) {
+    const activeTrack = window.TUTORIAL_STATE.track;
+    const isEphemeral = Boolean(window.TUTORIAL_STATE.ephemeral);
+    window.TUTORIAL_STATE.isActive = false;
+    window.TUTORIAL_STATE.ephemeral = false;
+
+    const overlay = document.getElementById('onboarding-tutorial-overlay');
+    if (overlay) overlay.classList.add('hidden');
+
+    if (typeof window.removeEventListener === 'function') {
+      window.removeEventListener('resize', updateTutorialSpotlightPosition);
+      window.removeEventListener('scroll', updateTutorialSpotlightPosition, true);
+    }
+    if (typeof document.removeEventListener === 'function') {
+      document.removeEventListener('keydown', handleTutorialKeydown);
+    }
+
+    if (markDone && !isEphemeral) {
+      markTutorialDone(activeTrack, action || 'COMPLETED');
+    }
+  }
+
+  function resetMyTutorialFromStealth() {
+    const btn = document.getElementById('resetTutorialBtn');
+    const data = window.APP_DATA || {};
+    const email = String(data.userEmail || '').toLowerCase().trim();
+
+    ['student', 'teacher', 'staff'].forEach(t => {
+      try {
+        localStorage.removeItem(getTutorialLocalStorageKey(t));
+      } catch (e) {}
+    });
+    data.tutorialStatus = { studentDone: false, teacherDone: false, staffDone: false };
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'Resetting Tutorial Status...';
+    }
+
+    if (typeof google !== 'undefined' && google.script && google.script.run &&
+        typeof google.script.run.apiMarkTutorialStatus === 'function') {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerText = '\ud83c\udf93 Reset My Onboarding Tutorial';
+          }
+          if (res && res.ok && res.data && window.APP_DATA) {
+            window.APP_DATA.tutorialStatus = res.data;
+          }
+          if (typeof closeStealthModal === 'function') closeStealthModal();
+          if (typeof showToast === 'function') showToast('Onboarding tutorial reset. Replaying guide from Step 1.', 'info', 8000);
+          startGuidedTutorial({ manual: false });
+        })
+        .withFailureHandler(function(err) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerText = '\ud83c\udf93 Reset My Onboarding Tutorial';
+          }
+          const msg = 'Error resetting tutorial: ' + (err && err.message ? err.message : 'Unknown error');
+          if (typeof showAlertModal === 'function') showAlertModal('Tutorial Reset Error', msg, 'error');
+        })
+        .apiMarkTutorialStatus({ track: 'all', action: 'RESET' });
+    } else {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '\ud83c\udf93 Reset My Onboarding Tutorial';
+      }
+      if (typeof closeStealthModal === 'function') closeStealthModal();
+      startGuidedTutorial({ manual: false });
+    }
+  }
+</script>

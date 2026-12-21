@@ -1,11 +1,11 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Stealth Gateway Hook -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.6.2) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
     <div>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
         <span style="color:#10b981; font-weight:800; font-size:12.5px;">Science Fair Lab Booking System</span>
-        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= appVersion ?></span>
+        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= typeof appVersion !== 'undefined' ? appVersion : 'v3.6.2' ?></span>
       </div>
       <div>
         <span style="font-weight:600; color:#475569;">Lab Oops OS Ecosystem</span> • 
@@ -33,31 +33,83 @@
 </footer>
 
 <script>
-  // Stealth Admin Gateway Shortcut (Ctrl + Shift + Q)
+  function notifyGatewayMessage(msg, title, tone) {
+    if (tone === 'toast' && typeof showToast === 'function') {
+      showToast(msg, 'success', 9000);
+      return;
+    }
+    if (typeof showAlertModal === 'function') {
+      showAlertModal(title || 'Stealth Admin Gateway', msg, tone || 'error');
+    } else if (typeof showToast === 'function') {
+      showToast(msg, 'error', 9000);
+    }
+  }
+
+  function canAccessStealthGateway() {
+    const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
+    return Boolean(data.isStaff || data.isTalt);
+  }
+
+  // Stealth Admin Gateway Shortcut (Ctrl + Shift + Q — restricted to verified Staff accounts)
   document.addEventListener('keydown', function(e) {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'Q' || e.key === 'q')) {
       e.preventDefault();
+      if (!canAccessStealthGateway()) {
+        if (typeof showToast === 'function') {
+          showToast('Stealth Admin Gateway is restricted to Staff administrators (TA / LabTech / Admin).', 'warn', 8000);
+        }
+        return;
+      }
       openStealthModal();
     }
   });
 
   function handleSignatureClick() {
+    if (!canAccessStealthGateway()) return;
     openStealthModal();
   }
 
   function openStealthModal() {
+    if (!canAccessStealthGateway()) return;
     const modal = document.getElementById('stealthAdminModal');
     if (!modal) return;
     document.getElementById('stealthPinSection').classList.remove('hidden');
     document.getElementById('stealthControlSection').classList.add('hidden');
+    const auditBox = document.getElementById('stealthAuditResultBox');
+    if (auditBox) auditBox.classList.add('hidden');
     document.getElementById('stealthPinInput').value = '';
     modal.classList.remove('hidden');
     document.getElementById('stealthPinInput').focus();
   }
 
   function closeStealthModal() {
+    STEALTH_SESSION_TOKEN = '';
+    STEALTH_IMPORT_JSON_TEXT = '';
+    STEALTH_IMPORT_CATEGORY = '';
+    const pinInp = document.getElementById('stealthPinInput');
+    if (pinInp) pinInp.value = '';
     const modal = document.getElementById('stealthAdminModal');
     if (modal) modal.classList.add('hidden');
+  }
+
+  let STEALTH_SESSION_TOKEN = '';
+  let STEALTH_IMPORT_JSON_TEXT = '';
+  let STEALTH_IMPORT_CATEGORY = '';
+
+  function runRpcAction(btn, busyLabel, methodName, args) {
+    const callArgs = Array.isArray(args) ? args : [];
+    const invoke = function() {
+      if (typeof callServer === 'function') {
+        return callServer.apply(null, [methodName].concat(callArgs));
+      }
+      return new Promise(function(resolve, reject) {
+        const runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+        runner[methodName].apply(runner, callArgs);
+      });
+    };
+    return (btn && typeof withButtonLock === 'function')
+      ? withButtonLock(btn, busyLabel || 'Working...', invoke)
+      : invoke();
   }
 
   function verifyStealthPin() {
@@ -67,141 +119,104 @@
       document.getElementById('stealthPinInput').focus();
       return;
     }
-    if (unlockBtn) {
-      unlockBtn.disabled = true;
-      unlockBtn.innerText = 'Verifying...';
-    }
 
-    google.script.run
-      .withSuccessHandler(function(res) {
-        if (unlockBtn) {
-          unlockBtn.disabled = false;
-          unlockBtn.innerText = 'Unlock Console';
-        }
-        if (!res || !res.ok) {
-          alert('❌ ' + (res && res.message ? res.message : 'Invalid security PIN or unauthorized'));
-          document.getElementById('stealthPinInput').value = '';
-          document.getElementById('stealthPinInput').focus();
-          return;
-        }
+    runRpcAction(unlockBtn, 'Verifying...', 'apiVerifyAdminGatewayPin', [pin]).then(function(res) {
+      if (!res || !res.ok) {
+        notifyGatewayMessage((res && res.message ? res.message : 'Invalid security PIN or unauthorized'), 'Gateway Access Denied', 'error');
+        document.getElementById('stealthPinInput').value = '';
+        document.getElementById('stealthPinInput').focus();
+        return;
+      }
 
-        document.getElementById('stealthPinSection').classList.add('hidden');
-        document.getElementById('stealthControlSection').classList.remove('hidden');
+      STEALTH_SESSION_TOKEN = (res.data && res.data.adminToken) ? String(res.data.adminToken) : '';
+      document.getElementById('stealthPinInput').value = '';
+      document.getElementById('stealthPinSection').classList.add('hidden');
+      document.getElementById('stealthControlSection').classList.remove('hidden');
 
-        const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
-        document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
-        document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
-        document.getElementById('stealthAppVersion').innerText = data.appVersion || 'v3.2.5';
-        document.getElementById('stealthAdvanceDays').innerText = `${data.minAdvanceDays ?? 0} school day(s)`;
-        document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
-        document.getElementById('stealthQueueStats').innerText = `${(data.allQueueRecords || []).length} total records (${(data.pendingQueue || []).length} pending)`;
-        document.getElementById('stealthProjectsCount').innerText = `${(data.projects || []).length} active project teams`;
-        document.getElementById('stealthInventoryCount').innerText = `${(data.inventory || []).length} items registered in stock`;
+      const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
+      document.getElementById('stealthUserEmail').innerText = data.userEmail || 'Unknown';
+      document.getElementById('stealthUserRole').innerText = (data.userRoleLabel || 'Staff') + (data.isStaff ? ' (Full Staff Admin)' : ' (Student)');
+      const badgeEl = document.getElementById('footerVersionBadge');
+      document.getElementById('stealthAppVersion').innerText = data.appVersion || (badgeEl ? badgeEl.innerText : '');
+      document.getElementById('stealthAdvanceDays').innerText = ("" + (data.minAdvanceDays ?? 0) + " school day(s)");
+      document.getElementById('stealthLeadLock').innerText = data.isLeadTimeLockEnabled ? 'Enforced' : 'Unlocked';
+      document.getElementById('stealthQueueStats').innerText = ("" + ((data.allQueueRecords || []).length) + " total records (" + ((data.pendingQueue || []).length) + " pending)");
+      document.getElementById('stealthProjectsCount').innerText = ("" + ((data.projects || []).length) + " active project teams");
+      document.getElementById('stealthInventoryCount').innerText = ("" + ((data.inventory || []).length) + " items registered in stock");
 
-        const gchatStatusEl = document.getElementById('stealthGChatStatus');
-        if (gchatStatusEl) {
-          const isSet = Boolean(res.data && res.data.gchatConfigured);
-          gchatStatusEl.innerText = isSet ? '✅ Configured' : '⚠️ Not Set';
-          gchatStatusEl.style.color = isSet ? '#15803d' : '#b45309';
-        }
-
-        const linksBox = document.getElementById('stealthEcosystemLinks');
-        const links = (res.data && res.data.ecosystemLinks) || {};
-        if (linksBox) {
-          const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v => String(v || '').replace(/[<>"'&]/g, ''));
-          linksBox.innerHTML = [
-            links.backendSheetUrl ? `<a href="${esc(links.backendSheetUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📊 Backend Sheet &rarr;</a>` : '',
-            links.studentSheetUrl ? `<a href="${esc(links.studentSheetUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📋 Student Sheet &rarr;</a>` : '',
-            links.templateDocUrl ? `<a href="${esc(links.templateDocUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">📑 Master Template &rarr;</a>` : '',
-            links.testDocUrl ? `<a href="${esc(links.testDocUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600;">🧪 Sandbox Doc &rarr;</a>` : '',
-            links.webAppExecUrl ? `<a href="${esc(links.webAppExecUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;">🌐 Production Portal (/exec) &rarr;</a>` : '',
-            links.webAppDevUrl ? `<a href="${esc(links.webAppDevUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;">🚀 Open Head Deployment (/dev) &rarr;</a>` : ''
-          ].join('');
-        }
-      })
-      .withFailureHandler(function(err) {
-        if (unlockBtn) {
-          unlockBtn.disabled = false;
-          unlockBtn.innerText = 'Unlock Console';
-        }
-        alert('❌ Error: ' + (err && err.message ? err.message : 'Verification failed'));
-      })
-      .apiVerifyAdminGatewayPin(pin);
+      const linksBox = document.getElementById('stealthEcosystemLinks');
+      const links = (res.data && res.data.ecosystemLinks) || {};
+      if (linksBox) {
+        const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v => String(v || '').replace(/[<>"'&]/g, ''));
+        linksBox.innerHTML = [
+          links.backendSheetUrl ? ("<a href=\"" + (esc(links.backendSheetUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83d\udcca Backend Sheet &rarr;<\/a>") : '',
+          links.studentSheetUrl ? ("<a href=\"" + (esc(links.studentSheetUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83d\udccb Student Sheet &rarr;<\/a>") : '',
+          links.templateDocUrl ? ("<a href=\"" + (esc(links.templateDocUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83d\udcd1 Master Template &rarr;<\/a>") : '',
+          links.testDocUrl ? ("<a href=\"" + (esc(links.testDocUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600;\">\ud83e\uddea Sandbox Doc &rarr;<\/a>") : '',
+          links.webAppExecUrl ? ("<a href=\"" + (esc(links.webAppExecUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;\">\ud83c\udf10 Production Portal (/exec) &rarr;<\/a>") : '',
+          links.webAppDevUrl ? ("<a href=\"" + (esc(links.webAppDevUrl)) + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#0f3d68; text-decoration:none; font-weight:600; grid-column:1 / -1;\">\ud83d\ude80 Open Head Deployment (/dev) &rarr;<\/a>") : ''
+        ].join('');
+      }
+    }).catch(function(err) {
+      notifyGatewayMessage((err && err.message ? err.message : 'Verification failed'), 'Gateway Error', 'error');
+    });
   }
 
   function flushAdminCacheFromModal() {
     const btn = document.getElementById('flushCacheBtn');
-    if (btn) {
-      btn.disabled = true;
-      btn.innerText = 'Flushing RAM Cache...';
-    }
-    google.script.run
-      .withSuccessHandler(function(res) {
-        if (btn) {
-          btn.disabled = false;
-          btn.innerText = '⚡ Flush RAM Cache & Re-Sync Config';
-        }
-        alert('✅ ' + (res && res.message ? res.message : 'Cache flushed successfully'));
-        triggerClientRefresh();
-      })
-      .withFailureHandler(function(err) {
-        if (btn) {
-          btn.disabled = false;
-          btn.innerText = '⚡ Flush RAM Cache & Re-Sync Config';
-        }
-        alert('❌ Error: ' + err.message);
-      })
-      .apiAdminFlushCache();
+    runRpcAction(btn, 'Flushing RAM Cache...', 'apiAdminFlushCache').then(function(res) {
+      if (!res || !res.ok) {
+        notifyGatewayMessage((res && res.message) || 'Cache flush failed', 'Cache Error', 'error');
+        return;
+      }
+      notifyGatewayMessage(res.message || 'Cache flushed successfully', 'Cache Flushed', 'toast');
+      triggerClientRefresh();
+    }).catch(function(err) {
+      notifyGatewayMessage((err && err.message) || 'Cache flush error', 'Cache Error', 'error');
+    });
   }
 
-  function saveGChatWebhookFromModal() {
-    const inp = document.getElementById('stealthGChatWebhookInput');
-    const url = inp ? String(inp.value || '').trim() : '';
-    if (!url) {
-      alert('Please paste the Google Chat Space Webhook URL.');
-      return;
-    }
-    const btn = document.getElementById('saveGChatBtn');
-    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
-    google.script.run
-      .withSuccessHandler(function(res) {
-        if (btn) { btn.disabled = false; btn.innerText = 'Save Webhook'; }
-        if (!res || !res.ok) {
-          alert('❌ ' + (res && res.message ? res.message : 'Unable to save webhook'));
-          return;
-        }
-        const statusEl = document.getElementById('stealthGChatStatus');
-        if (statusEl) {
-          statusEl.innerText = '✅ Configured';
-          statusEl.style.color = '#15803d';
-        }
-        if (inp) inp.value = '';
-        alert('✅ ' + (res.message || 'Google Chat webhook saved to ScriptProperties.'));
-      })
-      .withFailureHandler(function(err) {
-        if (btn) { btn.disabled = false; btn.innerText = 'Save Webhook'; }
-        alert('❌ Error: ' + (err && err.message ? err.message : 'Save failed'));
-      })
-      .apiAdminSaveGChatWebhook(url);
+  function runInternalSheetAuditFromStealth() {
+    const btn = document.getElementById('runAuditBtn');
+    const box = document.getElementById('stealthAuditResultBox');
+    runRpcAction(btn, 'Auditing Workbooks...', 'apiRunInternalSheetAudit').then(function(res) {
+      if (!res || !res.ok || !res.data) {
+        notifyGatewayMessage((res && res.message) || 'Audit failed', 'Sheet Audit Error', 'error');
+        return;
+      }
+      const d = res.data;
+      const esc = (typeof escapeHtml === 'function') ? escapeHtml : (v => String(v || '').replace(/[<>"'&]/g, ''));
+      if (box) {
+        const statusColor = d.status === 'HEALTHY' ? '#15803d' : (d.status === 'WARNINGS' ? '#b45309' : '#b91c1c');
+        const rowsHtml = (d.checks || []).map(c => {
+          const pillCls = c.status === 'OK' ? 'st-APPROVED' : (c.status === 'WARN' ? 'st-CLARIFY' : 'st-REJECTED');
+          const detailHtml = (c.details && c.details.length > 0)
+            ? ("<div style=\"margin-top:4px; color:#64748b; font-size:11px;\">" + (c.details.slice(0, 5).map(item => ("\u2022 " + (esc(item)))).join('<br>')) + (c.details.length > 5 ? ("<br>\u2026and " + (c.details.length - 5) + " more") : '') + "<\/div>")
+            : '';
+          return ("\n            <div class=\"audit-check-item\">\n              <div style=\"display:flex; justify-content:space-between; align-items:center; gap:8px;\">\n                <strong style=\"color:#0f3d68;\">" + (esc(c.area)) + "<\/strong>\n                <span class=\"status-tag " + (pillCls) + "\">" + (esc(c.status)) + "<\/span>\n              <\/div>\n              <div style=\"color:#334155; font-size:11.5px; margin-top:2px;\">" + (esc(c.summary)) + "<\/div>\n              " + (detailHtml) + "\n            <\/div>\n          ");
+        }).join('');
+        box.innerHTML = ("\n          <div style=\"display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;\">\n            <strong style=\"color:" + (statusColor) + ";\">Workbook Health: " + (esc(d.status)) + "<\/strong>\n            <span style=\"font-size:11px; color:#64748b;\">" + (esc(d.checkedAt || '')) + "<\/span>\n          <\/div>\n          " + (rowsHtml) + "\n        ");
+        box.classList.remove('hidden');
+      }
+      if (typeof showToast === 'function') {
+        showToast(("Internal Sheet Audit finished: " + (d.status) + " (" + (d.errorCount || 0) + " errors, " + (d.warningCount || 0) + " warnings)."), d.errorCount > 0 ? 'error' : (d.warningCount > 0 ? 'warn' : 'success'), 9000);
+      }
+    }).catch(function(err) {
+      notifyGatewayMessage((err && err.message) || 'Internal sheet audit failed', 'Sheet Audit Error', 'error');
+    });
   }
 
   function testGChatWebhookFromModal() {
     const btn = document.getElementById('testGChatBtn');
-    if (btn) { btn.disabled = true; btn.innerText = 'Sending...'; }
-    google.script.run
-      .withSuccessHandler(function(res) {
-        if (btn) { btn.disabled = false; btn.innerText = 'Send Test Ping'; }
-        if (!res || !res.ok) {
-          alert('❌ ' + (res && res.message ? res.message : 'Test ping failed'));
-          return;
-        }
-        alert('✅ ' + (res.message || 'Test card sent to Google Chat Space!'));
-      })
-      .withFailureHandler(function(err) {
-        if (btn) { btn.disabled = false; btn.innerText = 'Send Test Ping'; }
-        alert('❌ Error: ' + (err && err.message ? err.message : 'Test ping failed'));
-      })
-      .apiAdminTestGChatWebhook();
+    runRpcAction(btn, 'Sending...', 'apiAdminTestGChatWebhook').then(function(res) {
+      if (!res || !res.ok) {
+        notifyGatewayMessage((res && res.message ? res.message : 'Test ping failed'), 'Webhook Test Error', 'error');
+        return;
+      }
+      notifyGatewayMessage(res.message || 'Test card sent to Google Chat Space!', 'Webhook Test Sent', 'toast');
+    }).catch(function(err) {
+      notifyGatewayMessage((err && err.message ? err.message : 'Test ping failed'), 'Webhook Test Error', 'error');
+    });
   }
 
   function triggerClientRefresh() {
@@ -211,5 +226,111 @@
     } else {
       window.location.reload();
     }
+  }
+
+  function downloadTextAsFile(fileName, contentText, mimeType) {
+    const blob = new Blob([contentText], { type: mimeType || 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
+  function toggleAllStealthExportCategories(checked) {
+    document.querySelectorAll('#stealthExportCategoryList .stealth-exp-chk').forEach(el => {
+      el.checked = Boolean(checked);
+    });
+  }
+
+  async function exportSelectedStealthCategories() {
+    const checked = Array.from(document.querySelectorAll('#stealthExportCategoryList .stealth-exp-chk:checked')).map(c => c.value);
+    if (checked.length === 0) {
+      notifyGatewayMessage('Select at least one data category checkbox to export.', 'Export Selection Required', 'warn');
+      return;
+    }
+    const btn = document.getElementById('stealthExportBtn');
+    if (btn) btn.disabled = true;
+    try {
+      let exported = 0;
+      for (const cat of checked) {
+        const res = await runRpcAction(null, '', 'apiAdminExportDataCategory', [STEALTH_SESSION_TOKEN, cat]);
+        if (!res || !res.ok || !res.data) {
+          throw new Error((res && res.message) || ("Failed exporting " + (cat)));
+        }
+        downloadTextAsFile(res.data.fileName, res.data.jsonText, 'application/json');
+        exported++;
+        await new Promise(r => setTimeout(r, 180));
+      }
+      notifyGatewayMessage(("Exported " + (exported) + " individual JSON file(s)."), 'Export Complete', 'toast');
+    } catch (err) {
+      notifyGatewayMessage((err && err.message) || 'Export failed', 'Export Error', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function previewStealthJsonImport() {
+    const fileInp = document.getElementById('stealthImportFile');
+    const catSel = document.getElementById('stealthImportCategory');
+    const previewBox = document.getElementById('stealthImportPreviewBox');
+    const commitBtn = document.getElementById('stealthImportCommitBtn');
+    if (!fileInp || !fileInp.files || !fileInp.files[0]) {
+      notifyGatewayMessage('Choose a .json export file to preview import.', 'File Required', 'warn');
+      return;
+    }
+    const cat = catSel ? catSel.value : '';
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const jsonText = String(ev.target.result || '');
+      STEALTH_IMPORT_JSON_TEXT = jsonText;
+      STEALTH_IMPORT_CATEGORY = cat;
+      runRpcAction(null, '', 'apiAdminPreviewImportData', [STEALTH_SESSION_TOKEN, cat, jsonText])
+        .then(function(res) {
+          if (!res || !res.ok || !res.data) {
+            notifyGatewayMessage((res && res.message) || 'Preview failed', 'Import Preview Error', 'error');
+            return;
+          }
+          const d = res.data;
+          const esc = (typeof escapeHtml === 'function')
+            ? escapeHtml
+            : (v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'));
+          if (previewBox) {
+            previewBox.classList.remove('hidden');
+            previewBox.innerHTML =
+              ("<div><b>Category:<\/b> " + (esc(d.category)) + "<\/div>") +
+              ("<div style=\"color:#15803d;\"><b>Ready to Add (Missing):<\/b> " + (Number(d.toAddCount) || 0) + "<\/div>") +
+              ("<div style=\"color:#b45309;\"><b>Skipped (Duplicates):<\/b> " + (Number(d.skippedCount) || 0) + "<\/div>") +
+              ("<div style=\"color:#dc2626;\"><b>Invalid:<\/b> " + (Number(d.invalidCount) || 0) + "<\/div>") +
+              (d.invalidSamples && d.invalidSamples.length ? ("<div style=\"margin-top:4px; color:#991b1b;\">First invalid: " + (esc(d.invalidSamples[0].reason)) + "<\/div>") : '');
+          }
+          if (commitBtn) commitBtn.classList.toggle('hidden', !(d.toAddCount > 0));
+        })
+        .catch(function(err) {
+          notifyGatewayMessage((err && err.message) || 'Preview error', 'Import Preview Error', 'error');
+        });
+    };
+    reader.readAsText(fileInp.files[0]);
+  }
+
+  function commitStealthJsonImport() {
+    if (!STEALTH_IMPORT_JSON_TEXT || !STEALTH_IMPORT_CATEGORY) return;
+    const commitBtn = document.getElementById('stealthImportCommitBtn');
+    runRpcAction(commitBtn, 'Importing...', 'apiAdminCommitImportData', [STEALTH_SESSION_TOKEN, STEALTH_IMPORT_CATEGORY, STEALTH_IMPORT_JSON_TEXT]).then(function(res) {
+      if (!res || !res.ok) {
+        notifyGatewayMessage((res && res.message) || 'Import commit failed', 'Import Error', 'error');
+        return;
+      }
+      if (commitBtn) commitBtn.classList.add('hidden');
+      notifyGatewayMessage(res.message || 'Missing records imported.', 'Import Complete', 'toast');
+      if (typeof loadInitialData === 'function') loadInitialData();
+    }).catch(function(err) {
+      notifyGatewayMessage((err && err.message) || 'Import failed', 'Import Error', 'error');
+    });
   }
 </script>

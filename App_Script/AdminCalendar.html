@@ -1,0 +1,119 @@
+<!-- AdminCalendar.html: Admin-Only Academic Calendar Manager, Impact Preview, Staff Activity Audit & Term Rollover/Archive (v3.6.0) -->
+<div id="adminCalendarTab" class="hidden" role="tabpanel" aria-labelledby="navCalendarBtn">
+  <div class="chem-prep-toolbar">
+    <div>
+      <h3 style="margin:0; color:#0f3d68; font-size:16px;">📆 Academic Calendar Manager &amp; Governance</h3>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">
+        Import or update valid school days and rotational Day A–E cycles. Preview schedule impacts on existing bookings before committing.
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <button type="button" class="btn btn-secondary btn-compact" data-action="reload-admin-calendar">🔄 Reload Calendar</button>
+      <button type="button" class="btn btn-secondary btn-compact" data-action="add-calendar-row">➕ Add School Day</button>
+      <button type="button" class="btn btn-primary btn-compact" data-action="preview-calendar-impact">🔍 Preview Impact</button>
+    </div>
+  </div>
+
+  <!-- Bulk Paste / CSV Import Helper -->
+  <div class="chart-panel" style="margin-top:10px; margin-bottom:14px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <label for="adminCalBulkInput" style="font-size:12.5px; font-weight:700; color:#0f3d68;">Quick Import / Paste School Days (CSV: <code>yyyy-MM-dd,DayType,BellSchedule</code>)</label>
+      <button type="button" class="btn btn-secondary btn-compact" data-action="parse-calendar-csv">📥 Load into Table</button>
+    </div>
+    <textarea id="adminCalBulkInput" rows="3" placeholder="2026-12-01,A,Regular&#10;2026-12-02,B,Wed&#10;2026-12-03,C,45min" style="width:100%; font-family:monospace; font-size:12px;"></textarea>
+  </div>
+
+  <!-- Editable Academic Calendar Table -->
+  <div class="chart-panel" style="margin-bottom:14px; overflow-x:auto;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h4 style="margin:0; font-size:14px; color:#0f3d68;">School Days &amp; Day A–E Cycle (<span id="adminCalCountBadge">0</span> days)</h4>
+      <span style="font-size:11.5px; color:#64748b;">Bell Schedule options: Regular, Wed, 45min, 50m + Afternoon, 40m - HR</span>
+    </div>
+    <table class="data-table" id="adminCalendarTable" style="width:100%; border-collapse:collapse; font-size:12.5px;">
+      <thead>
+        <tr>
+          <th scope="col" style="text-align:left; padding:8px;">Date (yyyy-MM-dd)</th>
+          <th scope="col" style="text-align:left; padding:8px;">Day Type (A–E)</th>
+          <th scope="col" style="text-align:left; padding:8px;">Bell Schedule</th>
+          <th scope="col" style="text-align:right; padding:8px;">Action</th>
+        </tr>
+      </thead>
+      <tbody id="adminCalendarTableBody"></tbody>
+    </table>
+  </div>
+
+  <!-- Impact Preview & Interactive Resolution Panel -->
+  <div id="adminCalImpactPanel" class="chart-panel hidden" style="margin-bottom:16px; border:2px solid #f59e0b; background:#fffbeb;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <div>
+        <h4 style="margin:0; font-size:14.5px; color:#92400e;">⚠️ Calendar Impact Preview</h4>
+        <div id="adminCalImpactSummary" style="font-size:12px; color:#78350f; margin-top:2px;"></div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <label for="adminCalBulkActionSelect" style="font-size:12px; font-weight:700; color:#78350f;">Bulk Action:</label>
+        <select id="adminCalBulkActionSelect" aria-label="Bulk resolution action for checked bookings" style="padding:6px 8px; font-size:12px; min-height:36px;">
+          <option value="NOTIFY">Notify related users</option>
+          <option value="CLEAR">Clear bookings</option>
+          <option value="NONE">Do nothing</option>
+        </select>
+        <button type="button" class="btn btn-warn btn-compact" data-action="bulk-apply-calendar-action">Apply to Checked Rows</button>
+        <button type="button" class="btn btn-primary btn-compact" data-action="commit-calendar-changes">✅ Commit Calendar Changes</button>
+      </div>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table class="data-table" style="width:100%; border-collapse:collapse; font-size:12px;">
+        <thead>
+          <tr>
+            <th scope="col" style="padding:6px; text-align:center;">
+              <input type="checkbox" id="adminCalSelectAllImpact" aria-label="Select all impacted bookings">
+            </th>
+            <th scope="col" style="padding:6px; text-align:left;">Booking / Project</th>
+            <th scope="col" style="padding:6px; text-align:left;">Slot</th>
+            <th scope="col" style="padding:6px; text-align:left;">Impact Details</th>
+            <th scope="col" style="padding:6px; text-align:left;">Resolution Override</th>
+          </tr>
+        </thead>
+        <tbody id="adminCalImpactBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Admin-Only Term Rollover / PDPA Archive Panel (P4-6) -->
+  <div class="chart-panel" style="margin-bottom:16px; border-left:4px solid #dc2626;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <div>
+        <h4 style="margin:0; font-size:14px; color:#991b1b;">🗄️ Term Rollover &amp; PDPA Archive (Admin Only)</h4>
+        <div style="font-size:12px; color:#64748b; margin-top:2px;">
+          Preview and archive past-term bookings into a timestamped archive sheet with optional PDPA email redaction. Never destructive without explicit confirmation.
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <label for="termRolloverCutoffDate" style="font-size:12px; font-weight:700;">Cutoff Date:</label>
+        <input type="date" id="termRolloverCutoffDate" style="min-height:36px;">
+        <label class="confirm-check-row" style="margin:0; padding:4px 8px; font-size:12px;">
+          <input type="checkbox" id="termRolloverRedactPdpa" checked>
+          <span>Redact Student Emails (PDPA)</span>
+        </label>
+        <button type="button" class="btn btn-secondary btn-compact" data-action="preview-term-rollover">🔍 Preview Rollover</button>
+      </div>
+    </div>
+    <div id="termRolloverPreviewBox" class="hidden" style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px; margin-top:8px;">
+      <div id="termRolloverSummaryText" style="font-size:12.5px; color:#7f1d1d; margin-bottom:8px;"></div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <label for="termRolloverConfirmPhrase" style="font-size:12px; font-weight:700; color:#991b1b;">Type <code>ARCHIVE_TERM</code> to confirm:</label>
+        <input type="text" id="termRolloverConfirmPhrase" placeholder="ARCHIVE_TERM" style="width:160px; min-height:36px;">
+        <button type="button" class="btn btn-danger btn-compact" data-action="execute-term-rollover">🗄️ Execute Archive Rollover</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Staff Activity Audit Trail -->
+  <div class="chart-panel">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h4 style="margin:0; font-size:14px; color:#0f3d68;">🛡️ Staff Activity Audit Log (Recent Admin/Staff Mutations)</h4>
+      <button type="button" class="btn btn-secondary btn-compact" data-action="reload-staff-audit">🔄 Refresh Audit</button>
+    </div>
+    <div id="adminStaffAuditList" style="font-size:12px; color:#334155;"></div>
+  </div>
+</div>

@@ -4,39 +4,61 @@
     <span id="studentEditBannerText" style="font-size:13px; font-weight:700; color:#1e40af;">✏️ Editing Booking</span>
     <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:30px; font-size:12px;" onclick="cancelStudentEditMode()">Cancel Edit</button>
   </div>
+  <div id="draftStatusBanner" class="hidden draft-banner" role="status">
+    <span id="draftStatusText" style="font-size:12.5px; color:#0f3d68; font-weight:600;">💾 Draft auto-saved locally</span>
+    <button type="button" class="btn btn-secondary" style="padding:4px 10px; min-height:28px; font-size:11.5px;" onclick="clearFormDraft(false)">Clear Draft</button>
+  </div>
+  <div id="projectTemplateBar" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-bottom:14px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between;">
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <label for="projectTemplateSelect" style="font-size:12.5px; font-weight:700; color:#0f3d68; margin:0;">📋 Reusable Project Template:</label>
+      <select id="projectTemplateSelect" aria-label="Select a saved project template" style="min-width:190px; min-height:36px; font-size:12.5px;">
+        <option value="">-- Choose saved template --</option>
+      </select>
+      <button type="button" class="btn btn-secondary btn-compact" onclick="applySelectedProjectTemplate()">Load Template</button>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+      <input type="text" id="projectTemplateNameInput" aria-label="New template name" placeholder="Template name (e.g. Titration Run)" maxlength="80" style="min-width:170px; min-height:36px; font-size:12px;">
+      <button type="button" class="btn btn-secondary btn-compact" onclick="saveCurrentBookingAsTemplate()">💾 Save Template</button>
+    </div>
+  </div>
   <form id="bookingForm" onsubmit="handleStudentSubmit(event)">
+    <input type="hidden" id="sourceBookingIdField" value="">
     <div class="grid-3">
       <div>
-        <label>Project *</label>
+        <label for="projectSelect">Project *</label>
         <select id="projectSelect" onchange="onProjectChange()" required></select>
       </div>
       <div>
-        <label>Grade Level *</label>
+        <label for="gradeField">Grade Level *</label>
         <input type="text" id="gradeField" readonly required>
       </div>
       <div>
-        <label>Science Fair Teacher *</label>
+        <label for="teacherField">Science Fair Teacher *</label>
         <input type="text" id="teacherField" readonly required>
       </div>
     </div>
 
     <div style="margin-bottom:14px;">
-      <label>Members (Nickname &amp; Section) *</label>
+      <label for="membersField">Members (Nickname &amp; Section) *</label>
       <input type="text" id="membersField" readonly required>
     </div>
 
     <div class="grid-2">
       <div>
-        <label id="bookingDateLabel">Booking Date *</label>
-        <select id="dateSelect" onchange="onBookingDateChange()" required></select>
+        <label id="bookingDateLabel" for="dateSelect">Booking Date *</label>
+        <select id="dateSelect" onchange="onBookingDateChange()"></select>
       </div>
       <div>
-        <label>Period (Grade-Dependent Lunch or P8) *</label>
-        <select id="periodSelect" onchange="refreshSlotStock()" required></select>
+        <label for="periodSelect">Period (Grade-Dependent Lunch or P8) *</label>
+        <select id="periodSelect" onchange="refreshSlotStock()"></select>
       </div>
     </div>
 
-    <label style="font-size:14px; color:#0f3d68; margin-top:8px;">Requesting Equipment (Borrowable Tools &amp; Glassware)</label>
+    <div id="equipSectionWrap">
+    <div class="section-help-row">
+      <label style="font-size:14px; color:#0f3d68; margin:0;">Requesting Equipment (Borrowable Tools &amp; Glassware)</label>
+      <button type="button" id="btnHelpEquipSection" class="tutorial-help-btn section-help-btn" onclick="startBookingSectionHelp('equipment')" aria-label="Equipment selection &amp; Ask the lab guide" title="How to request Equipment &amp; Ask the lab">?</button>
+    </div>
     <datalist id="equipDatalist"></datalist>
     <div class="table-responsive">
     <table>
@@ -45,10 +67,10 @@
           <th class="from-lab-th" style="width:22%;">
             <span class="autoclave-pill-opt">
               <span>From Lab? *</span>
-              <span class="autoclave-tooltip">Yes = Borrow from lab stock &bull; No = Bring your own</span>
+              <span class="autoclave-tooltip">Ask the lab = Request from lab stock / ask if lab can supply &bull; No, Bring your own = Bring your own</span>
             </span>
             <button type="button" class="autoclave-touch-info" aria-label="Show From Lab details" onclick="toggleFromLabTouchInfo(this)">i</button>
-            <div class="autoclave-touch-desc hidden"><b>Yes:</b> Borrow from lab stock &bull; <b>No:</b> Bring your own</div>
+            <div class="autoclave-touch-desc hidden"><b>Ask the lab:</b> Request from lab / ask if lab supplies &bull; <b>No, Bring your own:</b> Bring your own</div>
           </th>
           <th style="width:48%;">Item Name (e.g., Beaker 100mL) *</th>
           <th style="width:22%;">Quantity (Positive Integer) *</th>
@@ -59,9 +81,14 @@
     </table>
     </div>
     <button type="button" class="btn btn-secondary" onclick="addEquipRow()">+ Add Equipment</button>
+    </div>
     <br><br>
 
-    <label style="font-size:14px; color:#0f3d68; margin-top:8px;">Requesting Chemicals</label>
+    <div id="chemSectionWrap">
+    <div class="section-help-row">
+      <label style="font-size:14px; color:#0f3d68; margin:0;">Requesting Chemicals</label>
+      <button type="button" id="btnHelpChemSection" class="tutorial-help-btn section-help-btn" onclick="startBookingSectionHelp('chemical')" aria-label="Chemical limits &amp; Ask the lab guide" title="How to request Chemicals &amp; CLEAPSS limits">?</button>
+    </div>
     <datalist id="chemDatalist"></datalist>
     <div class="table-responsive">
     <table>
@@ -70,14 +97,14 @@
           <th class="from-lab-th" style="width:18%;">
             <span class="autoclave-pill-opt">
               <span>From Lab? *</span>
-              <span class="autoclave-tooltip">Yes = Borrow from lab stock &bull; No = Bring your own</span>
+              <span class="autoclave-tooltip">Ask the lab = Request from lab stock / ask if lab can supply &bull; No, Bring your own = Bring your own</span>
             </span>
             <button type="button" class="autoclave-touch-info" aria-label="Show From Lab details" onclick="toggleFromLabTouchInfo(this)">i</button>
-            <div class="autoclave-touch-desc hidden"><b>Yes:</b> Borrow from lab stock &bull; <b>No:</b> Bring your own</div>
+            <div class="autoclave-touch-desc hidden"><b>Ask the lab:</b> Request from lab / ask if lab supplies &bull; <b>No, Bring your own:</b> Bring your own</div>
           </th>
           <th style="width:28%;">Chemical Name *</th>
-          <th style="width:24%;">State &amp; Concentration *</th>
-          <th style="width:14%;">Quantity *</th>
+          <th style="width:24%;">State &amp; Desired Conc. *</th>
+          <th style="width:14%;">Amount / Vol *</th>
           <th style="width:8%;">Unit</th>
           <th style="width:8%;"></th>
         </tr>
@@ -86,19 +113,88 @@
     </table>
     </div>
     <button type="button" class="btn btn-secondary" onclick="addChemRow()">+ Add Chemical</button>
+    </div>
     <br><br>
 
-    <label>Full Procedure *</label>
+    <label for="procedureField">Full Procedure *</label>
     <textarea id="procedureField" rows="4" required placeholder="Describe step-by-step experimental procedure..."></textarea>
     <br><br>
 
-    <label>Waste Disposal Plan *</label>
-    <textarea id="wasteField" rows="2" required placeholder="How will chemical/biological waste be safely disposed?"></textarea>
-    <br><br>
+    <div id="wasteSectionWrap" style="margin-bottom:16px;">
+      <label style="font-size:14px; color:#0f3d68; margin-bottom:6px; display:block;">Waste Disposal Plan (All 3 Columns Required) *</label>
+      <div class="waste-warning-banner">
+        <strong>⚠️ Required:</strong> Fill all 3 columns for every waste item (write <b>"None"</b> if no treatment is needed).
+        <strong>DO NOT write "Ask teacher" or "Ask lab staff"</strong> &mdash; research and specify the actual neutralization/treatment and disposal method before submitting.
+        <div style="margin-top:6px; padding-top:6px; border-top:1px dashed rgba(180,83,9,0.35); font-size:12px; color:#78350f; line-height:1.45;">
+          <strong>Examples:</strong><br>
+          &bull; <em>Waste:</em> <code>1M HCl solution</code> &rarr; <em>Treatment/Neutralization:</em> <code>Neutralize with NaHCO3 to pH 7</code> &rarr; <em>Disposal:</em> <code>Sink with excess water</code><br>
+          &bull; <em>Waste:</em> <code>Used nitrile gloves / filter paper</code> &rarr; <em>Treatment/Neutralization:</em> <code>None</code> &rarr; <em>Disposal:</em> <code>Yellow chemical waste bin</code>
+        </div>
+      </div>
+      <datalist id="wasteDisposalPresets">
+        <option value="Sink with excess water"></option>
+        <option value="Yellow chemical waste bin"></option>
+        <option value="Autoclave then biohazard bag"></option>
+        <option value="Broken glass bin"></option>
+        <option value="General lab trash"></option>
+      </datalist>
+      <div class="table-responsive">
+        <table class="waste-table">
+          <thead>
+            <tr>
+              <th style="width:30%;">Waste Item *</th>
+              <th style="width:33%;">Treatment / Neutralization *</th>
+              <th style="width:31%;">How to Dispose? *</th>
+              <th style="width:6%;"></th>
+            </tr>
+          </thead>
+          <tbody id="wasteBody"></tbody>
+        </table>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="addWasteRow()">+ Add Waste Row</button>
+    </div>
 
-    <label>Student Notes (Optional)</label>
+    <label for="notesField">Student Notes (Optional)</label>
     <textarea id="notesField" rows="2" placeholder="Any extra notes or safety apparatus requests for lab staff..."></textarea>
     <br><br>
+
+    <div class="grid-2" style="margin-bottom:14px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px;">
+      <div>
+        <label for="sessionGroupField" style="font-size:12.5px; font-weight:700; color:#0f3d68;">Multi-Session Group Label (Optional)</label>
+        <input type="text" id="sessionGroupField" maxlength="100" placeholder="e.g. Week 2 Culture Run (Days 1–3)" style="width:100%;">
+      </div>
+      <div style="display:flex; align-items:flex-end;">
+        <label for="overnightHoldCheck" class="confirm-check-row" style="margin:0; width:100%; background:#fffbeb; border:1px solid #fcd34d; padding:8px 10px; font-size:12.5px;">
+          <input type="checkbox" id="overnightHoldCheck">
+          <span><strong>🏷️ Overnight Hold ("Do Not Clear")</strong> — Keep bench/incubator setup between sessions</span>
+        </label>
+      </div>
+    </div>
+
+    <div id="chemHazcardSuggestBanner" class="hidden" role="status" style="background:#ecfeff; border:1px solid #67e8f9; border-left:4px solid #0891b2; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12.5px; color:#155e75;"></div>
+
+    <div id="riskAssessmentSectionWrap" style="margin-bottom:16px;">
+      <div class="section-help-row">
+        <label style="font-size:14px; color:#0f3d68; margin:0;">Risk Assessment (6 Hazard Topics &mdash; Optional per session; blank entries record as &ldquo;Students haven&apos;t identified...&rdquo; in Doc)</label>
+        <button type="button" id="btnHelpRiskSection" class="tutorial-help-btn section-help-btn" onclick="startBookingSectionHelp('risk')" aria-label="Risk Assessment topics &amp; examples guide" title="How to complete the 6 Risk Assessment hazard rows">?</button>
+      </div>
+      <div class="table-responsive">
+        <table class="risk-table">
+          <thead>
+            <tr>
+              <th style="width:34%;">Risk Topic</th>
+              <th style="width:33%;">Risk</th>
+              <th style="width:33%;">Measure</th>
+            </tr>
+          </thead>
+          <tbody id="riskAssessmentBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="autoclaveIncubatorFernNote" class="hidden" style="background:#fef3c7; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:13px; color:#92400e;">
+      <strong>⚠️ Availability Check Required:</strong> Because your request includes <b>Autoclave</b> or <b>Incubator</b>, please check availability with <b>Ms. Fern</b>.
+    </div>
 
     <button type="submit" class="btn btn-primary" id="submitBtn" style="padding:10px 20px; font-size:14px;">
       Submit Lab Booking

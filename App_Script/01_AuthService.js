@@ -1,7 +1,10 @@
 /**
- * 01_AuthService.js
- * Multi-Domain Authentication, Fail-Closed Web App Identity & Lab Oops RBAC
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 01_AuthService.js
+ * @purpose Multi-domain authentication, fail-closed Web App identity, Teacher/HoD read-only Observer & Staff/Student RBAC.
+ * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, resolveActorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireAdminAccess_, requireBookableAccess_, getMatchedProjects_
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_), 02_DatabaseService.js (mapHeaders_)
+ * @sheets Student!Supervisors, Student!Projects
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 /**
@@ -102,14 +105,68 @@ function formatSupervisorDisplayName_(title, name) {
 }
 
 /**
+ * Resolves an email address or short/titled name into a safe display name without exposing raw emails.
+ * @param {string} rawActor
+ * @param {Array<Object>} [directory]
+ * @param {string} [fallbackLabel]
+ * @returns {string}
+ */
+function resolveActorDisplayName_(rawActor, directory, fallbackLabel) {
+  const clean = String(rawActor || '').trim();
+  if (!clean) return fallbackLabel || '';
+  const dir = Array.isArray(directory) ? directory : readSupervisorsDirectory_();
+  const lower = clean.toLowerCase();
+  const match = dir.find(s =>
+    (s.email && s.email.toLowerCase() === lower) ||
+    (s.displayName && s.displayName.toLowerCase() === lower) ||
+    (s.name && s.name.toLowerCase() === lower)
+  );
+  if (match && match.displayName) return match.displayName;
+  if (clean.includes('@')) {
+    const localPart = clean.split('@')[0].trim();
+    return localPart || fallbackLabel || 'Lab Staff';
+  }
+  return clean;
+}
+
+const EXEC_SUPERVISORS_CACHE_ = { app: null, openFn: null, sheetRef: null, data: null };
+
+/**
+ * Invalidates the per-execution memoized Supervisors directory cache.
+ */
+function invalidateSupervisorsCache_() {
+  EXEC_SUPERVISORS_CACHE_.app = null;
+  EXEC_SUPERVISORS_CACHE_.openFn = null;
+  EXEC_SUPERVISORS_CACHE_.sheetRef = null;
+  EXEC_SUPERVISORS_CACHE_.data = null;
+}
+
+/**
  * Shared reader for the Supervisors directory (Col A: Name, Col B: Role, Col C: Email, Col D: Title).
+ * Memoized per execution (invalidated explicitly via invalidateSupervisorsCache_()).
+ * @param {boolean} [forceRefresh]
  * @returns {Array<{ name: string, title: string, displayName: string, role: string, roleNorm: string, email: string }>}
  */
-function readSupervisorsDirectory_() {
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+function readSupervisorsDirectory_(forceRefresh) {
+  const studentSS = getStudentSS_();
   const supSheet = studentSS.getSheetByName('Supervisors');
+  if (
+    !forceRefresh &&
+    EXEC_SUPERVISORS_CACHE_.data !== null &&
+    EXEC_SUPERVISORS_CACHE_.app === SpreadsheetApp &&
+    EXEC_SUPERVISORS_CACHE_.openFn === SpreadsheetApp.openById &&
+    EXEC_SUPERVISORS_CACHE_.sheetRef === supSheet
+  ) {
+    return EXEC_SUPERVISORS_CACHE_.data.map(s => Object.assign({}, s));
+  }
   const supData = supSheet ? supSheet.getDataRange().getValues() : [];
-  if (supData.length < 2) return [];
+  if (supData.length < 2) {
+    EXEC_SUPERVISORS_CACHE_.app = SpreadsheetApp;
+    EXEC_SUPERVISORS_CACHE_.openFn = SpreadsheetApp.openById;
+    EXEC_SUPERVISORS_CACHE_.sheetRef = supSheet;
+    EXEC_SUPERVISORS_CACHE_.data = [];
+    return [];
+  }
 
   const col = mapHeaders_(supData[0], {
     name: ['supervisor name', 'name'],
@@ -119,6 +176,7 @@ function readSupervisorsDirectory_() {
   const normHeaders = supData[0].map(h => String(h || '').toLowerCase().trim());
   let titleIdx = normHeaders.findIndex(h => h === 'title' || h.startsWith('title') || h === 'prefix');
   if (titleIdx === -1 && supData[0].length >= 4) titleIdx = 3;
+  const chatUserIdIdx = normHeaders.findIndex(h => h === 'chatuserid' || h === 'chat user id' || h === 'google chat user id');
 
   const list = [];
   for (let i = 1; i < supData.length; i++) {
@@ -127,6 +185,7 @@ function readSupervisorsDirectory_() {
     const roleRaw = String(supData[i][col.role] || '').trim();
     const email = String(supData[i][col.email] || '').toLowerCase().trim();
     const title = titleIdx >= 0 ? String(supData[i][titleIdx] || '').trim() : '';
+    const chatUserId = chatUserIdIdx >= 0 ? String(supData[i][chatUserIdIdx] || '').trim() : '';
     const displayName = formatSupervisorDisplayName_(title, name);
     list.push({
       name,
@@ -134,10 +193,15 @@ function readSupervisorsDirectory_() {
       displayName,
       role: roleRaw,
       roleNorm: roleRaw.toUpperCase(),
-      email
+      email,
+      chatUserId
     });
   }
-  return list;
+  EXEC_SUPERVISORS_CACHE_.app = SpreadsheetApp;
+  EXEC_SUPERVISORS_CACHE_.openFn = SpreadsheetApp.openById;
+  EXEC_SUPERVISORS_CACHE_.sheetRef = supSheet;
+  EXEC_SUPERVISORS_CACHE_.data = list;
+  return list.map(s => Object.assign({}, s));
 }
 
 /**
@@ -168,7 +232,9 @@ function resolveUserRoleAndSupervisors_(userEmail) {
       matchedSupervisorName = entry.displayName;
       if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm)) {
         isStaff = true;
-        userRoleLabel = entry.role; // TA, LabTech, Admin
+        userRoleLabel = entry.roleNorm === 'ADMIN'
+          ? 'Admin'
+          : (entry.roleNorm === 'LABTECH' ? 'LabTech' : (entry.roleNorm === 'TA' ? 'TA' : entry.role));
       } else if (entry.roleNorm === 'TEACHER' || entry.roleNorm === 'HOD') {
         userRoleLabel = entry.roleNorm === 'HOD' ? 'HoD' : 'Teacher';
       } else {
@@ -177,19 +243,23 @@ function resolveUserRoleAndSupervisors_(userEmail) {
     }
   });
 
-  // SuperAdmin baseline resolves strictly to canonical 'Admin' role
+  // SuperAdmin baseline resolves strictly to canonical 'Admin' role even if also listed as TA/LabTech
   const cfg = getConfigMap_();
   const superAdminEmail = String(cfg.SUPERADMIN_EMAIL || ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
   if (cleanEmail && superAdminEmail && cleanEmail === superAdminEmail) {
     isStaff = true;
-    if (!ECOSYSTEM_CONFIG.STAFF_ROLES.includes(userRoleLabel.toUpperCase())) {
-      userRoleLabel = 'Admin';
-    }
+    userRoleLabel = 'Admin';
   }
+
+  const roleUpper = String(userRoleLabel || '').toUpperCase().trim();
+  const isObserver = !isStaff && (roleUpper === 'TEACHER' || roleUpper === 'HOD');
+  const isStudent = !isStaff && !isObserver;
 
   return {
     isStaff: isStaff,
-    isTalt: isStaff, // Client view compatibility flag
+    isTalt: isStaff, // Client view compatibility flag (strictly false for Teacher/HoD/Student)
+    isObserver: isObserver,
+    isStudent: isStudent,
     role: userRoleLabel,
     supervisorName: matchedSupervisorName,
     supervisors: supervisors
@@ -211,6 +281,34 @@ function requireStaffAccess_() {
 }
 
 /**
+ * Policy gatekeeper: ensures caller is authenticated AND holds the canonical Admin role.
+ * Denies Students, Teachers, HoD, and non-Admin TA/LabTech members with AUTH_DENIED.
+ * @returns {{ email: string, roleInfo: Object }}
+ */
+function requireAdminAccess_() {
+  const email = getActiveUserEmailOrThrow_();
+  const roleInfo = resolveUserRoleAndSupervisors_(email);
+  if (String(roleInfo.role || '').trim().toUpperCase() !== 'ADMIN') {
+    throw new Error('AUTH_DENIED: Admin role required');
+  }
+  return { email, roleInfo };
+}
+
+/**
+ * Policy gatekeeper: ensures caller may create, clarify, edit, or cancel bookings.
+ * Read-only Teacher/HoD observers are logged in for viewing only and blocked here with AUTH_DENIED.
+ * @returns {{ email: string, roleInfo: Object }}
+ */
+function requireBookableAccess_() {
+  const email = getActiveUserEmailOrThrow_();
+  const roleInfo = resolveUserRoleAndSupervisors_(email);
+  if (roleInfo.isObserver) {
+    throw new Error(`AUTH_DENIED: Read-only Observer (${roleInfo.role}) cannot create, modify, clarify, or cancel bookings`);
+  }
+  return { email, roleInfo };
+}
+
+/**
  * Retrieves projects matching the student email or returns all active projects for Staff.
  * @param {string} userEmail
  * @param {boolean} isStaff
@@ -218,50 +316,26 @@ function requireStaffAccess_() {
  */
 function getMatchedProjects_(userEmail, isStaff) {
   const cleanEmail = String(userEmail || '').toLowerCase().trim();
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
-  const projSheet = studentSS.getSheetByName('Projects');
-  if (!projSheet) return [];
-
-  const projData = projSheet.getDataRange().getValues();
-  if (projData.length < 2) return [];
-
-  const col = mapHeaders_(projData[0], {
-    projectId: ['project id'],
-    projectName: ['project name'],
-    members: ['members', 'member'],
-    section: ['section'],
-    teacher: ['science teacher', 'teacher', 'advisor'],
-    approval: ['approval'],
-    subject: ['subject'],
-    emails: ['email address', 'email'],
-    docUrl: ['google doc url', 'doc url', 'doc link', 'document url', 'document link', 'doc', 'url', 'link']
-  });
+  const table = readProjectsTable_({ includeInactive: false });
+  if (!table || !table.rows || table.rows.length === 0) return [];
 
   const matchedProjects = [];
-
-  for (let i = 1; i < projData.length; i++) {
-    const projectId = String(projData[i][col.projectId] || '').trim();
-    if (!projectId) continue;
-
-    const emailList = String(projData[i][col.emails] || '').split(',').map(e => e.toLowerCase().trim()).filter(Boolean);
-    const approvalVal = String(projData[i][col.approval] || '').toLowerCase().trim();
-
-    if (approvalVal === 'rejected' || approvalVal === 'cancelled') continue;
-
-    if (emailList.includes(cleanEmail) || isStaff) {
-      const gradeMatch = projectId.match(/^(G\d+)/i);
+  for (let i = 0; i < table.rows.length; i++) {
+    const row = table.rows[i];
+    if ((row.emailList && row.emailList.includes(cleanEmail)) || isStaff) {
+      const gradeMatch = row.projectId.match(/^(G\d+)/i);
       const grade = gradeMatch ? gradeMatch[1].toUpperCase() : 'G10';
-      const membersStr = `${projData[i][col.members]} (${projData[i][col.section]})`;
+      const membersStr = `${row.members} (${row.section})`;
 
       matchedProjects.push({
-        projectId: projectId,
-        name: String(projData[i][col.projectName] || '').trim(),
+        projectId: row.projectId,
+        name: row.projectName,
         grade: grade,
         members: membersStr,
-        teacher: String(projData[i][col.teacher] || '').trim(),
-        subject: String(projData[i][col.subject] || '').trim(),
-        emails: String(projData[i][col.emails] || '').trim(),
-        docUrl: String(projData[i][col.docUrl] || '').trim(),
+        teacher: row.teacher,
+        subject: row.subject,
+        emails: row.emails,
+        docUrl: row.docUrl,
         allowedLunch: ECOSYSTEM_CONFIG.GRADE_LUNCH_MAP[grade] || 'P4'
       });
     }

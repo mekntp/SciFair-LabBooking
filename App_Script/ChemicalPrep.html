@@ -1,0 +1,96 @@
+<!-- ChemicalPrep.html: Staff Chemical Preparation Tally, Volumetric Flask Splitter, Lifecycle & Split Breakdown (v3.5.0) -->
+<div id="chemPrepTab" class="hidden">
+  <div class="chem-prep-toolbar">
+    <div>
+      <h3 style="margin:0; color:#0f3d68; font-size:16px;">🧪 Chemical Preparation &amp; Volumetric Flask Tally</h3>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">
+        TALT prepares solutions at each chemical's CLEAPSS max concentration across flasks (10, 100, 250, 500, 1000 mL; volumes &gt; 1000 mL split automatically).
+      </div>
+    </div>
+    <div class="chem-prep-filters" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <label class="confirm-check-row" style="padding:6px 10px; font-size:12px; margin:0; background:#f8fafc;">
+        <input type="checkbox" id="chemPrepShowPendingCheck" onchange="renderChemicalPrep()">
+        <span>Show Unapproved (PENDING) Forecast</span>
+      </label>
+      <select id="chemPrepStatusFilter" onchange="renderChemicalPrep()" aria-label="Filter batch status" style="padding:6px 10px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; min-height:36px;">
+        <option value="ACTIVE">Active Batches (Planned + Completed)</option>
+        <option value="ALL">All Batches (incl. Cancelled)</option>
+        <option value="PLANNED">Planned Only</option>
+        <option value="COMPLETED">Completed Only</option>
+        <option value="CANCELLED">Cancelled Only</option>
+      </select>
+      <input type="text" id="chemPrepSearchInput" placeholder="Filter chemical, project, room..." oninput="renderChemicalPrep()" style="min-width:190px;">
+      <button type="button" class="btn btn-secondary btn-compact" data-action="print-all-chem-prep-batches">🖨️ Print Split Sheets</button>
+    </div>
+  </div>
+
+  <div id="chemPrepSummaryBanner" class="chem-prep-summary-bar"></div>
+  <div id="chemPrepContainer"></div>
+
+  <!-- Day-of Prep, Check-In, Cleanup & Incident Checklist (v3.6.0 — P4-3) -->
+  <div class="chart-panel" style="margin-top:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <div>
+        <h4 style="margin:0; color:#0f3d68; font-size:15px;">📋 Day-of Lab Operations &amp; Check-In / Incident Tracker</h4>
+        <div style="font-size:12px; color:#64748b; margin-top:2px;">
+          Toggle staff-stamped prep/cleanup milestones, record breakage/incident notes, and print Day-of Prep Sheets with &ldquo;Do Not Clear&rdquo; badges.
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="dayOfOpsDateFilter" style="font-size:12px; font-weight:700; color:#0f3d68;">Date:</label>
+        <input type="date" id="dayOfOpsDateFilter" onchange="renderDayOfOpsPanel()" style="min-height:36px;">
+      </div>
+    </div>
+    <div id="dayOfOpsContainer"></div>
+  </div>
+
+  <!-- Accessible Edit Chemical Prep Batch Modal (v3.5.0, fixed backdrop in v3.6.1b B4) -->
+  <div id="chemPrepEditModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="chemPrepEditTitle" onclick="if(event.target===this) closeChemPrepEditModal()">
+    <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:560px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="chemPrepEditTitle" style="margin:0; color:#0f3d68; font-size:16px;">✏️ Edit Chemical Prep Batch</h3>
+          <div id="chemPrepEditSub" style="font-size:12px; color:#64748b; margin-top:2px;"></div>
+        </div>
+        <button type="button" class="btn btn-secondary" data-action="close-chem-prep-edit" aria-label="Close modal">Close</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+        <input type="hidden" id="chemPrepEditBatchId">
+        <input type="hidden" id="chemPrepEditExpectedUpdatedAt">
+        <input type="hidden" id="chemPrepEditExpectedStatus">
+        <div class="grid-2">
+          <div>
+            <label for="chemPrepEditSolute" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Solute / Stock Measure</label>
+            <input type="text" id="chemPrepEditSolute" maxlength="300" style="width:100%;">
+          </div>
+          <div>
+            <label for="chemPrepEditFlaskSplit" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Flask Split</label>
+            <input type="text" id="chemPrepEditFlaskSplit" maxlength="200" style="width:100%;">
+          </div>
+        </div>
+        <div class="grid-3" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
+          <div>
+            <label for="chemPrepEditTotalPrepared" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Total Prepared (mL)</label>
+            <input type="number" id="chemPrepEditTotalPrepared" step="any" min="0.01" style="width:100%;">
+          </div>
+          <div>
+            <label for="chemPrepEditTotalUsage" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Actual Usage (mL)</label>
+            <input type="number" id="chemPrepEditTotalUsage" step="any" min="0" style="width:100%;">
+          </div>
+          <div>
+            <label for="chemPrepEditRemaining" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Remaining (mL)</label>
+            <input type="number" id="chemPrepEditRemaining" step="any" min="0" style="width:100%;">
+          </div>
+        </div>
+        <div>
+          <label for="chemPrepEditNote" style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Prep Recipe / Distribution Notes</label>
+          <textarea id="chemPrepEditNote" rows="3" maxlength="1500" style="width:100%;"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+        <button type="button" class="btn btn-secondary" data-action="close-chem-prep-edit">Cancel</button>
+        <button type="button" class="btn btn-primary" data-action="save-chem-prep-edit">💾 Save Batch Changes</button>
+      </div>
+    </div>
+  </div>
+</div>

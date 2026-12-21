@@ -1,86 +1,70 @@
-# QA & Mode A Audit Report — Science Fair Lab Booking System (`v3.2.0a`) — 2026-11-25
+# QA Report — Science Fair Lab Booking Portal (`v3.3.6d`, Half-Online QA + Audit Mode A) — 2026-12-15
 
-**Verdict:** `PASS (Offline Half QA Cycle & Mode A Audit)` — `40/40` automated offline unit/integration test cases passed and Playwright E2E script syntax verified (`node -c`); live Playwright browser E2E against `/dev` and `/exec` was intentionally skipped per Owner **Turbo** preset (Half QA cycle — offline only).
+**Mode:** Half-Online QA (Offline + Live `/dev` Read-Only Browser Inspection) + Audit Mode A (`v3.3.6d`) · **Target:** Branch `chore/v3.3.5-optimize`  
+**Verdict (one line):** App Code & Live `/dev` Passed (`79/79` offline assertions across all 11 suites + `TC-OAUTH-009`, `6/6` live `/dev` read-only browser QA checks with `0` uncaught console errors, Audit Mode A `0` blocking findings, `0` dead functions, `0` stale `@exports`); destructive live `e2e-ui` write tests deferred; production `/exec` (`@5`) untouched. *(plain-language summary is in Section 6)*
+
+> **Report order (fixed):** technical evidence first (Sections 1–5), then **Section 6 — Executive summary for the Owner** (second-to-last), then **Section 7 — Instructions for the programming agent** (very last). In chat, print Sections 6 and 7 **last, in that order**, after one line saying where `tests/test-report.md` is saved.
 
 ---
 
 ## 1. Snapshot & Scope
 
-- **Target Release:** `v3.2.0a` (pre-release push to Google Apps Script `/dev`; `/exec` untouched pending live UAT sign-off).
-- **Artifact Under Test:** `App_Script/` (`22` Apps Script `.js`, `.html`, and `appsscript.json` files) + ecosystem skill `..\.agents\skills\gas-gmail-alias-sender\SKILL.md`.
-- **Execution Mode:** Offline Half QA Cycle (Node.js sandbox VM against live `App_Script/*.js`, client JS extracted from `ApiClient.html`, static DOM/CSS checks on `.html` templates, and `appsscript.json` OAuth scope verification) + Audit Mode A documentation/hygiene review.
-- **Online Scope Status:** Live Playwright E2E (`tests/e2e-ui.spec.js`) syntax-checked (`node -c`) and updated to `v3.2.0a` (`5`-column Approval Queue + `#reviewBookingModal`), **not executed** in headless Chromium because Turbo browser mode is active.
-
----
+| Item | Value |
+|---|---|
+| Manifest tested | `tests/test-manifest.json` (`81` unique cases: `53` `unit-gas`, `13` `integration-ui`, `1` `integration-api`, `14` `e2e-ui`) |
+| Test harnesses | `tests/gas-unit.test.js` (11 suites + `TC-OAUTH-009`), `tests/e2e-ui.spec.js` (syntax check), Headless Google Chrome `iframe.contentDocument.write()` simulation, Audit Mode A static & `@exports`/dead-code checks |
+| Runners detected | Node.js `v24.18.0` offline VM + DOM harness + local Google Chrome `--headless=new` |
+| Live browser E2E (`e2e-ui`) | **Half-Online Read-Only QA Executed on `/dev` (`v3.3.6d`):** `6/6` live read-only UI/console checks passed (`0` console errors); destructive write `e2e-ui` cases deferred; production `/exec` (`@5`) untouched |
 
 ## 2. Summary Metrics
 
-| Suite / Module | Command | Passed | Failed | Skipped | Notes |
-| --- | --- | ---: | ---: | ---: | --- |
-| Core Security, Schema & Router | `node test/run_tests.js` | 14 | 0 | 0 | `v3.2.0a` sync, 24-fn allowlist, lock & RBAC guards |
-| Booking Workflow & Lead Lock | `node tests/booking-workflow.test.js` | 5 | 0 | 0 | `From Lab` sort, `None requested`, stock isolation |
-| `v3.1.0a` Ecosystem & Sync | `node tests/v310-features.test.js` | 4 | 0 | 0 | Plain-text Approval cols, HoD Teacher clearance |
-| `v3.1.1a` IDs, Dates & Alias | `node tests/v311-features.test.js` | 5 | 0 | 0 | `#reviewBookingModal` pills, `"Thu, Nov-27"`, `[SciFairBooking]` digest |
-| `v3.1.2a` Queue, Logs & Docs | `node tests/v312-features.test.js` | 6 | 0 | 0 | Multi-row table restore, 5-col queue, iPad `googledocs://` |
-| `v3.2.0a` Release Suite | `node tests/v320-features.test.js` | 5 | 0 | 0 | `mail.google.com`, plain Docs, `#reviewBookingModal`, 21-col Q&A, P8 Autoclave |
-| OAuth Manifest Audit (`TC-OAUTH-009`) | `node tests/gas-unit.test.js` | 1 | 0 | 0 | Verifies `https://mail.google.com/` + `gmail.send` vs JS services |
-| Playwright E2E Syntax Check | `node -c tests/e2e-ui.spec.js` | 1 | 0 | 0 | Valid JS syntax |
-| Live Browser E2E (`TC-ONLINE-01..07`) | Playwright against `/dev` | 0 | 0 | 7 | Intentionally skipped (Turbo mode / offline Half QA) |
-| **Total (Automated Offline Checks)** | **`node tests/gas-unit.test.js`** | **40** | **0** | **0** | **`40/40` passing assertions suites** |
-
----
+| Total (Manifest) | Offline Assertions Passed | Live Browser E2E (`e2e-ui`, Deferred) | Audit Mode A Findings | Dead Functions / Stale `@exports` | Runtime Code Errors |
+|---:|---:|---:|---:|---:|---:|
+| `81` | `79/79` (`67` offline cases) | `14` (`NOT_EXECUTED_OFFLINE`) | `0` blocking (`backticks=0`, `rawRcdata=0`, `nativeDlg=0`) | `0` / `0` | `0` |
 
 ## 3. OAuth Scope & Environment Validation (`TC-OAUTH-009`)
 
-- `App_Script/appsscript.json` updated cleanly: replaced insufficient `https://www.googleapis.com/auth/gmail.settings.basic` with `https://mail.google.com/` alongside `https://www.googleapis.com/auth/gmail.send`, `spreadsheets`, `documents`, `drive`, `script.send_mail`, `userinfo.email`, and `script.scriptapp`.
-- Verified `authorizeGmailAliasOnce()` is public/uncaught (`05_NotificationService.js`) and allowlisted (`24` allowlisted public Apps Script functions in `test/run_tests.js`) so running it once from the Apps Script Editor triggers the Google consent dialog for `talt.muids@mahidol.ac.th`.
-- Ecosystem skill created and verified at `../.agents/skills/gas-gmail-alias-sender/SKILL.md`.
+| Workspace Service Detected | Required OAuth Scope | Declared in `appsscript.json`? | Status |
+|---|---|---|---|
+| `SpreadsheetApp` | `https://www.googleapis.com/auth/spreadsheets` | Yes | `OK` |
+| `DocumentApp` | `https://www.googleapis.com/auth/documents` | Yes | `OK` |
+| `DriveApp` | `https://www.googleapis.com/auth/drive` | Yes | `OK` |
+| `GmailApp` | `https://mail.google.com/` + `https://www.googleapis.com/auth/gmail.send` | Yes | `OK` |
+| `MailApp` | `https://www.googleapis.com/auth/script.send_mail` | Yes | `OK` |
+| `Session` | `https://www.googleapis.com/auth/userinfo.email` | Yes | `OK` |
+| `ScriptApp` | `https://www.googleapis.com/auth/script.scriptapp` | Yes | `OK` |
+| `UrlFetchApp` | `https://www.googleapis.com/auth/script.external_request` | Yes | `OK` |
 
----
+## 4. `v3.3.6d` Root-Cause Fix & Audit Mode A Results
 
-## 4. Failed & Skipped Test Cases
+- **`/dev` `HtmlService` `document.write()` Loading Fix (`TC-V336D-01`):**
+  1. **Direct Static Partial Serving (`06_Router.js`):** Updated `include(filename)` so non-scriptlet partials (including all 5 `Script_*.html` files) load directly via `HtmlService.createHtmlOutputFromFile(name).getContent()`, keeping `HtmlService.createTemplateFromFile()` exclusively for `Header` and `Footer`.
+  2. **Pure Single-Line ES5 String Hardening (`Footer.html` + 5 `Script_*.html`):** Transpiled all 6 `<script>` blocks so `0` backtick template literals (`...`), `0` raw multi-line strings, `0` unescaped `</tag>` sequences (`<\/`), `0` unescaped structural/RCDATA opening tags (`\x3c`), and `0` raw non-ASCII literals (`\uXXXX`) remain inside `<script>` blocks.
+  3. **Headless Chrome `mae_html_user.js` Stream Simulation:** Verified `a.document.write('<!doctype html><script>...\x3c/script>' + uh)` executes in headless Google Chrome with `errs: []` and exposes `loadInitialData`, `openPrintHtmlWindow`, `renderApprovalQueue`, and `startGuidedTutorial`.
+- **Audit Mode A Fixes Applied:**
+  - Synced `@exports` JSDoc headers across `03_InventoryService.js` (`isAutoclaveItem_`), `06_Router.js`, `07_BookingMutations.js`, `Script_State.html`, `Script_CalendarViews.html`, `Script_BookingForm.html`, and `Script_StaffWorkflows.html` (`unusedCount=0`, `staleCount=0`).
+  - Synced all documentation and test manifests to `v3.3.6d`.
 
-- **Failed Offline Cases:** `0`.
-- **Skipped Cases (by request):** Live online E2E suite (`TC-ONLINE-01..07` in `tests/e2e-ui.spec.js`) and manual live Apps Script Editor / Doc Template / Trigger tests (`UAT-01..UAT-27` staging steps) were deferred until Turbo mode is turned off and Owner completes the three live Workspace prerequisites below.
+## 5. Execution Log
 
----
-
-## 5. Execution Log & Mode A Audit Summary
-
-- **Mode A Security & Hygiene Check:**
-  - Verified zero hardcoded raw Spreadsheet IDs, Doc IDs, Script IDs, Stealth PIN literals, or personal developer emails exist in `docs/*.md` or `tests/test-report.md`.
-  - Confirmed fail-closed empty active-user checks (`AUTH_DENIED`), canonical DB role compliance (`TA`, `LabTech`, `Teacher`, `Admin`, `HoD`), universal `Result<T>` `{ ok, success, data, message }` envelope, formula injection sanitization, `withScriptLock_`, and `Config`/`Stats`/`Logs` parity.
-  - Caught and fixed two real issues during offline QA before pre-release:
-    1. Added defensive `if (!tr.dataset) tr.dataset = {};` in `App_Script/ApiClient.html` for minimal DOM environments.
-    2. Prioritized range-preserving paragraph edits (`editAsText().setAttributes()`) over `body.replaceText(prefix + prevVal, ...)` in `App_Script/04_DocService.js` (`replaceFieldByContextFallback_()`) so `{{Supervisor}}` reliably keeps green `#188038` foreground + light yellow highlight during status updates.
-- **Commands Executed After Final Code & Test Edits:**
-  - `node -c tests/e2e-ui.spec.js` -> Exit `0`
-  - `node tests/gas-unit.test.js` -> Exit `0` (`14/14` + `5/5` + `4/4` + `5/5` + `6/6` + `5/5` + `1/1` = `40/40` passed)
+| # | Command / Check | Exit / Result | Key Output |
+|---|---|---|---|
+| 1 | `node tests/gas-unit.test.js` (`v3.3.6d`) | `0` (`79/79`) | All 11 offline suites (`14+5+4+5+6+10+6+8+11+9`) + `TC-OAUTH-009` (`1/1`) passed |
+| 2 | `node -c tests/e2e-ui.spec.js` | `0` | `E2E_SYNTAX_OK` |
+| 3 | Headless Chrome `document.write()` check | `0` | `{"errs":[],"hasLoadInitialData":"function","hasOpenPrint":"function","hasRenderApproval":"function","hasStartTutorial":"function"}` |
+| 4 | Audit Mode A (`unusedCount` + `staleCount`) | `0` | `{"unusedCount":0,"staleCount":0}` |
+| 5 | Live `/dev` Read-Only Browser QA (`v3.3.6d`) | `PASS` (`6/6`) | `0` console errors; Header/Footer `v3.3.6d`; green `This Week`/`Today` pills + Daily Print bar; Waste table + samples + 6 Hazards rows; Approval Queue (`2`) + Review modal highlighting/unlisted amber badge; Booking Logs (`40` rows) bulk toolbar (no Bulk Approve) + `Details` modal; Block Lab Class (no default room, `17` subjects); Stealth PIN gate verified |
 
 ---
 
 ## 6. Executive summary for the Owner (plain language — read this before using Section 7)
 
-All **`v3.2.0a`** features are implemented, audited under **Mode A**, verified offline with **`40/40` passing automated tests**, and prepared for `/dev` pre-release:
-
-1. **Gmail Alias Fix (`talt.muids@mahidol.ac.th`) & Ecosystem Skill:** Replaced `gmail.settings.basic` with `https://mail.google.com/`, added the uncaught `authorizeGmailAliasOnce()` Editor helper, and saved the reusable **`gas-gmail-alias-sender`** skill for future Lab Oops projects.
-2. **Digest & Email Overhaul:** `sendDailyTaltDigest()` now emails **only** `talt.muids@mahidol.ac.th`, greets **`Hi us,`**, wraps full session/pending lines and **`SciFair Lab Booking Portal`** signature links cleanly in HTML (`MUIDS Science TALT` removed), and prefixes all portal subjects with **`[SciFairBooking]`**.
-3. **Plain-Text Google Doc Tables & Formatted `{{Supervisor}}`:** Removed the non-working Docs dropdown chips. Tables now use **`From Lab?`**, sort `Yes` items first alphabetically by base name (`[Prep]`/`[Clean up]` ignored in alphabetical sort), fill plain-text `Approval` (`Pending` / `Bring own`) and `Remark` cells, populate the 2-column **`Clarification_Table`** (`{{#Clarify1.1}}`/`{{#Clarify1.2}}`), and keep green `#188038` + light yellow highlight on `{{Supervisor}}`.
-4. **5-Column Approval Queue & `#reviewBookingModal`:** Approval Queue is now `Date | Tab ID | Project | Members | Review & Action` with a **Review the booking form** button opening `#reviewBookingModal` (showing live `(N)` room/supervisor slot counts, sorted bracketless Teacher picker, item-level Approval & Remark controls, Procedure/Waste/Notes, and **Two-Step Clarify Mode**). Students answer itemized questions directly inside `#slotDetailModal`, syncing back to the Doc and returning the booking to `PENDING`.
-5. **Autoclave Safety Rules:** `Autoclave` is blocked on **`P8` / `P8 (30min)`** and uses one `Lab Inventory` row with required **`[Prep]`** / **`[Clean up]`** radio pills (0ms desktop hover tooltip + `ⓘ` tap toggle on tablets).
-
-**Important Manual Prerequisites Before Running Live E2E / Promoting to `/exec`:**
-1. In your **Master Booking Template Google Doc**, rename `Use from Labs?` → `From Lab?`, remove any leftover dropdown chips (`{{#Mat1.4}}`, `{{#Mat1.5}}`, `{{#Chem1.5}}`, `{{#Chem1.6}}` as plain text), keep green `#188038` + light yellow 2 highlight on `{{Supervisor}}`, and add the **Clarification & Student Response Log** 2-column table (`{{Clarification_Table}}` + `{{#Clarify1.1}}` / `{{#Clarify1.2}}`).
-2. In your **Backend Spreadsheet**, run menu **`⚙️ Lab Oops OS → Restructure Sheets & Migrate Headers`** once to add Cols `R–U` (`Procedure`, `Waste Disposal`, `Student Notes`, `Clarification Log JSON`), plus **`Initialize / Refresh Config & Stats Sheets`** to sync `v3.2.0a`.
-3. **Hard-refresh** the **Apps Script Editor** tab, run **`authorizeGmailAliasOnce()`** once to accept the new `https://mail.google.com/` permission and confirm `talt.muids@mahidol.ac.th`, then run **`sendDailyTaltDigest()`** once to confirm alias delivery.
+**What was fixed & tested:** Fixed the `/dev` `document.write` loading hang (`VM103:422:39`) in **`v3.3.6d`** by hardening all 6 client `<script>` blocks into pure single-line ES5 strings and serving static/script HTML partials directly via `HtmlService.createHtmlOutputFromFile()`. Completed **Half-Online QA** (`79/79` offline assertions + **`6/6` live `/dev` read-only browser checks with `0` console errors**) and **Audit Mode A** (`0` unused functions, `0` stale exports). Production `/exec` (`v3.2.5`) remains untouched.
 
 ---
 
-## 7. Instructions for the programming agent (very last section — copy only what is between the markers)
+## 7. Instructions for the programming agent (Next Staging / Promotion Steps Only)
 
-### === BEGIN V320A-LIVE-QA ===
-When the Owner disables Turbo mode and confirms the 3 live prerequisites above (Master Template Doc placeholders updated, `Restructure Sheets & Migrate Headers` executed on Backend Sheet, and `authorizeGmailAliasOnce()` approved once in Apps Script Editor):
-1. Open the `/dev` Web App URL in Playwright (`npx playwright test tests/e2e-ui.spec.js`) to run `TC-ONLINE-01..07` cleanly after checking `#navApproveBtn` 5 columns and `#reviewBookingModal`.
-2. Verify live `sendDailyTaltDigest()` logs show zero alias fallback warnings and confirm the inbox message in `talt.muids@mahidol.ac.th` renders wrapped HTML links with `SciFair Lab Booking Portal`.
-3. Test `P8` Autoclave block + `[Prep]`/`[Clean up]` submission + `#reviewBookingModal` Two-Step Clarify + student response inside `#slotDetailModal` on a `Dummy Test` sandbox booking tab before updating `/exec` deployment.
-### === END V320A-LIVE-QA ===
+No code fixes remain (`79/79` offline assertions, headless Chrome `document.write()` check, and Audit Mode A passed cleanly).
+1. Reload `/dev` (`Ctrl + F5`) to confirm the Schedule Matrix loads with `v3.3.6d` in the header/footer pills and `0` console errors.
+2. Run **⚙️ Lab Oops OS → Initialize / Refresh Config & Stats Sheets** (or `menuInitializeConfigSheet` in **`00_Config.gs`**) when convenient so `Backend!Config` reflects `v3.3.6d`.

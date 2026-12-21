@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
@@ -273,7 +274,9 @@ function createV311Env(options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
@@ -346,23 +349,20 @@ function createV311Env(options = {}) {
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_SVC/exec' }),
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
-      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, create: () => {} }; return b; }
+      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
     }
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js', '99_ProductionReset.js']) {
-    vm.runInContext(fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8'), sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, APP_SCRIPT_DIR);
 
   return { sandbox, studentSheets, backendSheets, docsStore, gmailSent, mailAppSent, docsBatchCalls };
 }
 
 function makeClientVm() {
-  const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
+  const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
   const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
-  const scriptMatch = apiHtml.match(/<script>([\s\S]*)<\/script>/);
-  assert(scriptMatch);
+  assert(clientJsCode);
 
   const docEls = {};
   const makeClassList = () => ({
@@ -404,7 +404,7 @@ function makeClientVm() {
           this.options.push(opt); this.children.push(opt);
           if (this.options.length === 1 && !opt.disabled) { this._value = opt.value; this._selectedIndex = 0; }
         },
-        querySelectorAll: () => [], querySelector: () => makeEl(`${id}_q`)
+        querySelectorAll: () => [], querySelector: () => makeEl(`${id}_q`), addEventListener: () => {}
       };
       el.classList = makeClassList();
       docEls[id] = el;
@@ -418,8 +418,11 @@ function makeClientVm() {
     alert: (m) => alerts.push(m),
     document: {
       getElementById: makeEl,
+      querySelector: () => null,
       querySelectorAll: () => [],
-      createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`)
+      createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`),
+      addEventListener: () => {},
+      removeEventListener: () => {}
     },
     Option: function (text, value) { return { text, value: value !== undefined ? value : text, disabled: false }; },
     google: {
@@ -432,11 +435,13 @@ function makeClientVm() {
         }
       }
     },
-    console, Date, Math, Array, Object, String, Number
+    console, Date, Math, Array, Object, String, Number, Set, Promise,
+    setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; },
+    clearTimeout: () => {}
   };
   vm.createContext(clientSandbox);
-  vm.runInContext(scriptMatch[1], clientSandbox);
-  return { clientSandbox, docEls, alerts, apiHtml, modalsHtml, getSubmittedPayload: () => rpcSubmittedPayload, resetSubmitted: () => { rpcSubmittedPayload = null; } };
+  vm.runInContext(clientJsCode, clientSandbox);
+  return { clientSandbox, docEls, alerts, modalsHtml, getSubmittedPayload: () => rpcSubmittedPayload, resetSubmitted: () => { rpcSubmittedPayload = null; } };
 }
 
 function runV311Tests() {
@@ -470,7 +475,16 @@ function runV311Tests() {
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
     assert.strictEqual(sub.ok, true);
-    const dec = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Fay', feedback: '' });
+    const dec = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: sub.data.bookingId,
+      status: 'APPROVED',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Fay',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     assert.strictEqual(dec.ok, true);
     assert.strictEqual(env.backendSheets.Queue._rows[1][10], 'Ms.Fay', 'Queue Supervisor column must normalize with Title');
     assert(env.gmailSent[0].to.includes('fay@mahidol.ac.th'), 'Must CC Teacher matching titled or short name');
@@ -559,14 +573,16 @@ function runV311Tests() {
     assert.strictEqual(legacyEnv.backendSheets.Logs._rows[1][11], 'Thu P6, Nov-26');
     assert.strictEqual(legacyEnv.studentSheets.Schedule._rows[0].length, 9, 'Student!Schedule must NOT gain any Tab URL column');
 
-    // New student booking stores Doc tabId as Booking ID while Lab Class keeps BLK- ID
+    // New student booking generates canonical BK-yyyyMMdd-xxxxxx Booking ID (decoupled from Doc tabId in v3.4.2) while Lab Class keeps BLK- ID
     const subRes = legacyEnv.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-27', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [], procedure: 'Test', wasteDisposal: 'None'
     });
     assert.strictEqual(subRes.ok, true);
-    assert(subRes.data.bookingId.startsWith('t.tab'), 'Student Booking ID must be created Google Doc tabId');
+    assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(subRes.data.bookingId), 'Student Booking ID must match BK-yyyyMMdd-xxxxxx');
+    legacyEnv.sandbox.drainOutbox();
+    assert(String(legacyEnv.backendSheets.Queue._rows[2][14] || '').includes('?tab=t.tab'), 'Created Google Doc tabId must be preserved in Queue after Outbox drain');
     assert.strictEqual(legacyEnv.backendSheets.Queue._rows[2][0], subRes.data.bookingId);
     assert.strictEqual(legacyEnv.backendSheets.Queue._rows[2][16], 'Fri P6, Nov-27');
 
@@ -585,7 +601,16 @@ function runV311Tests() {
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
     assert.strictEqual(sub.ok, true);
-    env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Mek', feedback: '' });
+    env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: sub.data.bookingId,
+      status: 'APPROVED',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Mek',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
 
     assert.strictEqual(env.gmailSent.length, 1, 'Should send via GmailApp when alias active');
     assert.strictEqual(env.mailAppSent.length, 0);
@@ -608,12 +633,21 @@ function runV311Tests() {
 
     // Graceful MailApp fallback when GmailApp alias call throws
     const fbEnv = createV311Env({ activeEmail: 'nattapat.poo@mahidol.ac.th', gmailShouldFail: true });
-    fbEnv.sandbox.apiSubmitStudentBooking({
+    const fbSub = fbEnv.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [], procedure: 'Test', wasteDisposal: 'Sink'
     });
-    fbEnv.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Chem Lab 2', supervisor: 'Mek', feedback: '' });
+    fbEnv.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: fbSub.data.bookingId,
+      status: 'APPROVED',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Mek',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     assert.strictEqual(fbEnv.gmailSent.length, 0);
     assert.strictEqual(fbEnv.mailAppSent.length, 1);
     assert.strictEqual(fbEnv.mailAppSent[0].replyTo, 'talt.muids@mahidol.ac.th');
@@ -634,6 +668,7 @@ function runV311Tests() {
       ]
     });
 
+    env.sandbox.PropertiesService.getScriptProperties().setProperty('ENABLE_DESTRUCTIVE_OPS', 'true');
     const cleanRes = env.sandbox.apiCleanupDummyTestData();
     assert.strictEqual(cleanRes.ok, true, cleanRes.message);
     assert.strictEqual(cleanRes.data.removedQueueRows, 1);
@@ -661,6 +696,7 @@ function runV311Tests() {
     ui.clientSandbox.document.getElementById('projectSelect').value = '0';
     ui.clientSandbox.document.getElementById('dateSelect').value = '2026-11-25';
     ui.clientSandbox.document.getElementById('periodSelect').value = 'P8 (30min)';
+    ui.clientSandbox.document.getElementById('wasteField').value = 'Sink with water';
     ui.clientSandbox.handleStudentSubmit({ preventDefault: () => {} });
     assert.strictEqual(ui.getSubmittedPayload(), null, 'Must block immediate submission for Wed P8 (30min)');
     assert.strictEqual(ui.docEls['wedP8ConfirmModal'].classList.contains('hidden'), false, 'Modal must open');

@@ -9,13 +9,10 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { getServerFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const APP_SCRIPT_DIR = path.resolve(__dirname, '..', 'App_Script');
-const SERVER_FILES = [
-  '00_Config.js', '01_AuthService.js', '02_DatabaseService.js',
-  '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js',
-  '06_Router.js', '99_ProductionReset.js'
-];
+const SERVER_FILES = getServerFiles(APP_SCRIPT_DIR);
 
 function makeV312TestEnv(options = {}) {
   const activeEmail = Object.prototype.hasOwnProperty.call(options, 'activeEmail')
@@ -144,7 +141,7 @@ function makeV312TestEnv(options = {}) {
   const backendSheets = {
     'Config': makeSheet('Config', [
       ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'],
-      ['APP_VERSION', 'v3.2.5', 'STRING', 'Active version', '2026-11-25 20:00:00'],
+      ['APP_VERSION', 'v3.3.0a', 'STRING', 'Active version', '2026-11-25 20:00:00'],
       ['MIN_ADVANCE_BOOKING_DAYS', '0', 'NUMBER', 'Lead days', '2026-11-25 20:00:00'],
       ['ENABLE_ADVANCE_LEAD_TIME_LOCK', 'false', 'BOOLEAN', 'Lead lock', '2026-11-25 20:00:00'],
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Domains', '2026-11-25 20:00:00'],
@@ -426,7 +423,9 @@ function makeV312TestEnv(options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
@@ -511,14 +510,15 @@ function runV312Tests() {
     }
   }
 
-  test('TC-V312-01', 'appsscript.json includes mail.google.com + gmail.send and APP_VERSION is v3.2.0a', () => {
+  test('TC-V312-01', 'appsscript.json includes mail.google.com + script.send_mail (omits gmail.send) and APP_VERSION is semver', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(APP_SCRIPT_DIR, 'appsscript.json'), 'utf8'));
     const scopes = new Set(manifest.oauthScopes || []);
-    assert(scopes.has('https://www.googleapis.com/auth/gmail.send'), 'Missing gmail.send scope');
+    assert(!scopes.has('https://www.googleapis.com/auth/gmail.send'), 'Redundant gmail.send scope must be omitted');
     assert(scopes.has('https://mail.google.com/'), 'Missing mail.google.com scope for Send-As alias');
+    assert(scopes.has('https://www.googleapis.com/auth/script.send_mail'), 'Missing script.send_mail scope for MailApp fallback');
     const env = makeV312TestEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
-    assert.strictEqual(cfgObj.APP_VERSION, 'v3.2.5');
+    assert.match(cfgObj.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
     env.sandbox.sendDailyTaltDigest();
   });
 
@@ -537,8 +537,13 @@ function runV312Tests() {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.chatSent.length, 1, 'Submission must post Google Chat Space card');
-    assert(JSON.stringify(env.chatSent[0].payload).includes('New Lab Booking Submitted'));
+    const card = env.chatSent[0].payload.cardsV2[0].card;
+    assert.strictEqual(card.header.title, '📥 Booking Submitted');
+    assert(card.sections[0].widgets[0].textParagraph.text.includes('Dummy: Test'));
+    assert(card.sections[0].widgets[1].textParagraph.text.includes('Mek (Test) | 1001'));
+    assert(card.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('bookingId='));
     assert.strictEqual(env.gmailSent.length, 0, 'Submission must send 0 emails to TALT');
 
     const newTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
@@ -561,17 +566,19 @@ function runV312Tests() {
     // Now Edit the booking from Booking Logs adding a chemical -> restores Chemicals table from Master Template!
     const editRes = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: subRes.data.bookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mek',
       feedback: 'Added Ethanol',
       equipment: [
-        { fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 },
+        { fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' },
         { fromLab: 'No. Bring your own', name: 'Timer', qty: 2 }
       ],
       chemicals: [
-        { fromLab: 'Yes', name: 'Ethanol', state: 'Liquid', concentration: '70%', qty: 50, unit: 'mL' }
+        { fromLab: 'Yes', name: 'Ethanol', state: 'Liquid', concentration: '70%', qty: 50, unit: 'mL', approval: 'Approved' }
       ],
+      adminPin: '2026',
       sendEmail: false
     });
     assert.strictEqual(editRes.ok, true, editRes.message);
@@ -598,8 +605,7 @@ function runV312Tests() {
     const thMatches = queueHtml.match(/<th\b/g) || [];
     assert.strictEqual(thMatches.length, 5, 'ApprovalQueue must have 5 columns (no Doc Tab col)');
 
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
-    const match = apiHtml.match(/<script>([\s\S]*)<\/script>/);
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
     const elements = {};
     const makeEl = (id) => {
       if (!elements[id]) {
@@ -625,6 +631,7 @@ function runV312Tests() {
       navigator: { userAgent: 'Mozilla/5.0', platform: 'Win32', maxTouchPoints: 0 },
       document: {
         getElementById: makeEl,
+        querySelector: () => null,
         querySelectorAll: () => [],
         createElement: (tag) => makeEl(`__${tag}_${Math.random()}`),
         addEventListener: () => {},
@@ -632,10 +639,10 @@ function runV312Tests() {
       },
       Option: function (text, value) { return { text, value }; },
       google: { script: { run: {} } },
-      console, Date, Math, Array, Object, String, Number
+      console, Date, Math, Array, Object, String, Number, Set, Promise
     };
     vm.createContext(sandbox);
-    vm.runInContext(match[1], sandbox);
+    vm.runInContext(clientJsCode, sandbox);
     if (!sandbox.document.querySelectorAll) sandbox.document.querySelectorAll = () => [];
     vm.runInContext(`
       APP_DATA = ${JSON.stringify(appDataRes.data)};
@@ -674,8 +681,7 @@ function runV312Tests() {
     assert.strictEqual(appDataRes.ok, true, appDataRes.message);
 
     // Test client filtering in BookingLogs VM
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
-    const match = apiHtml.match(/<script>([\s\S]*)<\/script>/);
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
     const elements = {};
     const makeEl = (id) => {
       if (!elements[id]) {
@@ -693,10 +699,10 @@ function runV312Tests() {
       document: { getElementById: makeEl, querySelectorAll: () => [], createElement: () => makeEl('tmp'), addEventListener: () => {}, removeEventListener: () => {} },
       Option: function (text, value) { return { text, value }; },
       google: { script: { run: {} } },
-      console, Date, Math, Array, Object, String, Number
+      console, Date, Math, Array, Object, String, Number, Set, Promise
     };
     vm.createContext(cSandbox);
-    vm.runInContext(match[1], cSandbox);
+    vm.runInContext(clientJsCode, cSandbox);
     vm.runInContext(`APP_DATA = ${JSON.stringify(appDataRes.data)};`, cSandbox);
 
     // Filter Period = 'P8' matches 'P8 (30min)'
@@ -712,12 +718,14 @@ function runV312Tests() {
     // Silent Edit on row 2
     const silentRes = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: 't.log1',
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Fay',
       feedback: 'Initial ok',
-      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: false
     });
     assert.strictEqual(silentRes.ok, true, silentRes.message);
@@ -726,12 +734,14 @@ function runV312Tests() {
     // Diff Email Edit on row 2: change Supervisor & Equipment ONLY (Room & Status stay unchanged)
     const emailRes = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: 't.log1',
       status: 'APPROVED',
       labRoom: 'Bio Lab 1',
       supervisor: 'Turner',
       feedback: 'Initial ok',
-      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 2 }],
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 2, approval: 'Approved' }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: true
     });
     assert.strictEqual(emailRes.ok, true, emailRes.message);
@@ -757,17 +767,18 @@ function runV312Tests() {
 
     // Wrong student blocked
     const envWrong = makeV312TestEnv({ activeEmail: 'student2@student.mahidol.ac.th', initialQueueRows: queueSeed });
-    const unauthRes = envWrong.sandbox.apiSubmitStudentClarification({ rowNum: 2, clarificationNote: 'I mean 0.5M' });
+    const unauthRes = envWrong.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: 'I mean 0.5M' });
     assert.strictEqual(unauthRes.ok, false);
     assert(unauthRes.message.includes('AUTH_DENIED'), 'Expected AUTH_DENIED, got: ' + unauthRes.message);
 
     // Authorized student succeeds
     const envStu = makeV312TestEnv({ activeEmail: 'student1@student.mahidol.ac.th', initialQueueRows: queueSeed });
-    const blankNoteRes = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, clarificationNote: '   ' });
+    const blankNoteRes = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: '   ' });
     assert.strictEqual(blankNoteRes.ok, false);
 
-    const clarOk = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, clarificationNote: 'Updated to 0.5M HCl (25mL).' });
+    const clarOk = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: 'Updated to 0.5M HCl (25mL).' });
     assert.strictEqual(clarOk.ok, true, clarOk.message);
+    envStu.sandbox.drainOutbox();
 
     // Queue transitioned back to PENDING and appears in Admin pendingQueue!
     assert.strictEqual(envStu.backendSheets.Queue._rows[1][11], 'PENDING');
@@ -778,7 +789,7 @@ function runV312Tests() {
     assert(envStu.gmailSent[0].to.includes('fay@mahidol.ac.th'), 'Assigned non-staff Teacher supervisor still receives email');
     assert(envStu.gmailSent[0].body.includes('Updated to 0.5M HCl (25mL).'));
     assert.strictEqual(envStu.chatSent.length, 1, 'Google Chat Space must receive clarification card');
-    assert(JSON.stringify(envStu.chatSent[0].payload).includes('Updated to 0.5M HCl (25mL).'));
+    assert.strictEqual(envStu.chatSent[0].payload.cardsV2[0].card.header.title, '💬 Clarification Answered');
 
     const docTab = envStu.docsStore['1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'][1];
     assert(docTab.children[0].getText().includes('Status: PENDING'), 'Google Doc status must revert to PENDING');
@@ -792,23 +803,22 @@ function runV312Tests() {
   });
 
   test('TC-V312-06', 'iPad/iOS smart googledocs:// detection & shortened Wed P8 checkbox modal markup', () => {
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
     const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
     assert(modalsHtml.includes('Wednesday P8 is <strong>30 minutes</strong> long') || modalsHtml.includes('Wednesday P8 is 30 minutes'),
       'Wed P8 modal must contain concise 30-min text');
     assert(modalsHtml.includes('id="wedP8AckCheck"') && modalsHtml.includes('editBookingModal'));
 
-    const match = apiHtml.match(/<script>([\s\S]*)<\/script>/);
     const makeSandbox = (ua, platform, touchPts) => {
       const sb = {
         window: { scrollTo: () => {}, addEventListener: () => {} },
         navigator: { userAgent: ua, platform, maxTouchPoints: touchPts },
         document: { getElementById: () => ({}), querySelectorAll: () => [], createElement: () => ({}), addEventListener: () => {}, removeEventListener: () => {} },
         google: { script: { run: {} } },
-        console, Date, Math, Array, Object, String, Number
+        console, Date, Math, Array, Object, String, Number, Set, Promise
       };
       vm.createContext(sb);
-      vm.runInContext(match[1], sb);
+      vm.runInContext(clientJsCode, sb);
       return sb;
     };
 

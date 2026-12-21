@@ -1,0 +1,656 @@
+<!-- Script_ProjectsDirectory.html: Phase 1b (F15) Staff-Only Read-Only Projects Directory Client Logic -->
+<script>
+  const PRJDIR_PAGE_SIZE = 50;
+  const PRJDIR_STATE = {
+    loaded: false,
+    loading: false,
+    rows: [],
+    filteredRows: [],
+    warnings: [],
+    fetchedAt: '',
+    page: 1,
+    sortKey: 'projectId',
+    sortDir: 'asc',
+    searchTimer: null,
+    delegationBound: false
+  };
+
+  function normalizePrjDirEmails(rawEmails) {
+    const parts = String(rawEmails || '').split(/[,;\n]+/);
+    const seen = {};
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const cleaned = parts[i].trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        out.push(cleaned);
+      }
+    }
+    return out;
+  }
+
+  function getApprovalBadgeMeta(rawApproval) {
+    const raw = String(rawApproval || '').trim();
+    const norm = raw.toLowerCase();
+    if (norm === 'approved' || norm === 'pass' || norm === 'yes') {
+      return { cls: 'prjdir-badge prjdir-badge-approved', text: '\u2713 ' + (raw || 'Approved') };
+    }
+    if (norm === 'pending' || norm === 'waiting') {
+      return { cls: 'prjdir-badge prjdir-badge-pending', text: '\u25f7 ' + (raw || 'Pending') };
+    }
+    if (norm === 'revision' || norm === 'needs revision' || norm === 'clarify') {
+      return { cls: 'prjdir-badge prjdir-badge-revision', text: '\u21bb ' + (raw || 'Revision') };
+    }
+    if (norm === 'rejected' || norm === 'cancelled' || norm === 'canceled' || norm === 'declined') {
+      return { cls: 'prjdir-badge prjdir-badge-rejected', text: '\u2715 ' + (raw || 'Rejected') };
+    }
+    return { cls: 'prjdir-badge prjdir-badge-raw', text: raw || 'Unspecified' };
+  }
+
+  function formatPrjDirSyncTime(isoStr) {
+    if (!isoStr) return 'Synced just now';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return 'Synced ' + String(isoStr);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return 'Synced ' + hh + ':' + mm;
+  }
+
+  function populatePrjDirFacetOptions(rows) {
+    const populateSelect = function(id, values, defaultLabel) {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option(defaultLabel, ''));
+      values.forEach(function(val) {
+        sel.add(new Option(val, val));
+      });
+      if (prev && values.indexOf(prev) !== -1) {
+        sel.value = prev;
+      }
+    };
+
+    const collectUnique = function(field) {
+      const set = {};
+      rows.forEach(function(r) {
+        const v = String(r[field] || '').trim();
+        if (v) set[v] = true;
+      });
+      return Object.keys(set).sort(function(a, b) { return a.localeCompare(b); });
+    };
+
+    populateSelect('prjDirFilterApproval', collectUnique('approval'), 'All Approval Statuses');
+    populateSelect('prjDirFilterSection', collectUnique('section'), 'All Sections');
+    populateSelect('prjDirFilterTeacher', collectUnique('teacher'), 'All Teachers');
+    populateSelect('prjDirFilterSubject', collectUnique('subject'), 'All Subjects');
+  }
+
+  function buildPrjDirRowHaystack(row) {
+    return [
+      row.projectId || '',
+      row.projectName || '',
+      row.members || '',
+      row.teacher || '',
+      row.emails || ''
+    ].join(' ').toLowerCase();
+  }
+
+  function filterAndSortProjectsDirectory() {
+    const qEl = document.getElementById('prjDirSearchInput');
+    const appEl = document.getElementById('prjDirFilterApproval');
+    const secEl = document.getElementById('prjDirFilterSection');
+    const tchEl = document.getElementById('prjDirFilterTeacher');
+    const subEl = document.getElementById('prjDirFilterSubject');
+    const hasDocEl = document.getElementById('prjDirToggleHasDoc');
+    const missEmailEl = document.getElementById('prjDirToggleMissingEmail');
+    const dupEl = document.getElementById('prjDirToggleDuplicates');
+
+    const query = (qEl ? qEl.value : '').toLowerCase().trim();
+    const approvalF = (appEl ? appEl.value : '').trim();
+    const sectionF = (secEl ? secEl.value : '').trim();
+    const teacherF = (tchEl ? tchEl.value : '').trim();
+    const subjectF = (subEl ? subEl.value : '').trim();
+    const hasDocOnly = Boolean(hasDocEl && hasDocEl.checked);
+    const missingEmailOnly = Boolean(missEmailEl && missEmailEl.checked);
+    const dupOnly = Boolean(dupEl && dupEl.checked);
+
+    const filtered = PRJDIR_STATE.rows.filter(function(row) {
+      if (query && row._haystack.indexOf(query) === -1) return false;
+      if (approvalF && String(row.approval || '').trim() !== approvalF) return false;
+      if (sectionF && String(row.section || '').trim() !== sectionF) return false;
+      if (teacherF && String(row.teacher || '').trim() !== teacherF) return false;
+      if (subjectF && String(row.subject || '').trim() !== subjectF) return false;
+      if (hasDocOnly && !row.docUrl) return false;
+      if (missingEmailOnly && normalizePrjDirEmails(row.emails).length > 0) return false;
+      if (dupOnly && !row.isDuplicateId && !row.hasDuplicateEmail) return false;
+      return true;
+    });
+
+    const key = PRJDIR_STATE.sortKey;
+    const dir = PRJDIR_STATE.sortDir === 'desc' ? -1 : 1;
+    filtered.sort(function(a, b) {
+      const va = String(a[key] || '').toLowerCase();
+      const vb = String(b[key] || '').toLowerCase();
+      if (va < vb) return -1 * dir;
+      if (va > vb) return 1 * dir;
+      return 0;
+    });
+
+    PRJDIR_STATE.filteredRows = filtered;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PRJDIR_PAGE_SIZE));
+    if (PRJDIR_STATE.page > totalPages) PRJDIR_STATE.page = totalPages;
+    if (PRJDIR_STATE.page < 1) PRJDIR_STATE.page = 1;
+
+    renderProjectsDirectoryView();
+  }
+
+  function createSafeDocElement(row) {
+    const rawUrl = String((row && row.docUrl) || '').trim();
+    const isValidGoogleDoc = /^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]{25,}(\/[^\s?#]*)?(\?[^\s#]*)?(#.*)?$/.test(rawUrl);
+    if (isValidGoogleDoc) {
+      const link = document.createElement('a');
+      link.href = rawUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.className = 'prjdir-btn-sm prjdir-btn-doc';
+      link.setAttribute('data-action', 'open-doc');
+      link.setAttribute('aria-label', 'Open Google Doc for ' + ((row && (row.projectId || row.projectName)) || 'project'));
+      link.textContent = 'Open Doc \u2197';
+      return link;
+    }
+    const muted = document.createElement('span');
+    muted.className = 'prjdir-muted-pill';
+    muted.textContent = ((row && row.docUrlInvalid) || (rawUrl && !isValidGoogleDoc)) ? 'Invalid URL' : 'No Doc';
+    return muted;
+  }
+
+  function createEmailCellContent(row) {
+    const wrap = document.createElement('div');
+    const emails = normalizePrjDirEmails(row.emails);
+    if (emails.length === 0) {
+      const none = document.createElement('span');
+      none.className = 'prjdir-muted-pill';
+      none.textContent = 'No Email';
+      wrap.appendChild(none);
+      return wrap;
+    }
+
+    const details = document.createElement('details');
+    details.className = 'prjdir-email-details';
+    const summary = document.createElement('summary');
+    summary.style.cursor = 'pointer';
+    summary.style.fontWeight = '600';
+    summary.textContent = emails.length + (emails.length === 1 ? ' email' : ' emails');
+    details.appendChild(summary);
+
+    const listDiv = document.createElement('div');
+    listDiv.className = 'prjdir-email-list';
+    listDiv.textContent = emails.join(', ');
+    details.appendChild(listDiv);
+    wrap.appendChild(details);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'prjdir-btn-sm';
+    copyBtn.style.marginTop = '6px';
+    copyBtn.setAttribute('data-action', 'copy-emails');
+    copyBtn.setAttribute('data-emails', emails.join(', '));
+    copyBtn.setAttribute('data-project-id', row.projectId || '');
+    copyBtn.textContent = 'Copy Emails';
+    wrap.appendChild(copyBtn);
+    return wrap;
+  }
+
+  function createViewBookingsButton(row) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'prjdir-btn-sm';
+    btn.setAttribute('data-action', 'view-bookings');
+    btn.setAttribute('data-project-id', row.projectId || '');
+    btn.textContent = 'View Bookings \u2192';
+    return btn;
+  }
+
+  function renderProjectsDirectoryView() {
+    const total = PRJDIR_STATE.rows.length;
+    const matched = PRJDIR_STATE.filteredRows.length;
+    const summaryEl = document.getElementById('prjDirCountSummary');
+    if (summaryEl) {
+      summaryEl.textContent = 'Showing ' + matched + ' of ' + total + ' projects';
+    }
+
+    const syncEl = document.getElementById('prjDirSyncLabel');
+    if (syncEl) {
+      syncEl.textContent = '\u2022 ' + formatPrjDirSyncTime(PRJDIR_STATE.fetchedAt);
+    }
+
+    const warnBox = document.getElementById('prjDirWarningsBox');
+    if (warnBox) {
+      if (PRJDIR_STATE.warnings && PRJDIR_STATE.warnings.length > 0) {
+        warnBox.textContent = 'Schema Notice: ' + PRJDIR_STATE.warnings.join(' | ');
+        if (warnBox.classList) warnBox.classList.remove('hidden');
+      } else if (warnBox.classList) {
+        warnBox.classList.add('hidden');
+      }
+    }
+
+    const tableWrap = document.getElementById('prjDirTableWrap');
+    const cardList = document.getElementById('prjDirCardList');
+    const emptyBox = document.getElementById('prjDirEmptyBox');
+    const pagBox = document.getElementById('prjDirPagination');
+    const tbody = document.getElementById('prjDirTableBody');
+
+    document.querySelectorAll('#prjDirTable th[aria-sort]').forEach(function(th) {
+      const btn = th.querySelector ? th.querySelector('[data-sort-key]') : null;
+      const k = btn ? btn.getAttribute('data-sort-key') : '';
+      if (k === PRJDIR_STATE.sortKey) {
+        th.setAttribute('aria-sort', PRJDIR_STATE.sortDir === 'desc' ? 'descending' : 'ascending');
+      } else {
+        th.setAttribute('aria-sort', 'none');
+      }
+    });
+
+    if (matched === 0) {
+      if (tableWrap && tableWrap.classList) tableWrap.classList.add('hidden');
+      if (cardList && cardList.classList) cardList.classList.add('hidden');
+      if (pagBox && pagBox.classList) pagBox.classList.add('hidden');
+      if (emptyBox && emptyBox.classList) emptyBox.classList.remove('hidden');
+      if (tbody) tbody.innerHTML = '';
+      if (cardList) cardList.innerHTML = '';
+      return;
+    }
+
+    if (emptyBox && emptyBox.classList) emptyBox.classList.add('hidden');
+    if (tableWrap && tableWrap.classList) tableWrap.classList.remove('hidden');
+    if (cardList && cardList.classList) cardList.classList.remove('hidden');
+
+    const totalPages = Math.max(1, Math.ceil(matched / PRJDIR_PAGE_SIZE));
+    const startIdx = (PRJDIR_STATE.page - 1) * PRJDIR_PAGE_SIZE;
+    const pageRows = PRJDIR_STATE.filteredRows.slice(startIdx, startIdx + PRJDIR_PAGE_SIZE);
+
+    if (tbody) {
+      tbody.innerHTML = '';
+      pageRows.forEach(function(row) {
+        const tr = document.createElement('tr');
+
+        const tdId = document.createElement('td');
+        const idStrong = document.createElement('strong');
+        idStrong.textContent = row.projectId || '-';
+        tdId.appendChild(idStrong);
+        if (row.isDuplicateId) {
+          const dupTag = document.createElement('div');
+          dupTag.className = 'prjdir-dup-tag';
+          dupTag.textContent = 'Duplicate ID';
+          tdId.appendChild(dupTag);
+        }
+        tr.appendChild(tdId);
+
+        const tdName = document.createElement('td');
+        tdName.textContent = row.projectName || '-';
+        tr.appendChild(tdName);
+
+        const tdMembers = document.createElement('td');
+        tdMembers.textContent = row.members || '-';
+        tr.appendChild(tdMembers);
+
+        const tdSection = document.createElement('td');
+        tdSection.textContent = row.section || '-';
+        tr.appendChild(tdSection);
+
+        const tdTeacher = document.createElement('td');
+        tdTeacher.textContent = row.teacher || '-';
+        tr.appendChild(tdTeacher);
+
+        const tdApproval = document.createElement('td');
+        const badgeMeta = getApprovalBadgeMeta(row.approval);
+        const badgeSpan = document.createElement('span');
+        badgeSpan.className = badgeMeta.cls;
+        badgeSpan.textContent = badgeMeta.text;
+        tdApproval.appendChild(badgeSpan);
+        tr.appendChild(tdApproval);
+
+        const tdSubject = document.createElement('td');
+        tdSubject.textContent = row.subject || '-';
+        tr.appendChild(tdSubject);
+
+        const tdEmails = document.createElement('td');
+        tdEmails.appendChild(createEmailCellContent(row));
+        tr.appendChild(tdEmails);
+
+        const tdDoc = document.createElement('td');
+        tdDoc.appendChild(createSafeDocElement(row));
+        tr.appendChild(tdDoc);
+
+        const tdBookings = document.createElement('td');
+        tdBookings.appendChild(createViewBookingsButton(row));
+        tr.appendChild(tdBookings);
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    if (cardList) {
+      cardList.innerHTML = '';
+      pageRows.forEach(function(row) {
+        const card = document.createElement('div');
+        card.className = 'prjdir-card';
+        const badgeMeta = getApprovalBadgeMeta(row.approval);
+
+        const fields = [
+          ['Project ID', row.projectId || '-'],
+          ['Project Name', row.projectName || '-'],
+          ['Members (Nickname)', row.members || '-'],
+          ['Section', row.section || '-'],
+          ['Science Teacher', row.teacher || '-'],
+          ['Approval', badgeMeta.text],
+          ['Subject', row.subject || '-'],
+          ['Email Addresses', normalizePrjDirEmails(row.emails).join(', ') || 'No Email'],
+          ['Google Docs URL', row.docUrl ? 'Available' : (row.docUrlInvalid ? 'Invalid URL' : 'No Doc')]
+        ];
+
+        fields.forEach(function(pair) {
+          const line = document.createElement('div');
+          line.className = 'prjdir-card-row';
+          const lbl = document.createElement('span');
+          lbl.className = 'prjdir-card-label';
+          lbl.textContent = pair[0];
+          const val = document.createElement('span');
+          val.textContent = pair[1];
+          line.appendChild(lbl);
+          line.appendChild(val);
+          card.appendChild(line);
+        });
+
+        const actions = document.createElement('div');
+        actions.className = 'prjdir-card-actions';
+        actions.appendChild(createSafeDocElement(row));
+        const emails = normalizePrjDirEmails(row.emails);
+        if (emails.length > 0) {
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'prjdir-btn-sm';
+          copyBtn.setAttribute('data-action', 'copy-emails');
+          copyBtn.setAttribute('data-emails', emails.join(', '));
+          copyBtn.setAttribute('data-project-id', row.projectId || '');
+          copyBtn.textContent = 'Copy Emails';
+          actions.appendChild(copyBtn);
+        }
+        actions.appendChild(createViewBookingsButton(row));
+        card.appendChild(actions);
+        cardList.appendChild(card);
+      });
+    }
+
+    if (pagBox) {
+      if (pagBox.classList) pagBox.classList.toggle('hidden', totalPages <= 1);
+      const pageLbl = document.getElementById('prjDirPageLabel');
+      if (pageLbl) pageLbl.textContent = 'Page ' + PRJDIR_STATE.page + ' of ' + totalPages;
+      const prevBtn = document.getElementById('prjDirPrevBtn');
+      const nextBtn = document.getElementById('prjDirNextBtn');
+      if (prevBtn) prevBtn.disabled = PRJDIR_STATE.page <= 1;
+      if (nextBtn) nextBtn.disabled = PRJDIR_STATE.page >= totalPages;
+    }
+  }
+
+  function copyPrjDirEmails(emailText, projectId) {
+    const cleanText = String(emailText || '').trim();
+    if (!cleanText) return;
+
+    const showCopied = function() {
+      if (typeof showToast === 'function') {
+        showToast('Copied emails for ' + (projectId || 'project') + ' to clipboard.', 'success', 4000);
+      }
+    };
+
+    const showFallbackModal = function() {
+      const modal = document.getElementById('prjDirCopyModal');
+      const ta = document.getElementById('prjDirCopyTextarea');
+      if (ta) ta.value = cleanText;
+      if (modal && modal.classList) modal.classList.remove('hidden');
+      if (ta && typeof ta.focus === 'function') ta.focus();
+      if (ta && typeof ta.select === 'function') ta.select();
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(cleanText).then(showCopied).catch(function() {
+        showFallbackModal();
+      });
+      return;
+    }
+
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = cleanText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) showCopied();
+      else showFallbackModal();
+    } catch (e) {
+      showFallbackModal();
+    }
+  }
+
+  function jumpToProjectBookings(projectId) {
+    const cleanId = String(projectId || '').trim();
+    const gradeEl = document.getElementById('logFilterGrade');
+    const periodEl = document.getElementById('logFilterPeriod');
+    const statusEl = document.getElementById('logFilterStatus');
+    const searchEl = document.getElementById('logBookingSearchInput');
+    const projSel = document.getElementById('logFilterProject');
+
+    if (gradeEl) gradeEl.value = '';
+    if (periodEl) periodEl.value = '';
+    if (statusEl) statusEl.value = '';
+    if (searchEl) searchEl.value = '';
+
+    let matchedOption = false;
+    if (projSel && projSel.options) {
+      for (let i = 0; i < projSel.options.length; i++) {
+        if (String(projSel.options[i].value || '').trim() === cleanId) {
+          projSel.value = cleanId;
+          matchedOption = true;
+          break;
+        }
+      }
+      if (!matchedOption) {
+        projSel.value = '';
+        if (searchEl) searchEl.value = cleanId;
+      }
+    } else if (searchEl) {
+      searchEl.value = cleanId;
+    }
+
+    if (typeof switchTab === 'function') {
+      switchTab('logsTab', document.getElementById('navLogsBtn'));
+    }
+    if (typeof renderAllBookingsLogTable === 'function') {
+      renderAllBookingsLogTable();
+    }
+  }
+
+  function resetProjectsDirectoryFilters() {
+    ['prjDirSearchInput', 'prjDirFilterApproval', 'prjDirFilterSection', 'prjDirFilterTeacher', 'prjDirFilterSubject'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    ['prjDirToggleHasDoc', 'prjDirToggleMissingEmail', 'prjDirToggleDuplicates'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.checked = false;
+    });
+    PRJDIR_STATE.page = 1;
+    filterAndSortProjectsDirectory();
+  }
+
+  function loadProjectsDirectory(opts) {
+    bindProjectsDirectoryEvents();
+    const forceRefresh = Boolean(opts && opts.forceRefresh);
+    if (PRJDIR_STATE.loading) return Promise.resolve(false);
+    if (PRJDIR_STATE.loaded && !forceRefresh) {
+      filterAndSortProjectsDirectory();
+      return Promise.resolve(true);
+    }
+
+    PRJDIR_STATE.loading = true;
+    const loadingBox = document.getElementById('prjDirLoadingBox');
+    const errorBox = document.getElementById('prjDirErrorBox');
+    const emptyBox = document.getElementById('prjDirEmptyBox');
+    const tableWrap = document.getElementById('prjDirTableWrap');
+    const cardList = document.getElementById('prjDirCardList');
+
+    if (loadingBox && loadingBox.classList) loadingBox.classList.remove('hidden');
+    if (errorBox && errorBox.classList) errorBox.classList.add('hidden');
+    if (emptyBox && emptyBox.classList) emptyBox.classList.add('hidden');
+    if (tableWrap && tableWrap.classList) tableWrap.classList.add('hidden');
+    if (cardList && cardList.classList) cardList.classList.add('hidden');
+
+    return callServer('apiGetProjectsDirectory', { forceRefresh: forceRefresh })
+      .then(function(res) {
+        PRJDIR_STATE.loading = false;
+        if (loadingBox && loadingBox.classList) loadingBox.classList.add('hidden');
+
+        if (!res || !res.ok || !res.data) {
+          const msg = (res && res.message) ? res.message : 'Unable to load Projects Directory.';
+          if (errorBox) {
+            errorBox.textContent = msg;
+            if (errorBox.classList) errorBox.classList.remove('hidden');
+          }
+          if (typeof showToast === 'function') showToast(msg, 'error', 6000);
+          return false;
+        }
+
+        const rows = Array.isArray(res.data.rows) ? res.data.rows : [];
+        PRJDIR_STATE.rows = rows.map(function(r) {
+          return Object.assign({}, r, { _haystack: buildPrjDirRowHaystack(r) });
+        });
+        PRJDIR_STATE.warnings = Array.isArray(res.data.warnings) ? res.data.warnings : [];
+        PRJDIR_STATE.fetchedAt = res.data.fetchedAt || '';
+        PRJDIR_STATE.loaded = true;
+        PRJDIR_STATE.page = 1;
+
+        populatePrjDirFacetOptions(PRJDIR_STATE.rows);
+        filterAndSortProjectsDirectory();
+        return true;
+      })
+      .catch(function(err) {
+        PRJDIR_STATE.loading = false;
+        if (loadingBox && loadingBox.classList) loadingBox.classList.add('hidden');
+        const msg = (err && err.message) ? err.message : 'Server error loading Projects Directory.';
+        if (errorBox) {
+          errorBox.textContent = msg;
+          if (errorBox.classList) errorBox.classList.remove('hidden');
+        }
+        return false;
+      });
+  }
+
+  function bindProjectsDirectoryEvents() {
+    if (PRJDIR_STATE.delegationBound) return;
+    PRJDIR_STATE.delegationBound = true;
+
+    const tabEl = document.getElementById('projectsTab');
+    if (tabEl && typeof tabEl.addEventListener === 'function') {
+      tabEl.addEventListener('click', function(ev) {
+        let cur = ev.target;
+        while (cur && cur !== tabEl) {
+          const action = cur.getAttribute ? cur.getAttribute('data-action') : null;
+          if (action) {
+            if (action === 'open-doc' && typeof openDocSmart === 'function') {
+              return openDocSmart(ev, cur);
+            }
+            if (action === 'copy-emails') {
+              copyPrjDirEmails(cur.getAttribute('data-emails'), cur.getAttribute('data-project-id'));
+              return;
+            }
+            if (action === 'view-bookings') {
+              jumpToProjectBookings(cur.getAttribute('data-project-id'));
+              return;
+            }
+            if (action === 'sort-col') {
+              const key = cur.getAttribute('data-sort-key') || 'projectId';
+              if (PRJDIR_STATE.sortKey === key) {
+                PRJDIR_STATE.sortDir = PRJDIR_STATE.sortDir === 'asc' ? 'desc' : 'asc';
+              } else {
+                PRJDIR_STATE.sortKey = key;
+                PRJDIR_STATE.sortDir = 'asc';
+              }
+              PRJDIR_STATE.page = 1;
+              filterAndSortProjectsDirectory();
+              return;
+            }
+          }
+          cur = cur.parentNode;
+        }
+      });
+    }
+
+    const searchEl = document.getElementById('prjDirSearchInput');
+    if (searchEl && typeof searchEl.addEventListener === 'function') {
+      searchEl.addEventListener('input', function() {
+        clearTimeout(PRJDIR_STATE.searchTimer);
+        PRJDIR_STATE.searchTimer = setTimeout(function() {
+          PRJDIR_STATE.page = 1;
+          filterAndSortProjectsDirectory();
+        }, 200);
+      });
+    }
+
+    ['prjDirFilterApproval', 'prjDirFilterSection', 'prjDirFilterTeacher', 'prjDirFilterSubject',
+      'prjDirToggleHasDoc', 'prjDirToggleMissingEmail', 'prjDirToggleDuplicates'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el && typeof el.addEventListener === 'function') {
+        el.addEventListener('change', function() {
+          PRJDIR_STATE.page = 1;
+          filterAndSortProjectsDirectory();
+        });
+      }
+    });
+
+    const resetBtn = document.getElementById('prjDirResetBtn');
+    if (resetBtn && typeof resetBtn.addEventListener === 'function') {
+      resetBtn.addEventListener('click', resetProjectsDirectoryFilters);
+    }
+
+    const refreshBtn = document.getElementById('prjDirRefreshBtn');
+    if (refreshBtn && typeof refreshBtn.addEventListener === 'function') {
+      refreshBtn.addEventListener('click', function() {
+        loadProjectsDirectory({ forceRefresh: true });
+      });
+    }
+
+    const prevBtn = document.getElementById('prjDirPrevBtn');
+    if (prevBtn && typeof prevBtn.addEventListener === 'function') {
+      prevBtn.addEventListener('click', function() {
+        if (PRJDIR_STATE.page > 1) {
+          PRJDIR_STATE.page--;
+          renderProjectsDirectoryView();
+        }
+      });
+    }
+
+    const nextBtn = document.getElementById('prjDirNextBtn');
+    if (nextBtn && typeof nextBtn.addEventListener === 'function') {
+      nextBtn.addEventListener('click', function() {
+        const totalPages = Math.max(1, Math.ceil(PRJDIR_STATE.filteredRows.length / PRJDIR_PAGE_SIZE));
+        if (PRJDIR_STATE.page < totalPages) {
+          PRJDIR_STATE.page++;
+          renderProjectsDirectoryView();
+        }
+      });
+    }
+
+    const copyCloseBtn = document.getElementById('prjDirCopyCloseBtn');
+    if (copyCloseBtn && typeof copyCloseBtn.addEventListener === 'function') {
+      copyCloseBtn.addEventListener('click', function() {
+        const modal = document.getElementById('prjDirCopyModal');
+        if (modal && modal.classList) modal.classList.add('hidden');
+      });
+    }
+  }
+</script>

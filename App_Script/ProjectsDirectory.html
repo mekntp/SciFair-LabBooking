@@ -1,0 +1,381 @@
+<!-- ProjectsDirectory.html: Phase 1b (F15) Staff-Only Read-Only All Projects / Applicants Tab -->
+<style>
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .prjdir-header-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .prjdir-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .prjdir-readonly-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    background: #0f172a;
+    color: #34d399;
+    border: 1px solid #10b981;
+  }
+  .prjdir-sync-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: #475569;
+  }
+  .prjdir-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .prjdir-filter-grid label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 4px;
+  }
+  .prjdir-filter-grid input,
+  .prjdir-filter-grid select {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13px;
+    background: #ffffff;
+    color: #0f172a;
+  }
+  .prjdir-toggles-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #e2e8f0;
+  }
+  .prjdir-toggle-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .prjdir-check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #1e293b;
+    cursor: pointer;
+  }
+  .prjdir-warnings {
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    border-left: 4px solid #d97706;
+    color: #92400e;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+  }
+  .prjdir-state-box {
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    padding: 28px 16px;
+    text-align: center;
+    color: #475569;
+    background: #f8fafc;
+    margin-top: 12px;
+  }
+  .prjdir-table-wrap {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #ffffff;
+  }
+  .prjdir-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .prjdir-table th {
+    background: #0f172a;
+    color: #f8fafc;
+    text-align: left;
+    padding: 10px 10px;
+    font-weight: 700;
+    white-space: nowrap;
+    border-bottom: 2px solid #1e293b;
+  }
+  .prjdir-sort-btn {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 4px 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+  }
+  .prjdir-table td {
+    padding: 10px 10px;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+    color: #0f172a;
+  }
+  .prjdir-table tbody tr:hover {
+    background: #f8fafc;
+  }
+  .prjdir-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .prjdir-badge-approved { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .prjdir-badge-pending { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+  .prjdir-badge-revision { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
+  .prjdir-badge-rejected { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .prjdir-badge-raw { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+  .prjdir-dup-tag {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+  }
+  .prjdir-muted-pill {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    background: #f1f5f9;
+    color: #64748b;
+    border: 1px solid #cbd5e1;
+  }
+  .prjdir-btn-sm {
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #0f172a;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .prjdir-btn-sm:hover {
+    background: #e2e8f0;
+  }
+  .prjdir-btn-doc {
+    background: #0f3d68;
+    color: #ffffff;
+    border-color: #0f3d68;
+  }
+  .prjdir-btn-doc:hover {
+    background: #1e40af;
+    color: #ffffff;
+  }
+  .prjdir-card-list {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .prjdir-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 14px;
+    background: #ffffff;
+  }
+  .prjdir-card-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 12.5px;
+  }
+  .prjdir-card-label {
+    font-weight: 700;
+    color: #475569;
+    min-width: 110px;
+  }
+  .prjdir-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .prjdir-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .prjdir-email-details {
+    max-width: 240px;
+  }
+  .prjdir-email-list {
+    margin-top: 4px;
+    font-size: 11.5px;
+    color: #334155;
+    word-break: break-word;
+  }
+  @media (max-width: 639px) {
+    .prjdir-table-wrap { display: none; }
+    .prjdir-card-list { display: flex; }
+  }
+</style>
+
+<div id="projectsTab" class="hidden">
+  <div class="chart-panel" style="margin-bottom:16px;">
+    <div class="prjdir-header-strip">
+      <div class="prjdir-title-group">
+        <h2 style="margin:0; font-size:16px; color:#0f3d68;">All Projects / Applicants Directory</h2>
+        <span class="prjdir-readonly-badge" aria-label="Strictly Read-Only Directory">🔒 READ-ONLY</span>
+      </div>
+      <div class="prjdir-sync-strip">
+        <span id="prjDirCountSummary" aria-live="polite">Showing 0 of 0 projects</span>
+        <span id="prjDirSyncLabel">• Not synced yet</span>
+        <button type="button" id="prjDirRefreshBtn" class="btn btn-secondary" style="min-height:44px;">↻ Refresh</button>
+      </div>
+    </div>
+
+    <div class="prjdir-filter-grid">
+      <div>
+        <label for="prjDirSearchInput">Search Projects / Members / Email</label>
+        <input type="search" id="prjDirSearchInput" placeholder="ID, project name, member, teacher, or email...">
+      </div>
+      <div>
+        <label for="prjDirFilterApproval">Approval</label>
+        <select id="prjDirFilterApproval">
+          <option value="">All Approval Statuses</option>
+        </select>
+      </div>
+      <div>
+        <label for="prjDirFilterSection">Section</label>
+        <select id="prjDirFilterSection">
+          <option value="">All Sections</option>
+        </select>
+      </div>
+      <div>
+        <label for="prjDirFilterTeacher">Science Teacher</label>
+        <select id="prjDirFilterTeacher">
+          <option value="">All Teachers</option>
+        </select>
+      </div>
+      <div>
+        <label for="prjDirFilterSubject">Subject</label>
+        <select id="prjDirFilterSubject">
+          <option value="">All Subjects</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="prjdir-toggles-row">
+      <div class="prjdir-toggle-group">
+        <label class="prjdir-check-label" for="prjDirToggleHasDoc">
+          <input type="checkbox" id="prjDirToggleHasDoc"> Has Doc URL
+        </label>
+        <label class="prjdir-check-label" for="prjDirToggleMissingEmail">
+          <input type="checkbox" id="prjDirToggleMissingEmail"> Missing Email
+        </label>
+        <label class="prjdir-check-label" for="prjDirToggleDuplicates">
+          <input type="checkbox" id="prjDirToggleDuplicates"> Duplicates Only
+        </label>
+      </div>
+      <button type="button" id="prjDirResetBtn" class="btn btn-secondary" style="min-height:44px;">Reset Filters</button>
+    </div>
+  </div>
+
+  <div id="prjDirWarningsBox" class="prjdir-warnings hidden" role="status"></div>
+  <div id="prjDirLoadingBox" class="prjdir-state-box hidden" role="status">Loading projects directory from Workbook A...</div>
+  <div id="prjDirErrorBox" class="prjdir-state-box hidden" role="alert"></div>
+  <div id="prjDirEmptyBox" class="prjdir-state-box hidden">No projects match your current filters.</div>
+
+  <div id="prjDirTableWrap" class="prjdir-table-wrap hidden">
+    <table class="prjdir-table" id="prjDirTable">
+      <caption class="sr-only">Read-only directory of all Science Fair projects and applicants from Workbook A</caption>
+      <thead>
+        <tr>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="projectId">Project ID ↕</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="projectName">Project Name ↕</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="members">Members (Nickname) ↕</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="section">Section ↕</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="teacher">Science Teacher ↕</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="approval">Approval ↕</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="prjdir-sort-btn" data-action="sort-col" data-sort-key="subject">Subject ↕</button></th>
+          <th scope="col">Email Addresses</th>
+          <th scope="col">Google Docs URL</th>
+          <th scope="col">Bookings</th>
+        </tr>
+      </thead>
+      <tbody id="prjDirTableBody"></tbody>
+    </table>
+  </div>
+
+  <div id="prjDirCardList" class="prjdir-card-list hidden"></div>
+
+  <div id="prjDirPagination" class="prjdir-pagination hidden">
+    <button type="button" id="prjDirPrevBtn" class="btn btn-secondary" style="min-height:44px;">← Previous</button>
+    <span id="prjDirPageLabel" style="font-size:12.5px; font-weight:600; color:#334155;">Page 1 of 1</span>
+    <button type="button" id="prjDirNextBtn" class="btn btn-secondary" style="min-height:44px;">Next →</button>
+  </div>
+
+  <div id="prjDirCopyModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="prjDirCopyModalTitle" style="position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:2000; display:flex; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:#ffffff; border-radius:10px; max-width:460px; width:100%; padding:18px; box-shadow:0 20px 40px rgba(0,0,0,0.25);">
+      <h3 id="prjDirCopyModalTitle" style="margin:0 0 8px 0; font-size:15px; color:#0f3d68;">Copy Team Emails</h3>
+      <p style="margin:0 0 10px 0; font-size:12.5px; color:#475569;">Select and copy the deduplicated email addresses below:</p>
+      <textarea id="prjDirCopyTextarea" readonly rows="4" style="width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace; font-size:12px;"></textarea>
+      <div style="display:flex; justify-content:flex-end; margin-top:12px;">
+        <button type="button" id="prjDirCopyCloseBtn" class="btn btn-secondary" style="min-height:44px;">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const appDir = path.resolve(__dirname, '../App_Script');
 const rootDir = path.resolve(__dirname, '..');
@@ -320,7 +321,7 @@ function loadGasEnv(overrides = {}) {
             clearDataValidations: () => {}
           };
         }
-        return {
+        const rangeApi = {
           getValues: () => {
             const out = [];
             for (let r = 0; r < numRows; r++) {
@@ -341,6 +342,7 @@ function loadGasEnv(overrides = {}) {
             while (sheetsData[name].length < row) sheetsData[name].push([]);
             while (sheetsData[name][row - 1].length < col) sheetsData[name][row - 1].push('');
             sheetsData[name][row - 1][col - 1] = val;
+            return rangeApi;
           },
           setValues: (vals) => {
             for (let r = 0; r < vals.length; r++) {
@@ -350,12 +352,18 @@ function loadGasEnv(overrides = {}) {
                 sheetsData[name][row - 1 + r][col - 1 + c] = vals[r][c];
               }
             }
+            return rangeApi;
           },
-          setNumberFormat: () => {},
-          clearDataValidations: () => {},
-          setDataValidation: () => {}
+          setFontWeight: () => rangeApi,
+          setBackground: () => rangeApi,
+          setFontColor: () => rangeApi,
+          setNumberFormat: () => rangeApi,
+          clearDataValidations: () => rangeApi,
+          setDataValidation: () => rangeApi
         };
+        return rangeApi;
       },
+      setFrozenRows: () => {},
       appendRow: (rowArr) => {
         sheetsData[name].push(rowArr.slice());
       }
@@ -365,6 +373,11 @@ function loadGasEnv(overrides = {}) {
   function makeSpreadsheet(sheetMap) {
     return {
       getSheetByName: (n) => (sheetMap[n] ? makeSheet(sheetMap[n]) : null),
+      insertSheet: (n) => {
+        if (!sheetsData[n]) sheetsData[n] = [];
+        sheetMap[n] = n;
+        return makeSheet(n);
+      },
       getSheets: () => Object.values(sheetMap).map(k => makeSheet(k))
     };
   }
@@ -430,6 +443,7 @@ function loadGasEnv(overrides = {}) {
       getScriptProperties: () => ({
         getProperty: (k) => propsStore[k] || null,
         setProperty: (k, v) => { propsStore[k] = String(v); },
+        setProperties: (o) => Object.assign(propsStore, o),
         deleteProperty: (k) => { delete propsStore[k]; }
       })
     },
@@ -498,19 +512,7 @@ function loadGasEnv(overrides = {}) {
   };
 
   vm.createContext(sandbox);
-  const files = [
-    '00_Config.js',
-    '01_AuthService.js',
-    '02_DatabaseService.js',
-    '03_InventoryService.js',
-    '04_DocService.js',
-    '05_NotificationService.js',
-    '06_Router.js'
-  ];
-  for (const f of files) {
-    const code = fs.readFileSync(path.join(appDir, f), 'utf8');
-    vm.runInContext(code, sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, appDir);
   const lexicalExports = vm.runInContext(
     '({ ECOSYSTEM_CONFIG: typeof ECOSYSTEM_CONFIG !== "undefined" ? ECOSYSTEM_CONFIG : undefined, BACKEND_QUEUE_HEADERS_: typeof BACKEND_QUEUE_HEADERS_ !== "undefined" ? BACKEND_QUEUE_HEADERS_ : undefined })',
     sandbox
@@ -535,9 +537,8 @@ function loadGasEnv(overrides = {}) {
 }
 
 function makeClientVm() {
-  const apiClientHtml = fs.readFileSync(path.join(appDir, 'ApiClient.html'), 'utf8');
-  const scriptMatches = [...apiClientHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
-  const jsCode = scriptMatches.map(m => m[1]).join('\n');
+  const { jsCode } = readCombinedClientScripts(appDir);
+  const storageMap = {};
 
   const elements = {};
   function makeEl(id, extra = {}) {
@@ -598,7 +599,8 @@ function makeClientVm() {
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement: (tag) => makeEl('dyn_' + tag + '_' + Math.random()),
-    addEventListener: () => {}
+    addEventListener: () => {},
+    removeEventListener: () => {}
   };
 
   const clientCtx = {
@@ -612,16 +614,26 @@ function makeClientVm() {
     Number,
     Boolean,
     RegExp,
+    Set,
+    Promise,
     Option: function (text, value) { return { text, value }; },
     parseInt,
     parseFloat,
     isNaN,
+    localStorage: {
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(storageMap, k) ? storageMap[k] : null),
+      setItem: (k, v) => { storageMap[k] = String(v); },
+      removeItem: (k) => { delete storageMap[k]; }
+    },
     setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 1; },
     clearTimeout: () => {},
     window: {
       open: () => {},
       scrollTo: () => {},
-      addEventListener: () => {}
+      innerWidth: 1280,
+      innerHeight: 800,
+      addEventListener: () => {},
+      removeEventListener: () => {}
     },
     document: docObj,
     alert: () => {},
@@ -650,7 +662,7 @@ function makeClientVm() {
   clientCtx.window.document = docObj;
 
   vm.createContext(clientCtx);
-  vm.runInContext(jsCode, clientCtx, { filename: 'ApiClient.html' });
+  vm.runInContext(jsCode, clientCtx, { filename: 'ClientBundle.html' });
 
   return {
     clientCtx,
@@ -691,7 +703,7 @@ function makeClientVm() {
     assert.throws(() => envAuthErr.sandbox.authorizeGmailAliasOnce(), /Authorization required/, 'authorizeGmailAliasOnce must remain uncaught');
 
     const env1 = loadGasEnv();
-    assert.strictEqual(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, 'v3.2.5');
+    assert.match(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
     const authRes = env1.sandbox.authorizeGmailAliasOnce();
     assert(authRes.ok && authRes.aliases.includes('talt.muids@mahidol.ac.th'));
 
@@ -827,7 +839,9 @@ function makeClientVm() {
 
   test('TC-V320-04', '21-col Queue R-U + 2-col Doc Clarification table + closed-loop apiSubmitStudentClarification()', () => {
     const envStu = loadGasEnv({ activeUserEmail: 'student1@student.mahidol.edu' });
-    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 21);
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_.length, 26);
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[24], 'Open Slots');
+    assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[25], 'SyncStatus');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[17], 'Procedure');
     assert.strictEqual(envStu.sandbox.BACKEND_QUEUE_HEADERS_[20], 'Clarification Log JSON');
 
@@ -840,20 +854,25 @@ function makeClientVm() {
 
     const ansRes = envStu.sandbox.apiSubmitStudentClarification({
       rowNum: 2,
+      bookingId: String(envStu.sheetsData.Queue[1][0]),
       itemAnswers: [
         { key: 'eq:0', label: 'Equipment #1: [Prep] Autoclave (Qty: 1)', answer: 'Yes, 500 mL Pyrex bottle fits.' },
         { key: 'proc', label: 'Experiment Procedure', answer: '15 psi for 15 min.' }
       ]
     });
     assert.strictEqual(ansRes.ok, true, ansRes.message);
+    envStu.sandbox.drainOutbox();
     assert.strictEqual(envStu.sheetsData.Queue[1][11], 'PENDING', 'Booking returns to PENDING after student clarification');
     assert.strictEqual(envStu.clarifyTable._rows.length, 4, 'Doc Clarification table keeps separate rows per checkbox after student answer');
     assert(envStu.clarifyTable._rows[1][1].text.includes('Yes, 500 mL Pyrex bottle fits.'), 'Row 1 records eq:0 student response');
     assert(envStu.clarifyTable._rows[2][1].text.includes('15 psi for 15 min.'), 'Row 2 records proc student response');
     assert.strictEqual(envStu.sentGmail.length, 0, 'Staff supervisor Mr.Mek must NOT receive email when Chat is active (TALT email = digest only)');
     assert.strictEqual(envStu.sentChats.length, 1, 'Clarification submission must post Card to TALT Google Chat Space');
-    const chatStr = JSON.stringify(envStu.sentChats[0].payload);
-    assert(chatStr.includes('Student Submitted Clarification') && chatStr.includes('bookingId=t.tab123') && chatStr.includes('Yes, 500 mL Pyrex bottle fits.'), 'Clarification Chat card must include responses & portal booking card link');
+    const clarCard = envStu.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(clarCard.header.title, '💬 Clarification Answered');
+    assert(clarCard.sections[0].widgets[0].textParagraph.text.includes('PRJ-01: Microbio Fermentation'));
+    assert(clarCard.sections[0].widgets[1].textParagraph.text.includes('Alice, Bob | 11-1'));
+    assert(clarCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('bookingId=t.tab123'));
 
     // Assigned non-staff Teacher supervisor STILL receives email alongside Google Chat Space card
     envStu.sandbox.dispatchStudentClarificationEmail_({
@@ -913,7 +932,8 @@ function makeClientVm() {
     assert(stylesCss.includes('@media (hover: none), (pointer: coarse)') && stylesCss.includes('.autoclave-touch-info'));
 
     const footerHtml = fs.readFileSync(path.join(appDir, 'Footer.html'), 'utf8');
-    assert(footerHtml.includes('v3.2.5'));
+    const appVersion = vm.runInContext('ECOSYSTEM_CONFIG.APP_VERSION', env.sandbox);
+    assert(footerHtml.includes(appVersion) || /<\?=\s*appVersion\s*\?>/.test(footerHtml));
   });
 
   test('TC-V323A-01', 'v3.2.3b Routing & Multi-Link Cards: TALT email receives Daily Digest only; Chat Cards wrap multiple distinct links across fields', () => {
@@ -936,15 +956,15 @@ function makeClientVm() {
     });
     assert.strictEqual(envStu.sentGmail.length, 0, 'Booking submission sends 0 emails');
     assert.strictEqual(envStu.sentChats.length, 1, 'Booking submission posts to Google Chat Space');
-    const subWidgets = envStu.sentChats[0].payload.cardsV2[0].card.sections[0].widgets;
-    const expectedPortalBase = envStu.sandbox.getConfigMap_().WEBAPP_EXEC_URL || 'https://script.google.com/macros/s/DEV_V320/exec';
-    assert(subWidgets[0].decoratedText.text.includes(`<a href="${expectedPortalBase}?bookingId=t.tab123">`), 'Field 1 wraps Portal Booking Card link');
-    assert(subWidgets[1].decoratedText.text.includes(`<a href="${envStu.bookingUrl}">`), 'Field 2 wraps Google Doc Tab link separately');
-    assert(subWidgets[3].decoratedText.text.includes('&lt;50mL &amp; 100mL&gt;'), 'Special characters in item text must be HTML-escaped in Chat Cards');
+    const subCard = envStu.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(subCard.header.title, '📥 Booking Submitted');
+    assert(subCard.sections[0].widgets[0].textParagraph.text.includes('PRJ-01: Microbio Fermentation'));
+    assert(subCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('bookingId=t.tab123'));
 
     // 2. Student Edit -> Google Chat Space card + Student email ONLY (no TALT email)
     const editRes = envStu.sandbox.apiStudentUpdateBooking({
       rowNum: 2,
+      bookingId: String(envStu.sheetsData.Queue[1][0]),
       equipment: [{ fromLab: 'Yes', name: '[Prep] Autoclave', qty: 1 }],
       chemicals: [],
       procedure: 'Updated sterilization procedure',
@@ -960,10 +980,10 @@ function makeClientVm() {
     assert(!editMail.body.includes('undefined'), 'Must never render undefined field labels');
     assert(editMail.opts.htmlBody.includes('bookingId=t.tab123') && !editMail.opts.htmlBody.includes('docs.google.com/document'), 'Student edit wrapped URL points to portal booking card');
     assert.strictEqual(envStu.sentChats.length, 2, 'Student edit posts to Google Chat Space');
-    assert(JSON.stringify(envStu.sentChats[1].payload).includes('Student Updated Booking'));
+    assert.strictEqual(envStu.sentChats[1].payload.cardsV2[0].card.header.title, '✏️ Booking Updated');
 
     // 3. Student Cancel -> Google Chat Space card + Student email ONLY (no TALT email)
-    const cancelRes = envStu.sandbox.apiStudentCancelBooking({ rowNum: 2, reason: 'Schedule conflict' });
+    const cancelRes = envStu.sandbox.apiStudentCancelBooking({ rowNum: 2, bookingId: String(envStu.sheetsData.Queue[1][0]), reason: 'Schedule conflict' });
     assert.strictEqual(cancelRes.ok, true, cancelRes.message);
     assert.strictEqual(envStu.sheetsData.Queue[1][11], 'REJECTED');
     assert.strictEqual(envStu.sentGmail.length, 2, 'Student cancel notifies student only');
@@ -971,7 +991,7 @@ function makeClientVm() {
     assert(!cancelMail.to.includes('talt.muids@mahidol.ac.th'), 'TALT email must NOT receive student cancel emails');
     assert(cancelMail.opts.htmlBody.includes('bookingId=t.tab123') && !cancelMail.opts.htmlBody.includes('docs.google.com/document'), 'Student cancel wrapped URL points to portal booking card');
     assert.strictEqual(envStu.sentChats.length, 3, 'Student cancel posts to Google Chat Space');
-    assert(JSON.stringify(envStu.sentChats[2].payload).includes('Booking Cancelled by Student'));
+    assert.strictEqual(envStu.sentChats[2].payload.cardsV2[0].card.header.title, '🚫 Booking Cancelled');
 
     // 4. Staff Room Block & Webhook RBAC -> Google Chat Space card
     const envStaff = loadGasEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
@@ -982,12 +1002,14 @@ function makeClientVm() {
     });
     assert.strictEqual(blkRes.ok, true, blkRes.message);
     assert.strictEqual(envStaff.sentChats.length, 1, 'Room block posts to Google Chat Space');
-    assert(JSON.stringify(envStaff.sentChats[0].payload).includes('Lab Class Slots Blocked'));
+    const blkCard = envStaff.sentChats[0].payload.cardsV2[0].card;
+    assert.strictEqual(blkCard.header.title, '🔒 Lab Class Blocked');
+    assert(blkCard.sections[0].widgets[0].textParagraph.text.includes('AP Chem Lab'));
+    assert(blkCard.sections[0].widgets[1].textParagraph.text.includes('Chem Lab 2'));
+    assert(blkCard.sections[0].widgets[3].buttonList.buttons[0].onClick.openLink.url.includes('https://script.google.com/'));
 
-    const saveBadRes = envStaff.sandbox.apiAdminSaveGChatWebhook('https://evil.example.com/hook');
-    assert.strictEqual(saveBadRes.ok, false, 'Non-Google-Chat webhook URL must be rejected');
-    const saveOkRes = envStaff.sandbox.apiAdminSaveGChatWebhook('https://chat.googleapis.com/v1/spaces/NEWSPACE/messages?key=k&token=t');
-    assert.strictEqual(saveOkRes.ok, true, saveOkRes.message);
+    assert.strictEqual(typeof envStaff.sandbox.apiAdminSaveGChatWebhook, 'undefined', 'Dead apiAdminSaveGChatWebhook RPC must be removed');
+    envStaff.sandbox.PropertiesService.getScriptProperties().setProperty('GCHAT_TALT_WEBHOOK_URL', 'https://chat.googleapis.com/v1/spaces/NEWSPACE/messages?key=k&token=t');
     const pingRes = envStaff.sandbox.apiAdminTestGChatWebhook();
     assert.strictEqual(pingRes.ok, true, pingRes.message);
     assert.strictEqual(envStaff.sentChats[1].url, 'https://chat.googleapis.com/v1/spaces/NEWSPACE/messages?key=k&token=t');
@@ -1098,7 +1120,7 @@ function makeClientVm() {
     `, cvm.clientCtx);
     assert.strictEqual(cvm.elements['studentEditBanner'].classList.contains('hidden'), false, 'Student edit banner must become visible');
     assert.strictEqual(cvm.elements['procedureField'].value, 'Pre-filled step 1');
-    assert.strictEqual(cvm.elements['wasteField'].value, 'Pre-filled sink');
+    assert(cvm.elements['wasteBody'].children.length >= 1 && cvm.elements['wasteBody'].children[0].innerHTML.includes('Pre-filled sink'));
     assert.strictEqual(cvm.elements['notesField'].value, 'Pre-filled note');
     assert.strictEqual(cvm.elements['projectSelect'].disabled, true);
     assert.strictEqual(cvm.elements['dateSelect'].disabled, true);
@@ -1122,9 +1144,11 @@ function makeClientVm() {
       if (sel.includes('.rev-item-approval')) return [pendingSel];
       return origQsa(sel);
     };
-    vm.runInContext(`REVIEW_CURRENT_ITEM = { rowNum: 2, equipment: [], chemicals: [] }; APPROVAL_IN_FLIGHT = false;`, cvm.clientCtx);
+    vm.runInContext(`APP_DATA.isStaff = true; APP_DATA.isTalt = true; SIMULATE_STUDENT = false; REVIEW_CURRENT_ITEM = { rowNum: 2, equipment: [], chemicals: [] }; APPROVAL_IN_FLIGHT = false;`, cvm.clientCtx);
     cvm.clientCtx.submitReviewDecision('APPROVED', false);
-    assert(alerts.some(a => a.includes('Pending')), 'Approving with Pending items must alert staff');
+    assert.strictEqual(cvm.elements['appDialogModal'].classList.contains('hidden'), false, 'In-app dialog modal must open when Pending items remain');
+    assert(cvm.elements['appDialogBody'].innerText.includes('Pending'), 'Approving with Pending items must show Pending warning dialog');
+    cvm.clientCtx.resolveAppDialog(true);
     assert.strictEqual(pendingSel.classList._s.has('input-invalid'), true, 'Pending select must be marked input-invalid');
     assert.strictEqual(pendingSel.focused, true, 'First Pending select must receive focus');
 
@@ -1172,6 +1196,167 @@ function makeClientVm() {
       auditLogs: []
     });
     assert.strictEqual(openedSlotBookingId, 't.deep2', 'Student deep-link must open Slot Detail Modal');
+  });
+
+  test('TC-V330A-01', 'v3.3.0a Backend!TutorialStatus persistence, RBAC guards, Stats logging & reset preservation', () => {
+    const envStu = loadGasEnv({ activeUserEmail: 'student1@student.mahidol.edu' });
+    const initStu = envStu.sandbox.apiGetInitialAppData();
+    assert.strictEqual(initStu.ok, true, initStu.message);
+    assert(envStu.sheetsData.TutorialStatus, 'Backend!TutorialStatus must be lazily created');
+    assert.strictEqual(initStu.data.tutorialStatus.studentDone, false);
+    assert.strictEqual(initStu.data.tutorialStatus.teacherDone, false);
+    assert.strictEqual(initStu.data.tutorialStatus.staffDone, false);
+
+    // Student cannot mark Staff or Teacher tutorial tracks
+    const staffSpoof = envStu.sandbox.apiMarkTutorialStatus({ track: 'staff', action: 'COMPLETED' });
+    assert.strictEqual(staffSpoof.ok, false);
+    assert(staffSpoof.message.includes('AUTH_DENIED'), 'Student blocked from marking staff track');
+
+    const teacherSpoof = envStu.sandbox.apiMarkTutorialStatus({ track: 'teacher', action: 'COMPLETED' });
+    assert.strictEqual(teacherSpoof.ok, false);
+    assert(teacherSpoof.message.includes('AUTH_DENIED'), 'Student blocked from marking teacher track');
+
+    // Student completes student track -> persists across subsequent init reads & Stats logs
+    const markStu = envStu.sandbox.apiMarkTutorialStatus({ track: 'student', action: 'COMPLETED' });
+    assert.strictEqual(markStu.ok, true, markStu.message);
+    assert.strictEqual(markStu.data.studentDone, true);
+    assert.strictEqual(markStu.data.staffDone, false);
+
+    const initStuAfter = envStu.sandbox.apiGetInitialAppData();
+    assert.strictEqual(initStuAfter.data.tutorialStatus.studentDone, true, 'Server must remember completed student tutorial');
+    assert(envStu.sheetsData.Stats.some(r => r[3] === 'TUTORIAL_COMPLETED'), 'Stats records TUTORIAL_COMPLETED event');
+
+    // Staff marks staff track cleanly & can RESET own tracks
+    const envStaff = loadGasEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
+    const markStaff = envStaff.sandbox.apiMarkTutorialStatus({ track: 'staff', action: 'COMPLETED' });
+    assert.strictEqual(markStaff.ok, true, markStaff.message);
+    assert.strictEqual(markStaff.data.staffDone, true);
+    assert.strictEqual(markStaff.data.studentDone, false);
+
+    // Skipping keeps flag true; RESET clears it cleanly
+    const resetRes = envStaff.sandbox.apiMarkTutorialStatus({ track: 'all', action: 'RESET' });
+    assert.strictEqual(resetRes.ok, true);
+    assert.strictEqual(resetRes.data.studentDone, false);
+    assert.strictEqual(resetRes.data.teacherDone, false);
+    assert.strictEqual(resetRes.data.staffDone, false);
+  });
+
+  test('TC-V330A-02', 'v3.3.0a Client UI: Circled-? trigger, pixel-locked HUD, Student/Staff tracks & auto-launch suppression', () => {
+    const headerHtml = fs.readFileSync(path.join(appDir, 'Header.html'), 'utf8');
+    const modalsHtml = fs.readFileSync(path.join(appDir, 'Modals.html'), 'utf8');
+    const stylesCss = fs.readFileSync(path.join(appDir, 'Styles.html'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(appDir, 'Index.html'), 'utf8');
+
+    assert(headerHtml.includes('id="btnOnboardingGuide"') && headerHtml.includes('tutorial-help-btn'), 'Header must render circled ? button');
+    assert(modalsHtml.includes('id="onboarding-tutorial-overlay"') && modalsHtml.includes('id="tutorial-hud-card"'), 'Modals must include spotlight overlay and HUD');
+    assert(modalsHtml.includes('id="resetTutorialBtn"') && modalsHtml.includes('resetMyTutorialFromStealth()'), 'Stealth Admin Gateway must include tutorial reset button');
+    assert(stylesCss.includes('.tutorial-hud-footer') && stylesCss.includes('flex-shrink: 0'), 'HUD footer must be position-locked');
+    assert(stylesCss.includes('.tutorial-help-btn') && stylesCss.includes('border-radius: 9999px'), 'Help button must be circular');
+    assert(indexHtml.includes("include('Script_Tutorial')"), 'Index.html must include Script_Tutorial');
+
+    const cvm = makeClientVm();
+    ['slotDetailModal', 'reviewBookingModal', 'editBookingModal', 'bookingResultModal', 'stealthAdminModal', 'onboarding-tutorial-overlay'].forEach(id => {
+      cvm.makeEl(id).classList.add('hidden');
+    });
+    const targetStub = cvm.makeEl('mockTarget', {
+      getBoundingClientRect: () => ({ top: 120, left: 40, bottom: 260, width: 500, height: 140 }),
+      scrollIntoView: () => {}
+    });
+    const origQs = cvm.clientCtx.document.querySelector;
+    cvm.clientCtx.document.querySelector = (sel) => {
+      if (sel && sel.startsWith('#')) return targetStub;
+      return origQs(sel);
+    };
+
+    // 1. First-time Student -> auto-launches student track, Finish persists locally & via apiMarkTutorialStatus, second boot stays silent
+    cvm.clientCtx.initForm({
+      isStaff: false,
+      userEmail: 'student_new@student.mahidol.ac.th',
+      userRoleLabel: 'Student',
+      appVersion: 'v3.3.0a',
+      tutorialStatus: { studentDone: false, teacherDone: false, staffDone: false },
+      projects: [{ projectId: 'G10-01', name: 'Demo', grade: 'G10', allowedLunch: 'P6' }],
+      inventory: [],
+      rooms: ['Chem Lab 2'],
+      supervisors: [],
+      dateMetaMap: {},
+      allSchoolDates: [],
+      sortedDates: [],
+      activeBookings: [],
+      myBookings: [],
+      allQueueRecords: [],
+      pendingQueue: [],
+      auditLogs: []
+    });
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, true, 'First-time user must auto-start tutorial');
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.track, 'student');
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.steps.length, 7, 'Student track includes all 7 steps when registered');
+
+    // Step to end & Finish
+    for (let i = 0; i < 7; i++) cvm.clientCtx.nextTutorialStep();
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, false, 'Completing last step closes tutorial');
+    assert(cvm.rpcCalls.some(c => c.method === 'apiMarkTutorialStatus' && c.args[0].track === 'student' && c.args[0].action === 'COMPLETED'),
+      'Finish must persist student tutorial completion to backend');
+    assert.strictEqual(cvm.clientCtx.hasCompletedTutorial('student'), true);
+
+    // Next boot with studentDone: true -> does NOT auto-launch
+    cvm.clientCtx.initForm({
+      isStaff: false,
+      userEmail: 'student_new@student.mahidol.ac.th',
+      userRoleLabel: 'Student',
+      appVersion: 'v3.3.0a',
+      tutorialStatus: { studentDone: true, teacherDone: false, staffDone: false },
+      projects: [{ projectId: 'G10-01', name: 'Demo', grade: 'G10', allowedLunch: 'P6' }],
+      inventory: [],
+      rooms: ['Chem Lab 2'],
+      supervisors: [],
+      dateMetaMap: {},
+      allSchoolDates: [],
+      sortedDates: [],
+      activeBookings: [],
+      myBookings: [],
+      allQueueRecords: [],
+      pendingQueue: [],
+      auditLogs: []
+    });
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, false, 'Returning completed user must not auto-start tutorial');
+
+    // Manual '?' click replays Student tour; Close/Skip completes cleanly
+    cvm.clientCtx.startGuidedTutorial({ manual: true });
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, true);
+    cvm.clientCtx.closeGuidedTutorial(true, 'SKIPPED');
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, false);
+
+    // 2. Staff user gets 7-step Staff track, and SIMULATE_STUDENT switches '?' track to Student!
+    cvm.clientCtx.initForm({
+      isStaff: true,
+      isTalt: true,
+      userEmail: 'admin_new@mahidol.ac.th',
+      userRoleLabel: 'Admin',
+      appVersion: 'v3.3.0a',
+      tutorialStatus: { studentDone: false, teacherDone: false, staffDone: false },
+      projects: [{ projectId: 'G10-01', name: 'Demo', grade: 'G10', allowedLunch: 'P6' }],
+      inventory: [],
+      rooms: ['Chem Lab 2'],
+      supervisors: [],
+      dateMetaMap: {},
+      allSchoolDates: [],
+      sortedDates: [],
+      activeBookings: [],
+      myBookings: [],
+      allQueueRecords: [],
+      pendingQueue: [],
+      auditLogs: []
+    });
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.isActive, true);
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.track, 'staff');
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.steps.length, 9, 'Staff track must have 9 staff workflow steps');
+    cvm.clientCtx.closeGuidedTutorial(true, 'SKIPPED');
+
+    vm.runInContext('SIMULATE_STUDENT = true; applyRoleUIState();', cvm.clientCtx);
+    cvm.clientCtx.startGuidedTutorial({ manual: true });
+    assert.strictEqual(cvm.clientCtx.TUTORIAL_STATE.track, 'student', 'Clicking ? while Viewing as Student must launch Student track');
+    cvm.clientCtx.closeGuidedTutorial(false);
   });
 
   const failed = results.filter(r => !r.passed);

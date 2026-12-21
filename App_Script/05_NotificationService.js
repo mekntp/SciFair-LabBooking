@@ -1,7 +1,10 @@
 /**
- * 05_NotificationService.js
- * Rich-Text [SciFairBooking] Email Notifications, Verified Gmail Alias Sender & Digest
- * Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
+ * @file 05_NotificationService.js
+ * @purpose Rich-text Gmail Send-As alias delivery, Google Chat card webhooks, clarification & daily digest dispatches.
+ * @exports authorizeGmailAliasOnce, testTaltChatWebhookOnce, sendTaltGoogleChatCard_, buildSpaceStatusCardOpts_, buildGChatTestCardOpts_, dispatchBookingDecisionNotification_, dispatchBookingEditDiffEmail_, dispatchBookingEditDiffChat_, dispatchStudentClarificationEmail_, dispatchStudentSubmissionChat_, dispatchLabClassBlockedChat_, sendDailyTaltDigest
+ * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_, getPortalWebAppUrl_), 01_AuthService.js, 02_DatabaseService.js, 04_DocService.js
+ * @sheets Backend!Queue, Student!Supervisors
+ * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
  */
 
 const PORTAL_SENDER_NAME_ = 'SciFair Lab Booking Portal';
@@ -11,6 +14,7 @@ const PORTAL_SENDER_NAME_ = 'SciFair Lab Booking Portal';
  * to trigger OAuth consent for https://mail.google.com/ and confirm configured Gmail aliases.
  */
 function authorizeGmailAliasOnce() {
+  requireStaffAccess_();
   const aliases = GmailApp.getAliases();
   const cfg = getConfigMap_(true);
   const want = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim().toLowerCase();
@@ -65,12 +69,12 @@ function getSafeSheetWebUrl_(propKey) {
   }
 }
 
-function buildPortalBookingLink_(portalUrl, bookingId) {
+function buildPortalBookingLink_(portalUrl, bookingId, openDoc) {
   const base = String(portalUrl || '').trim();
   const id = String(bookingId || '').trim();
   if (!base || !id || id.startsWith('BLK-')) return base;
   const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}bookingId=${encodeURIComponent(id)}`;
+  return `${base}${sep}bookingId=${encodeURIComponent(id)}${openDoc ? '&openDoc=1' : ''}`;
 }
 
 function buildPortalSignature_(portalUrl) {
@@ -85,6 +89,56 @@ function wrapEmailContainerHtml_(innerHtml) {
 }
 
 /**
+ * Verifies remaining daily MailApp email quota before sending email notifications.
+ * Throws MAIL_QUOTA_EXCEEDED when quota is below minRemaining so Outbox jobs retry after reset.
+ * @param {number} [minRemaining=1]
+ * @returns {number} Remaining quota (or Infinity if unavailable in test stub)
+ */
+function checkMailAppQuota_(minRemaining) {
+  const needed = Math.max(1, Number(minRemaining) || 1);
+  if (typeof MailApp !== 'undefined' && typeof MailApp.getRemainingDailyQuota === 'function') {
+    const rem = Number(MailApp.getRemainingDailyQuota());
+    if (Number.isFinite(rem) && rem < needed) {
+      throw new Error(`MAIL_QUOTA_EXCEEDED: Remaining daily email quota (${rem}) is below required (${needed})`);
+    }
+    return rem;
+  }
+  return Infinity;
+}
+
+/**
+ * Checks whether an at-most-once email sent-marker already exists for dedupeKey.
+ * @param {string} dedupeKey
+ * @returns {boolean}
+ */
+function hasEmailSentMarker_(dedupeKey) {
+  const clean = String(dedupeKey || '').trim();
+  if (!clean) return false;
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache && typeof cache.get === 'function' && cache.get('SENT_MAIL:' + clean)) {
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+/**
+ * Writes an at-most-once email sent-marker before dispatching an email job.
+ * @param {string} dedupeKey
+ */
+function writeEmailSentMarker_(dedupeKey) {
+  const clean = String(dedupeKey || '').trim();
+  if (!clean) return;
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache && typeof cache.put === 'function') {
+      cache.put('SENT_MAIL:' + clean, new Date().toISOString(), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS || 21600);
+    }
+  } catch (e) {}
+}
+
+/**
  * Sends rich-text + plain-text email via verified Gmail Send-As alias (GmailApp),
  * gracefully degrading to MailApp with replyTo if Gmail scope or alias is unavailable.
  * Never filters out the alias itself when it is an intended recipient (e.g., digest -> talt.muids@mahidol.ac.th).
@@ -93,10 +147,13 @@ function wrapEmailContainerHtml_(innerHtml) {
  * @param {string} plainBody
  * @param {Object} [cfg]
  * @param {string} [htmlBody]
+ * @param {{ throwOnError?: boolean }} [opts]
  */
-function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody) {
+function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, opts) {
   const cleanList = [...new Set((recipients || []).map(e => String(e || '').trim()).filter(Boolean))];
   if (cleanList.length === 0) return;
+
+  checkMailAppQuota_(1);
 
   const conf = cfg || getConfigMap_();
   const alias = String(conf.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim();
@@ -129,6 +186,7 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
     MailApp.sendEmail(mailOpts);
   } catch (err) {
     Logger.log('[NotificationService] MailApp delivery failed: ' + err.message);
+    if (opts && opts.throwOnError) throw err;
   }
 }
 
@@ -141,9 +199,12 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
 function findSupervisorDirectoryEntry_(supervisorLabel, directory) {
   const target = String(supervisorLabel || '').trim().toLowerCase();
   if (!target || !Array.isArray(directory)) return null;
-  return directory.find(s =>
-    s.displayName.toLowerCase() === target || s.name.toLowerCase() === target
-  ) || null;
+  const targetCompact = target.replace(/\s+/g, '');
+  return directory.find(s => {
+    const disp = String(s.displayName || '').toLowerCase();
+    const nm = String(s.name || '').toLowerCase();
+    return disp === target || nm === target || disp.replace(/\s+/g, '') === targetCompact;
+  }) || null;
 }
 
 /**
@@ -157,7 +218,7 @@ function sendTaltGoogleChatCard_(opts, cfg) {
   const webhookUrl = getTaltChatWebhookUrl_(cfg);
   if (!webhookUrl) {
     Logger.log('[Chat] GCHAT_TALT_WEBHOOK_URL not configured; skipping Chat notification.');
-    if (opts && opts.throwOnError) {
+    if (opts && opts.throwOnError && !opts.skipIfUnconfigured) {
       throw new Error('CONFIG_MISSING_PROP:GCHAT_TALT_WEBHOOK_URL (Save the webhook in Stealth Admin Gateway or ScriptProperties first)');
     }
     return { ok: false, skipped: true };
@@ -168,6 +229,11 @@ function sendTaltGoogleChatCard_(opts, cfg) {
   }
 
   const widgets = [];
+  (opts.paragraphs || []).forEach(p => {
+    const html = String(p || '').trim();
+    if (!html) return;
+    widgets.push({ textParagraph: { text: html.slice(0, 2000) } });
+  });
   (opts.fields || []).forEach(f => {
     if (!f) return;
     const rawHtml = f.html !== undefined && f.html !== null ? String(f.html).trim() : '';
@@ -238,6 +304,236 @@ function sendTaltGoogleChatCard_(opts, cfg) {
   }
 }
 
+const SPACE_STATUS_PREFIX_MAP_ = {
+  SUBMIT: '📥 Booking Submitted',
+  APPROVED: '✅ Booking Approved',
+  REJECTED: '❌ Booking Declined',
+  'NEEDS CLARIFICATION': '❓ Needs Clarification',
+  CLARIFY_ANSWERED: '💬 Clarification Answered',
+  CANCELLED: '🚫 Booking Cancelled',
+  STUDENT_UPDATED: '✏️ Booking Updated',
+  STAFF_UPDATED: '🛠️ Booking Updated by Staff',
+  BLOCKED: '🔒 Lab Class Blocked'
+};
+
+function parseMembersAndSection_(rawMembers, explicitSection) {
+  const s = String(rawMembers || '').trim();
+  const secExplicit = String(explicitSection || '').trim();
+  if (secExplicit) return { members: s || '-', section: secExplicit };
+  const m = s.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (m) return { members: m[1].trim() || '-', section: m[2].trim() };
+  return { members: s || '-', section: '' };
+}
+
+/**
+ * Builds the canonical 5-line Google Chat cardsV2 payload options:
+ *   Line 1 (Header): [emoticon] [Condition Text]
+ *   Line 2: [Group ID]: [Project Title]
+ *   Line 3 (smaller gray font): [Members] | [Sections]
+ *   Line 4: [Booking Period] | [Booking Date]
+ *   Line 5: Button linking to portal review/detail modal (?bookingId=...&openDoc=1)
+ * @param {string} statusKey
+ * @param {Object} info
+ * @param {Object} [cfg]
+ * @returns {Object}
+ */
+function buildSpaceStatusCardOpts_(statusKey, info, cfg) {
+  const key = String(statusKey || '').trim().toUpperCase();
+  const line1Title = SPACE_STATUS_PREFIX_MAP_[key] || `🔄 ${String(statusKey || 'Status').trim()}`;
+
+  const rawProject = String((info && (info.projectName || info.classTitle)) || '').trim();
+  const colonIdx = rawProject.indexOf(':');
+  const groupId = colonIdx > 0 ? rawProject.slice(0, colonIdx).trim() : String((info && info.projectId) || '').trim();
+  const title = colonIdx > 0 ? rawProject.slice(colonIdx + 1).trim() : rawProject;
+  const line2Text = (groupId && title && groupId !== title)
+    ? `${groupId}: ${title}`
+    : (rawProject || '-');
+
+  const ms = parseMembersAndSection_(info && info.members, info && info.section);
+  const line3Text = ms.section ? `${ms.members} | ${ms.section}` : ms.members;
+
+  let periodTxt = String((info && info.period) || '').trim();
+  let dateTxt = (info && info.dateStr) ? formatBookingDisplayDate_(info.dateStr) : '';
+  if (!periodTxt && Array.isArray(info && info.slots) && info.slots.length > 0) {
+    if (info.slots.length === 1) {
+      periodTxt = String(info.slots[0].period || '').trim();
+      dateTxt = formatBookingDisplayDate_(info.slots[0].date);
+    } else {
+      periodTxt = `${info.slots.length} Slots`;
+      const dates = [...new Set(info.slots.map(s => formatBookingDisplayDate_(s.date)).filter(Boolean))];
+      dateTxt = dates.length > 1 ? `${dates[0]} – ${dates[dates.length - 1]}` : (dates[0] || '');
+    }
+  }
+  const line4Text = [periodTxt, dateTxt].filter(Boolean).join(' | ') || '-';
+
+  const resolvedCfg = cfg || getConfigMap_();
+  const portalUrl = getPortalWebAppUrl_(resolvedCfg);
+  const bookingId = info && info.bookingId ? String(info.bookingId).trim() : '';
+  const hasDoc = Boolean(info && info.docUrl && /^https:\/\/docs\.google\.com\//i.test(String(info.docUrl).trim()));
+  const reviewLink = (info && info.portalCardUrl)
+    || (bookingId ? buildPortalBookingLink_(portalUrl, bookingId, hasDoc) : '')
+    || portalUrl;
+  const btnLabel = (key === 'SUBMIT' || key === 'CLARIFY_ANSWERED')
+    ? 'Open Review Modal'
+    : (key === 'BLOCKED' ? 'Open Lab Portal' : 'Open Booking Modal');
+
+  // v3.6.1a T5: Include actor email & formatted Asia/Bangkok timestamp (yyyy-MM-dd HH:mm)
+  const actorEmail = String((info && (info.actorEmail || info.reviewerEmail || info.submittedByEmail)) || '').trim();
+  const rawTs = (info && (info.actionTimestamp || info.timestamp || info.reviewedAt || info.submittedAt)) || new Date();
+  let bkkTimestamp = '';
+  try {
+    const dt = (rawTs instanceof Date) ? rawTs : new Date(rawTs);
+    if (!isNaN(dt.getTime())) {
+      bkkTimestamp = Utilities.formatDate(dt, ECOSYSTEM_CONFIG.TIMEZONE || 'Asia/Bangkok', 'yyyy-MM-dd HH:mm');
+    } else {
+      bkkTimestamp = String(rawTs || '').trim();
+    }
+  } catch (e) {
+    bkkTimestamp = String(rawTs || '').trim();
+  }
+  const subtitleParts = [];
+  if (actorEmail) subtitleParts.push(`By: ${actorEmail}`);
+  if (bkkTimestamp) subtitleParts.push(bkkTimestamp);
+  const subtitleText = subtitleParts.join(' • ');
+
+  const paragraphs = [
+    `<b>${escapeEmailHtml_(line2Text)}</b>`,
+    `<font color="#64748b">${escapeEmailHtml_(line3Text)}</font>`,
+    escapeEmailHtml_(line4Text)
+  ];
+  let buttons = reviewLink ? [{ label: btnLabel, url: reviewLink }] : [];
+
+  // v3.6.1a T6: 2-button Google Chat cardsV2 assignment card on APPROVED
+  if (key === 'APPROVED' && bookingId && (info && (info.supervisor || info.prepAssignee))) {
+    const directory = (typeof readSupervisorsDirectory_ === 'function') ? readSupervisorsDirectory_() : [];
+    const supRaw = String((info && info.supervisor) || '').trim();
+    const prepRaw = String((info && info.prepAssignee) || supRaw).trim();
+    const supEntry = findSupervisorDirectoryEntry_(supRaw, directory);
+    const prepEntry = findSupervisorDirectoryEntry_(prepRaw, directory);
+    const supLabel = (supEntry && supEntry.displayName) || supRaw || 'Supervisor';
+    const prepLabel = (prepEntry && prepEntry.displayName) || prepRaw || supLabel;
+    const supMention = (supEntry && supEntry.chatUserId) ? `<users/${supEntry.chatUserId}>` : escapeEmailHtml_(supLabel);
+    const prepMention = (prepEntry && prepEntry.chatUserId) ? `<users/${prepEntry.chatUserId}>` : escapeEmailHtml_(prepLabel);
+
+    const tplDefault = `Prep: ${prepMention} | Supervise: ${supMention}`;
+    const resolvedAssign = (typeof resolveMessageTemplate_ === 'function')
+      ? resolveMessageTemplate_('CHAT_TALT_APPROVED_ASSIGNMENT', {
+          prepMention: prepMention,
+          superviseMention: supMention,
+          prepName: escapeEmailHtml_(prepLabel),
+          supervisorName: escapeEmailHtml_(supLabel),
+          bookingId: escapeEmailHtml_(bookingId)
+        }, { escapeHtml: false })
+      : null;
+    const assignLine = (resolvedAssign && typeof resolvedAssign === 'object')
+      ? String(resolvedAssign.body || '').trim()
+      : String(resolvedAssign || '').trim();
+    paragraphs.push(assignLine || tplDefault);
+
+    const isSupStaff = !supEntry || ECOSYSTEM_CONFIG.STAFF_ROLES.includes(supEntry.roleNorm);
+    if (portalUrl && /^https:\/\//i.test(portalUrl)) {
+      const sep = portalUrl.indexOf('?') === -1 ? '?' : '&';
+      const prepUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=prep`;
+      const supUrl = `${portalUrl}${sep}bookingId=${encodeURIComponent(bookingId)}&ackRole=supervise`;
+      buttons = [
+        { label: `I will prep (${prepLabel})`.slice(0, 40), url: prepUrl }
+      ];
+      if (isSupStaff) {
+        buttons.push({ label: `I will supervise (${supLabel})`.slice(0, 40), url: supUrl });
+      }
+    }
+  }
+
+  return {
+    title: line1Title,
+    subtitle: subtitleText,
+    paragraphs: paragraphs,
+    buttons: buttons
+  };
+}
+
+function hasAutoclaveOrIncubatorItems_(equipment, chemicals) {
+  const all = (Array.isArray(equipment) ? equipment : []).concat(Array.isArray(chemicals) ? chemicals : []);
+  return all.some(it => /\b(autoclave|incubator)\b/i.test(String((it && it.name) || '')));
+}
+
+function resolveEmailItemAvailability_(item) {
+  const labels = ECOSYSTEM_CONFIG.ITEM_AVAILABILITY_LABELS || {
+    BRING_OWN: 'Student must bring their own',
+    DECLINED: 'Declined — Student must bring their own',
+    APPROVED: 'Lab can provide (Approved)',
+    PENDING: 'Requested from lab (Pending TALT review)'
+  };
+  const isDistilled = item && typeof isDistilledWaterItem_ === 'function' && isDistilledWaterItem_(item.name);
+  const app = String((item && item.approval) || '').trim();
+  if (isDistilled || !isLabRequest_(item) || app === 'Bring own') {
+    return { label: labels.BRING_OWN, isBringOwn: true, isPending: false };
+  }
+  if (app === 'Declined') {
+    return { label: labels.DECLINED, isBringOwn: true, isPending: false };
+  }
+  if (app === 'Approved') {
+    return { label: labels.APPROVED, isBringOwn: false, isPending: false };
+  }
+  return { label: labels.PENDING, isBringOwn: false, isPending: true };
+}
+
+function buildEmailItemsTableHtml_(equipment, chemicals) {
+  const rawEq = Array.isArray(equipment) ? equipment : [];
+  const rawCh = Array.isArray(chemicals) ? chemicals : [];
+  if (rawEq.length === 0 && rawCh.length === 0) return '';
+  const eq = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawEq, 'Equipment') : rawEq;
+  const ch = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawCh, 'Chemical') : rawCh;
+
+  const renderRows = (list, isChem) => list.map(it => {
+    const avail = resolveEmailItemAvailability_(it);
+    const rowBg = avail.isBringOwn ? '#fce7f3' : '#dcfce7';
+    const textColor = avail.isBringOwn ? '#dc2626' : '#15803d';
+    const conc = isChem ? formatChemConcDisplay_(it) : '';
+    const eqUnit = !isChem && it.unit ? ` ${String(it.unit).trim()}` : '';
+    const qtyTxt = isChem
+      ? `${it.qty} ${it.unit || ''}${it.state ? ' (' + it.state + (conc ? ', ' + conc : '') + ')' : ''}`
+      : (eqUnit ? `${it.qty}${eqUnit}` : `x${it.qty}`);
+    const remarkTxt = it.remark ? `<br><span style="color:#475569;font-size:12px;">Note: ${escapeEmailHtml_(it.remark)}</span>` : '';
+    return `<tr style="background:${rowBg};">` +
+      `<td style="padding:6px 8px;border:1px solid #cbd5e1;"><strong>${escapeEmailHtml_(it.name || '')}</strong> (${escapeEmailHtml_(qtyTxt)})${remarkTxt}</td>` +
+      `<td style="padding:6px 8px;border:1px solid #cbd5e1;color:${textColor};font-weight:700;">${escapeEmailHtml_(avail.label)}</td>` +
+      `</tr>`;
+  }).join('');
+
+  const rowsHtml = renderRows(eq, false) + renderRows(ch, true);
+  const fernNote = hasAutoclaveOrIncubatorItems_(eq, ch)
+    ? `<p style="background:#fef3c7;border-left:4px solid #d97706;padding:8px 12px;border-radius:4px;margin:10px 0;"><strong>Availability Check:</strong> This booking includes Autoclave / Incubator — please check availability with <strong>Ms. Fern</strong>.</p>`
+    : '';
+
+  return `<p style="margin:12px 0 4px 0;"><strong>Requested Equipment &amp; Chemicals:</strong></p>` +
+    `<table style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:8px;">` +
+    `<thead><tr style="background:#f1f5f9;"><th style="text-align:left;padding:6px 8px;border:1px solid #cbd5e1;">Item</th><th style="text-align:left;padding:6px 8px;border:1px solid #cbd5e1;">Availability</th></tr></thead>` +
+    `<tbody>${rowsHtml}</tbody></table>` + fernNote;
+}
+
+function buildEmailItemsPlainText_(equipment, chemicals) {
+  const rawEq = Array.isArray(equipment) ? equipment : [];
+  const rawCh = Array.isArray(chemicals) ? chemicals : [];
+  if (rawEq.length === 0 && rawCh.length === 0) return '';
+  const eq = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawEq, 'Equipment') : rawEq;
+  const ch = typeof sortItemsByInventoryOrder_ === 'function' ? sortItemsByInventoryOrder_(rawCh, 'Chemical') : rawCh;
+  const lines = ['\nRequested Items:'];
+  eq.forEach(it => {
+    const avail = resolveEmailItemAvailability_(it);
+    const qtyPart = it.unit ? `${it.qty} ${String(it.unit).trim()}` : `x${it.qty}`;
+    lines.push(`• ${it.name} ${qtyPart} — ${avail.label}${it.remark ? ' (' + it.remark + ')' : ''}`);
+  });
+  ch.forEach(it => {
+    const avail = resolveEmailItemAvailability_(it);
+    lines.push(`• ${it.name} ${it.qty}${it.unit || ''} — ${avail.label}${it.remark ? ' (' + it.remark + ')' : ''}`);
+  });
+  if (hasAutoclaveOrIncubatorItems_(eq, ch)) {
+    lines.push('Note: This booking includes Autoclave / Incubator — please check availability with Ms. Fern.');
+  }
+  return lines.join('\n') + '\n';
+}
+
 /**
  * Shared builder for webhook verification cards (used by Editor test & Stealth Admin Gateway).
  * Demonstrates multiple inline wrapped URLs across different card lines.
@@ -255,9 +551,10 @@ function buildGChatTestCardOpts_(cfg, actorEmail, throwOnError) {
     studentSheetUrl ? wrapChatLink_(studentSheetUrl, 'Student Schedule Sheet') : ''
   ].filter(Boolean).join(' • ');
 
+  const actorDisplay = actorEmail ? resolveActorDisplayName_(actorEmail, readSupervisorsDirectory_(), 'Lab Staff') : '';
   return {
     title: '🧪 SciFair Lab Booking Portal Connected',
-    subtitle: `${ECOSYSTEM_CONFIG.APP_VERSION}${actorEmail ? ' • Triggered by ' + actorEmail : ' — Webhook Verification'}`,
+    subtitle: `${ECOSYSTEM_CONFIG.APP_VERSION}${actorDisplay ? ' • Triggered by ' + actorDisplay : ' — Webhook Verification'}`,
     fields: [
       {
         label: 'Portal & Channel Routing',
@@ -285,50 +582,35 @@ function buildGChatTestCardOpts_(cfg, actorEmail, throwOnError) {
  * to trigger OAuth consent for script.external_request and send a test Card to the TALT Space.
  */
 function testTaltChatWebhookOnce() {
+  requireStaffAccess_();
   const cfg = getConfigMap_(true);
   return sendTaltGoogleChatCard_(buildGChatTestCardOpts_(cfg, '', true), cfg);
 }
 
-function buildBookingChatActionButtons_(portalCardUrl, docUrl, cardBtnLabel) {
-  const btns = [];
-  if (portalCardUrl) btns.push({ label: cardBtnLabel || 'Open Booking Card', url: portalCardUrl });
-  if (docUrl && docUrl !== portalCardUrl) btns.push({ label: 'Google Doc Tab', url: docUrl });
-  return btns;
-}
-
 /**
- * Posts a Google Chat Space Card when a student/staff submits a new booking request.
+ * Posts a concise Google Chat Space message when a student/staff submits a new booking request.
  * @param {Object} info
  */
 function dispatchStudentSubmissionChat_(info) {
   const cfg = getConfigMap_();
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const tabTitle = info.tabTitle || formatBookingTabTitle_(info.dateStr, info.period);
-  const formattedDate = formatBookingDisplayDate_(info.dateStr);
-  const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId) || portalUrl;
-  const eqSummary = summarizeItemsList_(info.equipment || [], false);
-  const chSummary = summarizeItemsList_(info.chemicals || [], true);
-
-  sendTaltGoogleChatCard_({
-    title: '📥 New Lab Booking Submitted',
-    subtitle: `${info.projectName} (${tabTitle})`,
-    fields: [
-      {
-        label: 'Session & Booking Card',
-        html: `${wrapChatLink_(portalCardUrl, `${formattedDate} — ${info.period} (${tabTitle})`)} | Grade: <b>${escapeEmailHtml_(info.grade || '-')}</b>`
-      },
-      {
-        label: 'Project Record & Doc Tab',
-        html: info.docUrl
-          ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>Members: ${escapeEmailHtml_(info.members || '-')} • Teacher: ${escapeEmailHtml_(info.teacher || '-')}`
-          : `<b>${escapeEmailHtml_(info.projectName)}</b><br>Members: ${escapeEmailHtml_(info.members || '-')} • Teacher: ${escapeEmailHtml_(info.teacher || '-')}`
-      },
-      { label: 'Submitted By', text: info.actorEmail || 'Student' },
-      { label: 'Equipment', text: eqSummary },
-      { label: 'Chemicals', text: chSummary }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Review Booking (${tabTitle})`)
-  }, cfg);
+  const cardOpts = buildSpaceStatusCardOpts_('SUBMIT', info, cfg);
+  if (typeof resolveMessageTemplate_ === 'function') {
+    const tpl = resolveMessageTemplate_('CHAT_NEW_SUBMISSION', {
+      projectName: (info && info.projectName) || '',
+      bookingId: (info && info.bookingId) || '',
+      date: (info && info.dateStr) || '',
+      period: (info && info.period) || ''
+    }, { escapeHtml: false });
+    if (tpl && tpl.isCustomized) {
+      if (tpl.titleOrSubject) cardOpts.title = tpl.titleOrSubject;
+      if (tpl.body) cardOpts.paragraphs = [escapeEmailHtml_(tpl.body)].concat(cardOpts.paragraphs || []);
+    }
+  }
+  if (info && info.throwOnError) {
+    cardOpts.throwOnError = true;
+    cardOpts.skipIfUnconfigured = Boolean(info.skipIfUnconfigured);
+  }
+  sendTaltGoogleChatCard_(cardOpts, cfg);
 }
 
 /**
@@ -337,66 +619,55 @@ function dispatchStudentSubmissionChat_(info) {
  */
 function dispatchLabClassBlockedChat_(info) {
   const cfg = getConfigMap_();
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const studentSheetUrl = getSafeSheetWebUrl_('STUDENT_SHEET_ID');
-  const slotsHtml = (info.slots || [])
-    .map(s => wrapChatLink_(portalUrl, `${formatBookingDisplayDate_(s.date)} • ${s.period}`))
-    .join('<br>') || '-';
-
-  sendTaltGoogleChatCard_({
-    title: '🔒 Lab Class Slots Blocked',
-    subtitle: `${info.classTitle} — ${info.labRoom}`,
-    fields: [
-      { label: 'Blocked Slots (Portal)', html: slotsHtml },
-      {
-        label: 'Room & Schedule Sheet',
-        html: `<b>${escapeEmailHtml_(info.labRoom)}</b> • Blocked by ${escapeEmailHtml_(info.actorEmail || 'Lab Staff')}` +
-          (studentSheetUrl ? `<br>${wrapChatLink_(studentSheetUrl, 'Open Student Schedule Sheet')}` : '')
-      },
-      { label: 'Remark', text: info.remark || '-' }
-    ],
-    buttons: [
-      { label: 'Open Lab Portal', url: portalUrl },
-      ...(studentSheetUrl ? [{ label: 'Schedule Sheet', url: studentSheetUrl }] : [])
-    ]
+  const cardOpts = buildSpaceStatusCardOpts_('BLOCKED', {
+    classTitle: info && info.classTitle,
+    members: (info && info.labRoom) || 'Lab Class',
+    slots: info && info.slots
   }, cfg);
+  if (info && info.throwOnError) {
+    cardOpts.throwOnError = true;
+    cardOpts.skipIfUnconfigured = Boolean(info.skipIfUnconfigured);
+  }
+  sendTaltGoogleChatCard_(cardOpts, cfg);
 }
 
 /**
- * Posts a Google Chat Space Card when a booking is edited (Staff inline edit or Student edit).
+ * Posts a Google Chat Space Card when a booking is edited.
  * @param {Object} info
  */
 function dispatchBookingEditDiffChat_(info) {
-  const changes = Array.isArray(info.changes) ? info.changes : [];
+  const changes = Array.isArray(info && info.changes) ? info.changes : [];
   if (changes.length === 0) return;
-
   const cfg = getConfigMap_();
-  const dateVal = info.dateStr || info.date || '';
-  const tabTitle = info.tabTitle || formatBookingTabTitle_(dateVal, info.period);
-  const formattedDate = formatBookingDisplayDate_(dateVal);
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId) || portalUrl || info.docUrl;
-  const isStudentEdit = info.editedBy === 'student';
-  const diffHtml = changes
-    .map(c => `• <b>${escapeEmailHtml_(c.label)}:</b> ${escapeEmailHtml_(c.fromVal)} → <b>${escapeEmailHtml_(c.toVal)}</b>`)
-    .join('<br>');
+  const statusKey = info.editedBy === 'student' ? 'STUDENT_UPDATED' : 'STAFF_UPDATED';
+  const cardOpts = buildSpaceStatusCardOpts_(statusKey, info, cfg);
+  if (info && info.throwOnError) {
+    cardOpts.throwOnError = true;
+    cardOpts.skipIfUnconfigured = Boolean(info.skipIfUnconfigured);
+  }
+  sendTaltGoogleChatCard_(cardOpts, cfg);
+}
 
-  sendTaltGoogleChatCard_({
-    title: isStudentEdit ? '✏️ Student Updated Booking' : '🛠️ Staff Updated Booking',
-    subtitle: `${info.projectName} (${tabTitle})`,
+/**
+ * Posts a Google Chat alert when an Outbox background job exceeds max attempts and becomes DEAD.
+ * @param {Object} job
+ * @param {string} errMsg
+ */
+function dispatchOutboxDeadJobAlert_(job, errMsg) {
+  const cfg = getConfigMap_();
+  const portalUrl = getPortalWebAppUrl_(cfg);
+  return sendTaltGoogleChatCard_({
+    title: '🚨 Outbox Job Marked DEAD',
+    subtitle: `${job.jobType || 'JOB'} • ${job.bookingId || job.jobId || 'Unknown'}`,
+    bookingId: job.bookingId || '',
     fields: [
-      {
-        label: 'Session & Booking Card',
-        html: wrapChatLink_(portalCardUrl, `${formattedDate} — ${info.period} (${tabTitle})`)
-      },
-      {
-        label: 'Project Doc & Actor',
-        html: (info.docUrl ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>` : '') +
-          `${isStudentEdit ? 'Updated by (Student)' : 'Updated by (Staff)'}: <b>${escapeEmailHtml_(info.actorEmail || (isStudentEdit ? 'Student' : 'Lab Staff'))}</b>`
-      },
-      { label: 'Changed Fields', html: diffHtml }
+      { label: 'Job ID', text: String(job.jobId || '-') },
+      { label: 'Job Type', text: String(job.jobType || '-') },
+      { label: 'Booking ID', text: String(job.bookingId || '-') },
+      { label: 'Attempts', text: String(job.attempts || 6) },
+      { label: 'Last Error', text: String(errMsg || 'Unknown failure').slice(0, 300) }
     ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Open Booking Card (${tabTitle})`)
+    buttons: portalUrl ? [{ label: 'Open Portal', url: portalUrl }] : []
   }, cfg);
 }
 
@@ -434,60 +705,63 @@ function dispatchBookingDecisionNotification_(info) {
     ? '<br><b>Clarification Items:</b><br>' + clarItems.map(it => `• <b>${escapeEmailHtml_(it.label)}:</b> ${escapeEmailHtml_(it.question)}`).join('<br>')
     : '';
 
-  // Always notify TALT Google Chat Space (decisions + student cancellations)
-  const chatTitle = info.cancelledByStudent
-    ? '🚫 Booking Cancelled by Student'
-    : info.status === 'APPROVED'
-      ? '✅ Booking Approved'
-      : info.status === 'REJECTED'
-        ? '❌ Booking Rejected'
-        : info.status === 'NEEDS CLARIFICATION'
-          ? '❓ Clarification Requested'
-          : `🔄 Booking Status: ${info.status}`;
-  sendTaltGoogleChatCard_({
-    title: chatTitle,
-    subtitle: `${info.projectName} (${tabTitle})`,
-    fields: [
-      {
-        label: 'Session & Booking Card',
-        html: wrapChatLink_(portalCardUrl, `${formattedDate} — ${info.period} (${tabTitle})`)
-      },
-      {
-        label: 'Project Doc & Assignment',
-        html: (info.docUrl ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>` : '') +
-          `Room: <b>${escapeEmailHtml_(info.labRoom || 'Pending')}</b> | Supervisor: <b>${escapeEmailHtml_(supervisorDisplay || 'Pending')}</b>`
-      },
-      { label: info.cancelledByStudent ? 'Cancelled By' : 'Reviewed By', text: info.actorEmail || 'Lab Staff' },
-      { label: 'Feedback / Notes', html: `${escapeEmailHtml_(info.feedback || 'None')}${clarChatHtml}` }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Open Booking Card (${tabTitle})`)
-  }, cfg);
+  // Always notify TALT Google Chat Space (cardsV2 5-line template)
+  const spaceKey = info.cancelledByStudent ? 'CANCELLED' : info.status;
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(spaceKey, info, cfg), cfg);
 
   if (recipients.length === 0) return;
 
+  const actorDisplay = resolveActorDisplayName_(info.actorEmail, directory, info.cancelledByStudent ? 'Student' : 'Lab Staff');
   const sig = buildPortalSignature_(portalUrl);
   const clarHtmlBlock = clarItems.length > 0
     ? `<p style="margin:10px 0 4px 0;"><strong>Items Needing Clarification:</strong></p><ul style="margin:4px 0 10px 18px;padding:0;">` +
       clarItems.map(it => `<li><strong>${escapeEmailHtml_(it.label)}:</strong> ${escapeEmailHtml_(it.question)}</li>`).join('') + `</ul>`
     : '';
 
-  const subject = info.cancelledByStudent
-    ? `[SciFairBooking] Booking Cancelled by Student: ${info.projectName} (${tabTitle})`
-    : `[SciFairBooking] ${info.status}: ${info.projectName} (${tabTitle})`;
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
-  const statusIntroText = info.cancelledByStudent
-    ? `This booking has been cancelled by student (${info.actorEmail || 'Student'}) and the lab slot/inventory have been released.`
-    : `Your lab booking status is now: ${info.status}`;
-  const statusIntroHtml = info.cancelledByStudent
-    ? `This booking was <strong>CANCELLED</strong> by student (${escapeEmailHtml_(info.actorEmail || 'Student')}) and the slot/inventory have been released.`
-    : `Your lab booking status is now: <strong>${escapeEmailHtml_(info.status)}</strong>`;
+  const tplVars = {
+    status: info.status || '',
+    projectName: info.projectName || '',
+    tabTitle: tabTitle || '',
+    actorDisplay: actorDisplay || '',
+    sessionText: sessionText,
+    labRoom: info.labRoom || 'Pending Assignment',
+    supervisor: supervisorDisplay || 'Pending Assignment',
+    feedback: info.feedback || 'None'
+  };
+  const tplKey = info.cancelledByStudent ? 'EMAIL_BOOKING_CANCELLED_BY_STUDENT' : 'EMAIL_BOOKING_DECISION';
+  const resolvedPlain = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_(tplKey, tplVars, { escapeHtml: false })
+    : null;
+  const resolvedHtml = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_(tplKey, tplVars, { escapeHtml: true })
+    : null;
+
+  const subject = (resolvedPlain && resolvedPlain.titleOrSubject)
+    ? resolvedPlain.titleOrSubject
+    : (info.cancelledByStudent
+      ? `[SciFairBooking] Booking Cancelled by Student: ${info.projectName} (${tabTitle})`
+      : `[SciFairBooking] ${info.status}: ${info.projectName} (${tabTitle})`);
+  const statusIntroText = (resolvedPlain && resolvedPlain.body)
+    ? resolvedPlain.body
+    : (info.cancelledByStudent
+      ? `This booking has been cancelled by student (${actorDisplay}) and the lab slot/inventory have been released.`
+      : `Your lab booking status is now: ${info.status}`);
+  const statusIntroHtml = (resolvedHtml && resolvedHtml.isCustomized && resolvedHtml.body)
+    ? resolvedHtml.body
+    : (info.cancelledByStudent
+      ? `This booking was <strong>CANCELLED</strong> by student (${escapeEmailHtml_(actorDisplay)}) and the slot/inventory have been released.`
+      : `Your lab booking status is now: <strong>${escapeEmailHtml_(info.status)}</strong>`);
+
+  const itemsPlainBlock = buildEmailItemsPlainText_(info.equipment, info.chemicals);
+  const itemsHtmlBlock = buildEmailItemsTableHtml_(info.equipment, info.chemicals);
 
   const plainBody = `Hello ${info.projectName},\n\n` +
     `${statusIntroText}\n` +
     `Session: ${sessionText}\n` +
     `Assigned Lab Room: ${info.labRoom || 'Pending Assignment'}\n` +
     `Supervisor: ${supervisorDisplay || 'Pending Assignment'}\n` +
-    `Feedback / Notes: ${info.feedback || 'None'}${clarTextBlock}\n` +
+    `Feedback / Notes: ${info.feedback || 'None'}${clarTextBlock}${itemsPlainBlock}\n` +
     (portalCardUrl ? `Booking Card: ${portalCardUrl}\n\n` : '\n') +
     sig.text;
 
@@ -508,12 +782,13 @@ function dispatchBookingDecisionNotification_(info) {
     `<strong>Feedback / Notes:</strong> ${escapeEmailHtml_(info.feedback || 'None')}` +
     `</p>` +
     clarHtmlBlock +
+    itemsHtmlBlock +
     clarifyHintHtml +
     docActionHtml +
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**
@@ -549,11 +824,21 @@ function dispatchBookingEditDiffEmail_(info) {
   const portalUrl = getPortalWebAppUrl_(cfg);
   const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId) || portalUrl || info.docUrl;
   const sig = buildPortalSignature_(portalUrl);
-  const diffLines = changes
+  const normalizedChanges = changes.map(c => {
+    if (typeof c === 'string') {
+      return { label: 'Booking Details', fromVal: 'Previous', toVal: c };
+    }
+    return {
+      label: String((c && c.label) || 'Booking Details'),
+      fromVal: String((c && c.fromVal !== undefined) ? c.fromVal : 'Previous'),
+      toVal: String((c && c.toVal !== undefined) ? c.toVal : 'Updated')
+    };
+  });
+  const diffLines = normalizedChanges
     .map(c => `• ${c.label}:\n   Changed from: ${c.fromVal}\n   Changed to: ${c.toVal}`)
     .join('\n');
 
-  const diffHtml = `<ul style="margin:8px 0 12px 18px;padding:0;">` + changes.map(c =>
+  const diffHtml = `<ul style="margin:8px 0 12px 18px;padding:0;">` + normalizedChanges.map(c =>
     `<li style="margin-bottom:6px;"><strong>${escapeEmailHtml_(c.label)}:</strong><br>` +
     `<span style="color:#64748b;">Changed from:</span> ${escapeEmailHtml_(c.fromVal)}<br>` +
     `<span style="color:#0f3d68;font-weight:700;">Changed to:</span> ${escapeEmailHtml_(c.toVal)}</li>`
@@ -563,11 +848,12 @@ function dispatchBookingEditDiffEmail_(info) {
     ? `[SciFairBooking] Student Updated Booking: ${info.projectName} (${tabTitle})`
     : `[SciFairBooking] Booking Updated: ${info.projectName} (${tabTitle})`;
   const sessionTitle = `${formattedDate} — ${info.period} | ${tabTitle}`;
+  const actorDisplay = resolveActorDisplayName_(info.actorEmail, directory, 'Student');
   const editActorPlain = isStudentEdit
-    ? `${info.actorEmail || 'Student'} updated details for session`
+    ? `${actorDisplay} updated details for session`
     : `Lab staff updated details for your session`;
   const editActorHtml = isStudentEdit
-    ? `${escapeEmailHtml_(info.actorEmail || 'Student')} updated details for session`
+    ? `${escapeEmailHtml_(actorDisplay)} updated details for session`
     : `Lab staff updated details for your session`;
 
   const plainBody = `Hello ${info.projectName},\n\n` +
@@ -588,7 +874,7 @@ function dispatchBookingEditDiffEmail_(info) {
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**
@@ -615,21 +901,8 @@ function dispatchStudentClarificationEmail_(info) {
     .join('<br>');
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
 
-  // Notify TALT Google Chat Space with multi-link wrapped fields
-  sendTaltGoogleChatCard_({
-    title: '💬 Student Submitted Clarification',
-    subtitle: `${info.projectName} (${tabTitle}) — Returned to PENDING`,
-    fields: [
-      { label: 'Session & Booking Card', html: wrapChatLink_(portalCardUrl, sessionText) },
-      {
-        label: 'Project Doc & Sender',
-        html: (info.docUrl ? `${wrapChatLink_(info.docUrl, `${info.projectName} (Google Doc Tab)`)}<br>` : '') +
-          `Submitted by: <b>${escapeEmailHtml_(info.actorEmail || 'Student')}</b>`
-      },
-      { label: 'Clarification Responses', html: chatAnswersHtml || escapeEmailHtml_(info.clarificationNote || '-') }
-    ],
-    buttons: buildBookingChatActionButtons_(portalCardUrl, info.docUrl, `Review Booking (${tabTitle})`)
-  }, cfg);
+  // Notify TALT Google Chat Space (cardsV2 5-line template)
+  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('CLARIFY_ANSWERED', info, cfg), cfg);
 
   // Email only assigned non-staff supervisor (Teacher / HoD)
   const recipients = [];
@@ -649,11 +922,32 @@ function dispatchStudentClarificationEmail_(info) {
       `</ul>`
     : `<p>${escapeEmailHtml_(info.clarificationNote || '-')}</p>`;
 
-  const subject = `[SciFairBooking] Clarification Submitted: ${info.projectName} (${tabTitle})`;
+  const clarActorDisplay = resolveActorDisplayName_(info.actorEmail, directory, 'Student');
+  const clarTplVars = {
+    projectName: info.projectName || '',
+    tabTitle: tabTitle || '',
+    actorDisplay: clarActorDisplay || ''
+  };
+  const resolvedClarPlain = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_('EMAIL_CLARIFICATION_SUBMITTED', clarTplVars, { escapeHtml: false })
+    : null;
+  const resolvedClarHtml = typeof resolveMessageTemplate_ === 'function'
+    ? resolveMessageTemplate_('EMAIL_CLARIFICATION_SUBMITTED', clarTplVars, { escapeHtml: true })
+    : null;
+  const subject = (resolvedClarPlain && resolvedClarPlain.titleOrSubject)
+    ? resolvedClarPlain.titleOrSubject
+    : `[SciFairBooking] Clarification Submitted: ${info.projectName} (${tabTitle})`;
+  const clarIntroPlain = (resolvedClarPlain && resolvedClarPlain.isCustomized && resolvedClarPlain.body)
+    ? resolvedClarPlain.body
+    : `${info.projectName} submitted a clarification response and returned this booking to PENDING review.`;
+  const clarIntroHtml = (resolvedClarHtml && resolvedClarHtml.isCustomized && resolvedClarHtml.body)
+    ? resolvedClarHtml.body
+    : `<strong>${escapeEmailHtml_(info.projectName)}</strong> submitted a clarification response and returned this booking to <strong>PENDING</strong> review.`;
+
   const plainBody = `Hello ${info.supervisor || 'Supervisor'},\n\n` +
-    `${info.projectName} submitted a clarification response and returned this booking to PENDING review.\n\n` +
+    `${clarIntroPlain}\n\n` +
     `Session: ${sessionText}\n` +
-    `Submitted by: ${info.actorEmail || 'Student'}\n` +
+    `Submitted by: ${clarActorDisplay}\n` +
     `${summaryNoteText || info.clarificationNote || '-'}\n\n` +
     (portalCardUrl ? `Booking Card: ${portalCardUrl}\n\n` : '\n') +
     sig.text;
@@ -663,34 +957,112 @@ function dispatchStudentClarificationEmail_(info) {
     : '';
   const htmlBody = wrapEmailContainerHtml_(
     `<p>Hello <strong>${escapeEmailHtml_(info.supervisor || 'Supervisor')}</strong>,</p>` +
-    `<p><strong>${escapeEmailHtml_(info.projectName)}</strong> submitted a clarification response and returned this booking to <strong>PENDING</strong> review.</p>` +
+    `<p>${clarIntroHtml}</p>` +
     `<p style="margin:6px 0;"><strong>Session:</strong> ${wrapHtmlLink_(portalCardUrl, sessionText)}<br>` +
-    `<strong>Submitted by:</strong> ${escapeEmailHtml_(info.actorEmail || 'Student')}</p>` +
+    `<strong>Submitted by:</strong> ${escapeEmailHtml_(clarActorDisplay)}</p>` +
     `<p style="margin-bottom:4px;"><strong>Student Clarification Responses:</strong></p>` +
     answersHtmlList +
     cardActionHtml +
     sig.html
   );
 
-  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody);
+  sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
 }
 
 /**
- * Daily 7:00 AM Morning Digest (Time-Driven Trigger Entry Point)
+ * Dispatches an Academic Calendar Impact Notification email (v3.6.0) via Outbox.
+ * Uses MessageTemplates key EMAIL_CALENDAR_IMPACT_NOTICE and alias sender fallback.
+ * @param {Object} info
+ */
+function dispatchCalendarImpactEmail_(info) {
+  const cfg = getConfigMap_();
+  const portalUrl = getPortalWebAppUrl_(cfg);
+  const sig = buildPortalSignature_(portalUrl);
+  const directory = readSupervisorsDirectory_();
+
+  const recipientSet = new Set();
+  String(info.memberEmails || '')
+    .split(/[,;\n]/)
+    .map(e => e.trim().toLowerCase())
+    .filter(e => e && e.includes('@'))
+    .forEach(e => recipientSet.add(e));
+
+  const supEntry = findSupervisorDirectoryEntry_(info.supervisor, directory);
+  if (supEntry && supEntry.email) recipientSet.add(supEntry.email.toLowerCase());
+  const teacherEntry = findSupervisorDirectoryEntry_(info.teacher, directory);
+  if (teacherEntry && teacherEntry.email) recipientSet.add(teacherEntry.email.toLowerCase());
+
+  if (recipientSet.size === 0) {
+    const fallbackAlias = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim().toLowerCase();
+    if (fallbackAlias) recipientSet.add(fallbackAlias);
+  }
+  const recipients = Array.from(recipientSet);
+  if (recipients.length === 0) return;
+
+  const tpl = (typeof resolveMessageTemplate_ === 'function')
+    ? resolveMessageTemplate_('EMAIL_CALENDAR_IMPACT_NOTICE', {
+        bookingId: info.bookingId || '',
+        projectName: info.projectName || '',
+        date: info.dateStr || '',
+        period: info.period || '',
+        impactReason: info.impactReason || 'Academic calendar schedule changed',
+        labRoom: info.labRoom || 'TBD',
+        supervisor: info.supervisor || 'TALT'
+      })
+    : {
+        titleOrSubject: `[SciFairBooking] Schedule Update Impact: ${info.projectName || ''} (${info.dateStr || ''} ${info.period || ''})`,
+        body: `An academic calendar update affects your booking ${info.bookingId || ''} (${info.dateStr || ''} ${info.period || ''}): ${info.impactReason || 'Academic calendar schedule changed'}.`
+      };
+
+  const portalCardUrl = buildPortalBookingLink_(portalUrl, info.bookingId, false);
+  const plainBody =
+    `${tpl.body}\n\n` +
+    `Project: ${info.projectName || ''}\n` +
+    `Session: ${info.dateStr || ''} ${info.period || ''} (${info.labRoom || 'TBD'})\n` +
+    (portalCardUrl ? `Booking Card: ${portalCardUrl}\n\n` : '\n') +
+    sig.text;
+
+  const htmlBody = wrapEmailContainerHtml_(
+    `<p>${escapeEmailHtml_(tpl.body)}</p>` +
+    `<p style="margin:6px 0;"><strong>Project:</strong> ${escapeEmailHtml_(info.projectName || '')}<br>` +
+    `<strong>Session:</strong> ${escapeEmailHtml_((info.dateStr || '') + ' ' + (info.period || ''))} (${escapeEmailHtml_(info.labRoom || 'TBD')})</p>` +
+    (portalCardUrl ? `<p style="margin:12px 0;">${wrapHtmlLink_(portalCardUrl, 'Open Lab Booking Portal')}</p>` : '') +
+    sig.html
+  );
+
+  sendEmailWithAliasFallback_(recipients, tpl.titleOrSubject, plainBody, cfg, htmlBody, { throwOnError: Boolean(info && info.throwOnError) });
+}
+
+/**
+ * Daily 6:45 AM Morning Digest (Time-Driven Trigger Entry Point)
  * Sends strictly to Config!SENDER_ALIAS_EMAIL (talt.muids@mahidol.ac.th) on school days (Day A–E).
+ * Includes only APPROVED (today), PENDING, and NEEDS CLARIFICATION student bookings (no Lab Classes).
  */
 function sendDailyTaltDigest() {
+  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  const cache = CacheService.getScriptCache();
+  const props = PropertiesService.getScriptProperties();
+  if (cache.get('DIGEST_LAST_SENT_DATE') === todayStr || props.getProperty('DIGEST_LAST_SENT_DATE') === todayStr) {
+    Logger.log(`[Digest] Daily digest already sent for ${todayStr}. Duplicate execution skipped.`);
+    return { ok: true, skipped: true, reason: 'ALREADY_SENT_TODAY' };
+  }
+
   const cfg = getConfigMap_();
   if (cfg.DAILY_DIGEST_ENABLED === false) {
     Logger.log('[Digest] Daily digest disabled in Config.');
     return;
   }
 
-  const studentSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.STUDENT_SHEET_ID);
+  try {
+    expireStaleClarificationRows_(getBackendSS_(), todayStr);
+  } catch (expErr) {
+    Logger.log('[Digest] Auto-expire warning: ' + expErr.message);
+  }
+
+  const studentSS = getStudentSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   if (!schedSheet) return;
 
-  const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
   const todayDisplay = formatBookingDisplayDate_(todayStr);
   const schedData = schedSheet.getDataRange().getValues().slice(1);
 
@@ -724,7 +1096,7 @@ function sendDailyTaltDigest() {
   }
   if (recipients.length === 0) return;
 
-  const backendSS = SpreadsheetApp.openById(ECOSYSTEM_CONFIG.BACKEND_SHEET_ID);
+  const backendSS = getBackendSS_();
   const queueSheet = backendSS.getSheetByName('Queue');
   const queueData = queueSheet ? queueSheet.getDataRange().getValues().slice(1) : [];
 
@@ -732,10 +1104,13 @@ function sendDailyTaltDigest() {
   const pendingOtherDays = [];
 
   queueData.forEach(r => {
-    const rDate = r[2] instanceof Date ? Utilities.formatDate(r[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[2] || '').trim();
-    const status = String(r[11] || '').trim();
+    const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+    const rawDate = r[QUEUE_COL.IDX.DATE];
+    const rDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawDate || '').trim();
+    const status = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
+    if (bId.startsWith('BLK-') || status === 'UNAVAILABLE (Lab Class)') return;
 
-    if (rDate === todayStr && (status === 'APPROVED' || status === 'UNAVAILABLE (Lab Class)')) {
+    if (rDate === todayStr && status === 'APPROVED') {
       todayBookings.push(r);
     } else if (status === 'PENDING' || status === 'NEEDS CLARIFICATION') {
       pendingOtherDays.push(r);
@@ -760,15 +1135,16 @@ function sendDailyTaltDigest() {
     todayBookings.forEach(b => {
       let eq = 'None';
       let ch = 'None';
-      try { eq = JSON.parse(b[12] || '[]').map(e => `${e.name} (${e.qty})`).join(', ') || 'None'; } catch (e) {}
-      try { ch = JSON.parse(b[13] || '[]').map(c => `${c.name} (${c.qty}${c.unit || ''})`).join(', ') || 'None'; } catch (e) {}
-      const supMatch = findSupervisorDirectoryEntry_(b[10], directory);
-      const supLabel = supMatch ? supMatch.displayName : (b[10] || 'TBD');
-      const lineText = `• [${b[3]}] ${b[4]} | Room: ${b[9] || 'TBD'} | Supervisor: ${supLabel}`;
+      try { eq = JSON.parse(b[QUEUE_COL.IDX.EQUIPMENT_JSON] || '[]').map(e => `${e.name} (${e.qty})`).join(', ') || 'None'; } catch (e) {}
+      try { ch = JSON.parse(b[QUEUE_COL.IDX.CHEMICALS_JSON] || '[]').map(c => `${c.name} (${c.qty}${c.unit || ''})`).join(', ') || 'None'; } catch (e) {}
+      const supRaw = b[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR];
+      const supMatch = findSupervisorDirectoryEntry_(supRaw, directory);
+      const supLabel = supMatch ? supMatch.displayName : (supRaw || 'TBD');
+      const lineText = `• [${b[QUEUE_COL.IDX.PERIOD]}] ${b[QUEUE_COL.IDX.PROJECT_NAME]} | Room: ${b[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'} | Supervisor: ${supLabel}`;
       const subText = `Equipment: ${eq} | Chemicals: ${ch}`;
 
       plainBody += `${lineText}\n  ${subText}\n`;
-      const cardLink = buildPortalBookingLink_(portalUrl, b[0]) || b[14];
+      const cardLink = buildPortalBookingLink_(portalUrl, b[QUEUE_COL.IDX.BOOKING_ID]) || b[QUEUE_COL.IDX.BOOKING_TAB_URL];
       htmlBody += `<div style="margin:6px 0 10px 8px;">` +
         `<div>${wrapHtmlLink_(cardLink, lineText)}</div>` +
         `<div style="margin-left:14px;color:#475569;font-size:13px;">${escapeEmailHtml_(subText)}</div>` +
@@ -784,10 +1160,11 @@ function sendDailyTaltDigest() {
     htmlBody += `<p style="margin:4px 0 12px 12px;color:#64748b;">• All booking requests are up to date!</p>`;
   } else {
     pendingOtherDays.forEach(p => {
-      const pDate = p[2] instanceof Date ? Utilities.formatDate(p[2], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(p[2] || '').trim();
-      const pendingLine = `• ${formatBookingDisplayDate_(pDate)} [${p[3]}] — ${p[4]} (${p[11]})`;
+      const rawPDate = p[QUEUE_COL.IDX.DATE];
+      const pDate = rawPDate instanceof Date ? Utilities.formatDate(rawPDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawPDate || '').trim();
+      const pendingLine = `• ${formatBookingDisplayDate_(pDate)} [${p[QUEUE_COL.IDX.PERIOD]}] — ${p[QUEUE_COL.IDX.PROJECT_NAME]} (${p[QUEUE_COL.IDX.APPROVAL_STATUS]})`;
       plainBody += `${pendingLine}\n`;
-      const pendingCardLink = buildPortalBookingLink_(portalUrl, p[0]) || p[14];
+      const pendingCardLink = buildPortalBookingLink_(portalUrl, p[QUEUE_COL.IDX.BOOKING_ID]) || p[QUEUE_COL.IDX.BOOKING_TAB_URL];
       htmlBody += `<div style="margin:4px 0 6px 8px;">${wrapHtmlLink_(pendingCardLink, pendingLine)}</div>`;
     });
   }
@@ -802,4 +1179,15 @@ function sendDailyTaltDigest() {
     cfg,
     wrapEmailContainerHtml_(htmlBody)
   );
+
+  try {
+    cache.put('DIGEST_LAST_SENT_DATE', todayStr, 21600);
+  } catch (e) {}
+  try {
+    if (typeof props.setProperty === 'function') {
+      props.setProperty('DIGEST_LAST_SENT_DATE', todayStr);
+    } else if (typeof props.setProperties === 'function') {
+      props.setProperties({ DIGEST_LAST_SENT_DATE: todayStr }, false);
+    }
+  } catch (e) {}
 }

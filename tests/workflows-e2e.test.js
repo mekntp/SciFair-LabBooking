@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles } = require('./helpers/gas-sandbox');
 
 const appDir = path.resolve(__dirname, '../App_Script');
 
@@ -308,47 +309,61 @@ function createWorkflowEnv(overrides = {}) {
       getDataRange: () => ({ getValues: () => sheetsData[name].map(r => r.slice()) }),
       getLastRow: () => sheetsData[name].length,
       getLastColumn: () => (sheetsData[name][0] ? sheetsData[name][0].length : 0),
-      getRange: (row, col, numRows = 1, numCols = 1) => ({
-        getValues: () => {
-          const out = [];
-          for (let r = 0; r < numRows; r++) {
-            const srcRow = sheetsData[name][row - 1 + r] || [];
-            const rowOut = [];
-            for (let c = 0; c < numCols; c++) rowOut.push(srcRow[col - 1 + c] !== undefined ? srcRow[col - 1 + c] : '');
-            out.push(rowOut);
-          }
-          return out;
-        },
-        getValue: () => {
-          const srcRow = sheetsData[name][row - 1] || [];
-          return srcRow[col - 1] !== undefined ? srcRow[col - 1] : '';
-        },
-        setValue: (val) => {
-          while (sheetsData[name].length < row) sheetsData[name].push([]);
-          while (sheetsData[name][row - 1].length < col) sheetsData[name][row - 1].push('');
-          sheetsData[name][row - 1][col - 1] = val;
-        },
-        setValues: (vals) => {
-          for (let r = 0; r < vals.length; r++) {
-            while (sheetsData[name].length < row + r) sheetsData[name].push([]);
-            for (let c = 0; c < vals[r].length; c++) {
-              while (sheetsData[name][row - 1 + r].length < col + c) sheetsData[name][row - 1 + r].push('');
-              sheetsData[name][row - 1 + r][col - 1 + c] = vals[r][c];
+      getRange: (row, col, numRows = 1, numCols = 1) => {
+        const r = {
+          getValues: () => {
+            const out = [];
+            for (let rIdx = 0; rIdx < numRows; rIdx++) {
+              const srcRow = sheetsData[name][row - 1 + rIdx] || [];
+              const rowOut = [];
+              for (let c = 0; c < numCols; c++) rowOut.push(srcRow[col - 1 + c] !== undefined ? srcRow[col - 1 + c] : '');
+              out.push(rowOut);
             }
-          }
-        },
-        setNumberFormat: () => {},
-        clearDataValidations: () => {},
-        setDataValidation: () => {}
-      }),
-      appendRow: (rowArr) => { sheetsData[name].push(rowArr.slice()); }
+            return out;
+          },
+          getValue: () => {
+            const srcRow = sheetsData[name][row - 1] || [];
+            return srcRow[col - 1] !== undefined ? srcRow[col - 1] : '';
+          },
+          setValue: (val) => {
+            while (sheetsData[name].length < row) sheetsData[name].push([]);
+            while (sheetsData[name][row - 1].length < col) sheetsData[name][row - 1].push('');
+            sheetsData[name][row - 1][col - 1] = val;
+            return r;
+          },
+          setValues: (vals) => {
+            for (let rIdx = 0; rIdx < vals.length; rIdx++) {
+              while (sheetsData[name].length < row + rIdx) sheetsData[name].push([]);
+              for (let c = 0; c < vals[rIdx].length; c++) {
+                while (sheetsData[name][row - 1 + rIdx].length < col + c) sheetsData[name][row - 1 + rIdx].push('');
+                sheetsData[name][row - 1 + rIdx][col - 1 + c] = vals[rIdx][c];
+              }
+            }
+            return r;
+          },
+          setNumberFormat: () => r,
+          clearDataValidations: () => r,
+          setDataValidation: () => r,
+          setFontWeight: () => r,
+          setBackground: () => r,
+          setFontColor: () => r
+        };
+        return r;
+      },
+      appendRow: (rowArr) => { sheetsData[name].push(rowArr.slice()); },
+      setFrozenRows: () => {}
     };
   }
 
   function makeSpreadsheet(sheetMap) {
     return {
       getSheetByName: (n) => (sheetMap[n] ? makeSheet(sheetMap[n]) : null),
-      getSheets: () => Object.values(sheetMap).map(k => makeSheet(k))
+      getSheets: () => Object.values(sheetMap).map(k => makeSheet(k)),
+      insertSheet: (n) => {
+        if (!sheetsData[n]) sheetsData[n] = [];
+        sheetMap[n] = n;
+        return makeSheet(n);
+      }
     };
   }
 
@@ -388,6 +403,7 @@ function createWorkflowEnv(overrides = {}) {
       getScriptProperties: () => ({
         getProperty: (k) => propsStore[k] || null,
         setProperty: (k, v) => { propsStore[k] = String(v); },
+        setProperties: (o) => Object.assign(propsStore, o),
         deleteProperty: (k) => { delete propsStore[k]; }
       })
     },
@@ -450,9 +466,7 @@ function createWorkflowEnv(overrides = {}) {
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js']) {
-    vm.runInContext(fs.readFileSync(path.join(appDir, f), 'utf8'), sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, appDir);
   sandbox.ECOSYSTEM_CONFIG = vm.runInContext('ECOSYSTEM_CONFIG', sandbox);
 
   return {
@@ -498,6 +512,7 @@ function createWorkflowEnv(overrides = {}) {
       notes: 'Need goggles'
     });
     assert.strictEqual(res.ok, true, res.message + ' | Logs: ' + env.logs.join(' ; '));
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.sheetsData.Queue.length, 2, '1 booking row added to Queue');
     assert.strictEqual(env.sheetsData.Queue[1][11], 'PENDING');
     assert.strictEqual(env.sheetsData.Queue[1][17], 'Dissolve 25g NaCl in 100mL beaker.');
@@ -563,14 +578,13 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('nattapat.poo@mahidol.ac.th');
     const dec = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: String(env.sheetsData.Queue[1][0]),
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
       feedback: 'All set!',
-      itemApprovals: {
-        equipment: [{ approval: 'Approved', remark: 'Ready on bench 1' }],
-        chemicals: []
-      }
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved', remark: 'Ready on bench 1' }],
+      chemicals: []
     });
     assert.strictEqual(dec.ok, true, dec.message);
     assert.strictEqual(env.sheetsData.Queue[1][11], 'APPROVED');
@@ -596,9 +610,11 @@ function createWorkflowEnv(overrides = {}) {
     });
 
     // Staff requests clarification
+    const wf4BookingId = String(env.sheetsData.Queue[1][0]);
     env.setActor('nattapat.poo@mahidol.ac.th');
     const clar = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: wf4BookingId,
       status: 'NEEDS CLARIFICATION',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
@@ -616,6 +632,7 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('student1@student.mahidol.edu');
     const ans = env.sandbox.apiSubmitStudentClarification({
       rowNum: 2,
+      bookingId: wf4BookingId,
       itemAnswers: [{ key: 'proc', label: 'Experiment Procedure', answer: '80C for 10 min' }]
     });
     assert.strictEqual(ans.ok, true, ans.message);
@@ -627,10 +644,13 @@ function createWorkflowEnv(overrides = {}) {
     env.setActor('nattapat.poo@mahidol.ac.th');
     const app = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: wf4BookingId,
       status: 'APPROVED',
       labRoom: 'Chem Lab 2',
       supervisor: 'Mr.Mek',
-      feedback: 'Approved after clarification'
+      feedback: 'Approved after clarification',
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }],
+      chemicals: []
     });
     assert.strictEqual(app.ok, true, app.message);
     assert.strictEqual(env.sheetsData.Queue[1][11], 'APPROVED');
@@ -648,11 +668,13 @@ function createWorkflowEnv(overrides = {}) {
       procedure: 'Test',
       wasteDisposal: 'Sink'
     });
+    env.sandbox.drainOutbox();
     assert.strictEqual(env.sandbox.getAvailableStockForSlot_(D0, 'P6')['Beaker 100mL'], 6);
 
     env.setActor('nattapat.poo@mahidol.ac.th');
     const rej = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
+      bookingId: String(env.sheetsData.Queue[1][0]),
       status: 'REJECTED',
       labRoom: '',
       supervisor: '',
@@ -674,6 +696,8 @@ function createWorkflowEnv(overrides = {}) {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(rebook.ok, true, rebook.message);
+    env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
+    env.sandbox.drainOutbox();
     assert(env.sheetsData.Queue[2][16].endsWith(' (2)'), 'Expected (2) suffix for duplicate date/period tab');
   });
 
@@ -690,16 +714,19 @@ function createWorkflowEnv(overrides = {}) {
       wasteDisposal: 'Sink'
     });
 
+    const wf6BookingId = String(env.sheetsData.Queue[1][0]);
     env.setActor('nattapat.poo@mahidol.ac.th');
     const beforeCount = env.sentGmail.length;
     const silentEdit = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: wf6BookingId,
       labRoom: 'Bio Lab 1',
       supervisor: 'Ms.Nan',
       status: 'APPROVED',
       feedback: 'Silent room switch',
-      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2 }],
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: false
     });
     assert.strictEqual(silentEdit.ok, true, silentEdit.message);
@@ -707,12 +734,14 @@ function createWorkflowEnv(overrides = {}) {
 
     const diffEdit = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
+      bookingId: wf6BookingId,
       labRoom: 'Bio Lab 2',
       supervisor: 'Ms.Nan',
       status: 'APPROVED',
       feedback: 'Moved to Bio Lab 2',
-      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2 }],
+      equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: 2, approval: 'Approved' }],
       chemicals: [],
+      adminPin: '2026',
       sendEmail: true
     });
     assert.strictEqual(diffEdit.ok, true, diffEdit.message);

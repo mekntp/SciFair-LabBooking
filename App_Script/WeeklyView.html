@@ -2,8 +2,8 @@
 <div id="weekTab">
   <div class="cal-toolbar">
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-      <button type="button" class="btn btn-secondary" onclick="jumpToCurrentWeek()">This Week</button>
       <button type="button" class="btn btn-secondary" onclick="changeWeek(-7)">&lt; Prev Week</button>
+      <button type="button" id="weeklyThisWeekBtn" class="btn btn-nav-green" onclick="jumpToCurrentWeek()">This Week</button>
       <button type="button" class="btn btn-secondary" onclick="changeWeek(7)">Next Week &gt;</button>
       <strong id="weekTitleLabel" style="font-size:16px; margin-left:8px; color:#0f3d68;"></strong>
     </div>

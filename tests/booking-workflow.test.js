@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
@@ -241,7 +242,9 @@ function createBookingTestEnv(mockData, options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (obj) => Object.assign(scriptProps, obj)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (obj) => Object.assign(scriptProps, obj),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: {
@@ -319,15 +322,12 @@ function createBookingTestEnv(mockData, options = {}) {
       WeekDay: { SATURDAY: 'SATURDAY' },
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
-      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, create: () => {} }; return b; }
+      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
     }
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js']) {
-    const code = fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8');
-    vm.runInContext(code, sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, APP_SCRIPT_DIR);
 
   return { sandbox, studentSheets, backendSheets, docTabsByDocId };
 }
@@ -413,10 +413,13 @@ function runBookingWorkflowTests() {
         notes: b.notes
       });
       assert.strictEqual(res.ok, true, `${b.caseId} failed: ${res.message}`);
-      assert(res.data.bookingId.startsWith('t.'), `Expected Google Doc tabId bookingId, got ${res.data.bookingId}`);
-      assert.strictEqual(res.data.bookingId, res.data.tabId);
-      assert(res.data.docUrl.includes(mockData.project.docId), 'Deep link must target Dummy Test Doc');
-      assert(res.data.docUrl.includes(`?tab=${res.data.tabId}`), 'Deep link must include new tab ID');
+      assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(res.data.bookingId), `Expected canonical BK-yyyyMMdd-xxxxxx bookingId, got ${res.data.bookingId}`);
+      assert.strictEqual(res.data.syncStatus, 'DOC:PENDING', 'New booking must return DOC:PENDING before Outbox drain');
+      sharedEnv.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
+      sharedEnv.sandbox.drainOutbox();
+      const qRow = sharedEnv.backendSheets.Queue._rows.find(r => r[0] === res.data.bookingId);
+      assert(qRow && String(qRow[14]).includes(mockData.project.docId), 'Deep link must target Dummy Test Doc after Outbox drain');
+      assert(qRow && String(qRow[14]).includes('?tab=t.'), 'Deep link must include new tab ID after Outbox drain');
       submittedIds.push(res.data.bookingId);
     }
 
@@ -525,9 +528,8 @@ function runBookingWorkflowTests() {
     assert(dummyProjIdx >= 0, 'Dummy Test must be visible in Owner project list');
 
     // Client VM simulation
-    const apiHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'ApiClient.html'), 'utf8');
-    const scriptMatch = apiHtml.match(/<script>([\s\S]*)<\/script>/);
-    assert(scriptMatch);
+    const { jsCode: clientJsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
+    assert(clientJsCode.length > 0);
 
     const docEls = {};
     const makeClassList = (el) => ({
@@ -565,36 +567,38 @@ function runBookingWorkflowTests() {
           removeAttribute: () => {},
           appendChild: function (child) { this.children.push(child); return child; },
           add: function (opt) { this.options.push(opt); this.children.push(opt); if (this.options.length === 1) this.value = opt.value; },
-          querySelectorAll: () => [],
-          querySelector: () => makeEl(`${id}_q`)
-        };
-        el.classList = makeClassList(el);
-        docEls[id] = el;
-      }
-      return docEls[id];
-    };
-
-    const clientSandbox = {
-      window: { scrollTo: () => {}, open: () => {} },
-      alert: () => {},
-      document: {
-        getElementById: makeEl,
         querySelectorAll: () => [],
-        createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`)
-      },
-      Option: function (text, value) { return { text, value: value !== undefined ? value : text }; },
-      google: {
-        script: {
-          run: {
-            withSuccessHandler: () => ({ withFailureHandler: () => ({ apiGetAvailableStockForSlot: () => {} }) })
-          }
-        }
-      },
-      console, Date, Math, Array, Object, String, Number
-    };
+        querySelector: () => makeEl(`${id}_q`),
+        addEventListener: () => {}
+      };
+      el.classList = makeClassList(el);
+      docEls[id] = el;
+    }
+    return docEls[id];
+  };
 
-    vm.createContext(clientSandbox);
-    vm.runInContext(scriptMatch[1], clientSandbox);
+  const clientSandbox = {
+    window: { scrollTo: () => {}, open: () => {} },
+    document: {
+      getElementById: makeEl,
+      querySelectorAll: () => [],
+      createElement: (tag) => makeEl(`dyn_${tag}_${Math.random()}`),
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    },
+    Option: function (text, value) { return { text, value: value !== undefined ? value : text }; },
+    google: {
+      script: {
+        run: {
+          withSuccessHandler: () => ({ withFailureHandler: () => ({ apiGetAvailableStockForSlot: () => {} }) })
+        }
+      }
+    },
+    console, Date, Math, Array, Object, String, Number, Set, Promise
+  };
+
+  vm.createContext(clientSandbox);
+  vm.runInContext(clientJsCode, clientSandbox);
     clientSandbox.initForm(initRes.data);
 
     // Switch Owner account into Student View

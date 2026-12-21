@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const { loadAppScriptFiles } = require('./helpers/gas-sandbox');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
@@ -379,7 +380,9 @@ function makeRichDocEnv(options = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (Object.prototype.hasOwnProperty.call(scriptProps, k) ? scriptProps[k] : null),
-        setProperties: (o) => Object.assign(scriptProps, o)
+        setProperty: (k, v) => { scriptProps[k] = String(v); },
+        setProperties: (o) => Object.assign(scriptProps, o),
+        deleteProperty: (k) => { delete scriptProps[k]; }
       })
     },
     LockService: {
@@ -481,14 +484,12 @@ function makeRichDocEnv(options = {}) {
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_SVC/exec' }),
       getProjectTriggers: () => [],
       deleteTrigger: () => {},
-      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, atHour: () => b, create: () => {} }; return b; }
+      newTrigger: () => { const b = { forSpreadsheet: () => b, onEdit: () => b, timeBased: () => b, onWeekDay: () => b, everyDays: () => b, everyMinutes: () => b, atHour: () => b, nearMinute: () => b, create: () => {} }; return b; }
     }
   };
 
   vm.createContext(sandbox);
-  for (const f of ['00_Config.js', '01_AuthService.js', '02_DatabaseService.js', '03_InventoryService.js', '04_DocService.js', '05_NotificationService.js', '06_Router.js', '99_ProductionReset.js']) {
-    vm.runInContext(fs.readFileSync(path.join(APP_SCRIPT_DIR, f), 'utf8'), sandbox, { filename: f });
-  }
+  loadAppScriptFiles(sandbox, APP_SCRIPT_DIR);
 
   return { sandbox, studentSheets, backendSheets, docsStore, sentEmails, driveApiGrants, addEditorCalls, docsBatchCalls };
 }
@@ -540,6 +541,7 @@ function runV310Tests() {
     });
     assert.strictEqual(thuRes.ok, true, thuRes.message);
     assert.strictEqual(thuRes.data.tabTitle, 'Thu P6, Nov-26');
+    env.sandbox.drainOutbox();
 
     const thuTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
     assert.strictEqual(thuTab.title, 'Thu P6, Nov-26');
@@ -572,6 +574,8 @@ function runV310Tests() {
       wasteDisposal: 'None'
     });
     assert.strictEqual(friRes.ok, true);
+    env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
+    env.sandbox.drainOutbox();
     const friTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][2];
     const activeTables = friTab.children.filter(c => c._type === 'TABLE' && !c.isRemoved());
     assert.strictEqual(activeTables.length, 1, 'Only Equipment table should remain; Chemicals table must be deleted');
@@ -591,6 +595,7 @@ function runV310Tests() {
       wasteDisposal: 'Sink'
     });
     assert.strictEqual(subRes.ok, true);
+    env.sandbox.drainOutbox();
 
     // Reject & Clarify without feedback must fail server-side
     const blankRej = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'REJECTED', labRoom: '', supervisor: '', feedback: '   ' });
@@ -601,14 +606,30 @@ function runV310Tests() {
     assert.strictEqual(blankClar.ok, false);
 
     // Clarify WITH feedback succeeds and updates Google Doc tab via NamedRanges
-    const clarRes = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'NEEDS CLARIFICATION', labRoom: 'Chem Lab 2', supervisor: 'Dr. HoD', feedback: 'Add volume' });
+    const clarRes = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: subRes.data.bookingId,
+      status: 'NEEDS CLARIFICATION',
+      labRoom: 'Chem Lab 2',
+      supervisor: 'Dr. HoD',
+      feedback: 'Add volume'
+    });
     assert.strictEqual(clarRes.ok, true, clarRes.message);
     const tab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
     assert(tab.children[1].getText().includes('Status: NEEDS CLARIFICATION'));
     assert.strictEqual(tab.children[tab.children.length - 1].getText(), 'Add volume');
 
     // Approve WITHOUT feedback is allowed, updates NamedRanges again, and CCs HoD
-    const appRes = env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Dr. HoD', feedback: '' });
+    const appRes = env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: subRes.data.bookingId,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 1',
+      supervisor: 'Dr. HoD',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
     assert.strictEqual(appRes.ok, true, appRes.message);
     assert(tab.children[1].getText().includes('Status: APPROVED'));
     assert(tab.children[4].getText().includes('Bio Lab 1'));
@@ -631,29 +652,51 @@ function runV310Tests() {
     assert(digestMail && digestMail.body.includes('https://script.google.com/macros/s/STUB_DEV/dev'), 'Digest must fall back to /dev when WEBAPP_EXEC_URL blank');
   });
 
-  test('TC-V310-06', 'resetProductionDatabase() clears Queue/Logs/Stats, resets Schedule & Config lead time, keeps Dummy project', () => {
+  test('TC-V310-06', 'resetProductionDatabase() clears bookings/Logs/Stats, preserves Lab Class blocks & Schedule blocks, resets lead time, keeps Dummy project', () => {
     const nonAdminEnv = makeRichDocEnv({ activeEmail: 'mai@mahidol.ac.th' });
     assert.throws(() => nonAdminEnv.sandbox.resetProductionDatabase(), /AUTH_DENIED/);
 
     const env = makeRichDocEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
-    env.sandbox.apiSubmitStudentBooking({
+    const sub6 = env.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'
     });
-    env.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mai', feedback: '' });
-    assert(env.backendSheets.Queue._rows.length > 1);
+    env.sandbox.apiProcessTaltDecision({
+      rowNum: 2,
+      bookingId: sub6.data.bookingId,
+      status: 'APPROVED',
+      labRoom: 'Bio Lab 1',
+      supervisor: 'Mai',
+      feedback: '',
+      equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1, approval: 'Approved' }],
+      chemicals: []
+    });
+    const blkRes = env.sandbox.apiBlockLabClassSlots({
+      labRoom: 'Chem Lab 2',
+      classTitle: 'G11 Organic Chem Lab',
+      slots: [{ date: '2026-11-27', period: 'P4' }]
+    });
+    assert.strictEqual(blkRes.ok, true);
+    assert.strictEqual(env.backendSheets.Queue._rows.length, 3, 'Queue has 1 booking + 1 Lab Class block');
     assert(env.backendSheets.Logs._rows.length > 1);
     assert(env.backendSheets.Stats._rows.length > 1);
 
+    env.sandbox.PropertiesService.getScriptProperties().setProperty('ENABLE_DESTRUCTIVE_OPS', 'true');
     const summary = env.sandbox.resetProductionDatabase();
-    assert.strictEqual(env.backendSheets.Queue._rows.length, 1, 'Queue data rows cleared, header preserved');
-    assert.strictEqual(env.backendSheets.Logs._rows.length, 1, 'Logs data rows cleared, header preserved');
+    assert.strictEqual(summary.clearedQueueRows, 1, 'Cleared student booking row');
+    assert.strictEqual(summary.preservedLabBlockRows, 1, 'Preserved Lab Class block row');
+    assert.strictEqual(env.backendSheets.Queue._rows.length, 2, 'Header + preserved Lab Class block row only');
+    assert.strictEqual(env.backendSheets.Queue._rows[1][11], 'UNAVAILABLE (Lab Class)');
+    assert.strictEqual(env.backendSheets.Logs._rows.length, 1, 'Booking Logs rows cleared, header preserved');
     assert.strictEqual(env.backendSheets.Stats._rows.length, 1, 'Stats data rows cleared, header preserved');
     assert.strictEqual(summary.minAdvanceBookingDays, 2);
     assert.strictEqual(summary.enableAdvanceLeadTimeLock, true);
     assert.strictEqual(env.studentSheets.Projects._rows.length, 2, 'Dummy: Test row preserved in Projects');
-    const schedStatuses = env.studentSheets.Schedule._rows.slice(1).map(r => r[5]);
-    assert(schedStatuses.every(s => s === 'OPEN'), 'All rebuilt Schedule slots must be OPEN');
+    const schedRows = env.studentSheets.Schedule._rows.slice(1);
+    const blockedSched = schedRows.find(r => r[0] === '2026-11-27' && r[3] === 'P4');
+    const otherScheds = schedRows.filter(r => !(r[0] === '2026-11-27' && r[3] === 'P4'));
+    assert.strictEqual(blockedSched[5], 'UNAVAILABLE (Lab Class)', 'Rebuilt Schedule must retain preserved Lab Class block');
+    assert(otherScheds.every(r => r[5] === 'OPEN'), 'All non-blocked Schedule slots must be OPEN');
   });
 
   const failed = results.filter(r => !r.passed);

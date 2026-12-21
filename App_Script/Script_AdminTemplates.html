@@ -1,0 +1,270 @@
+<script>
+  /**
+   * @file Script_AdminTemplates.html
+   * @purpose Admin-Only Message Templates Registry UI, cursor placeholder chip insertion & live preview (v3.5.0).
+   * @exports loadAdminMessageTemplates, renderAdminMessageTemplates, openAdminTemplateModal, closeAdminTemplateModal, insertAdminTemplatePlaceholder, updateAdminTemplateLivePreview, saveAdminTemplateModal, resetAdminTemplateModal
+   */
+  window.ADMIN_MESSAGE_TEMPLATES = [];
+  window.ADMIN_TEMPLATE_LAST_FIELD = 'adminTemplateBodyInput';
+
+  var ADMIN_TEMPLATE_SAMPLE_VARS = {
+    supportEmail: 'talt.muids@mahidol.ac.th',
+    minDays: '2',
+    status: 'APPROVED',
+    projectName: 'Enzyme Kinetics Study',
+    tabTitle: '2026-09-15 P4',
+    actorDisplay: 'Dummy Student',
+    sessionText: 'Tue 15 Sep 2026 \u2014 Period 4',
+    labRoom: 'Bio Lab 1',
+    supervisor: 'P\'Mek (Admin)',
+    feedback: 'Approved for bench 2.',
+    bookingId: 'BK-20260915-001',
+    date: '2026-09-15',
+    period: 'Period 4',
+    overallStatus: 'WARN',
+    issueSummary: '1 sheet header warning detected',
+    timestamp: '2026-09-15 03:00',
+    prepMention: '@P\'Mek',
+    superviseMention: '@P\'Fern',
+    prepName: 'P\'Mek',
+    supervisorName: 'P\'Fern'
+  };
+
+  function isCurrentUserAdmin() {
+    return Boolean(APP_DATA && String(APP_DATA.userRoleLabel || '').trim().toUpperCase() === 'ADMIN' && effectiveIsTalt());
+  }
+
+  function loadAdminMessageTemplates(forceReload) {
+    if (!isCurrentUserAdmin()) return;
+    var box = document.getElementById('adminTemplatesList');
+    if (!forceReload && window.ADMIN_MESSAGE_TEMPLATES.length > 0) {
+      renderAdminMessageTemplates();
+      return;
+    }
+    if (box) box.textContent = 'Loading message templates...';
+    callServer('apiGetMessageTemplates')
+      .then(function(res) {
+        if (res && res.ok && res.data && Array.isArray(res.data.templates)) {
+          window.ADMIN_MESSAGE_TEMPLATES = res.data.templates;
+          renderAdminMessageTemplates();
+        } else {
+          if (box) box.textContent = (res && res.message) || 'Failed to load message templates.';
+        }
+      })
+      .catch(function(err) {
+        if (box) box.textContent = (err && err.message) || 'Server error loading templates.';
+      });
+  }
+
+  function renderAdminMessageTemplates() {
+    var box = document.getElementById('adminTemplatesList');
+    if (!box) return;
+    if (!isCurrentUserAdmin()) {
+      box.innerHTML = '';
+      return;
+    }
+    var filterEl = document.getElementById('adminTemplatesChannelFilter');
+    var chFilter = filterEl ? String(filterEl.value || 'ALL') : 'ALL';
+    var items = (window.ADMIN_MESSAGE_TEMPLATES || []).filter(function(t) {
+      return chFilter === 'ALL' || String(t.channel || '') === chFilter;
+    });
+    if (items.length === 0) {
+      box.innerHTML = '<div class="review-section-card" style="text-align:center; color:#64748b; padding:20px;">No message templates match this filter.<\/div>';
+      return;
+    }
+    box.innerHTML = items.map(function(t) {
+      var customBadge = t.isCustomized
+        ? '<span class="status-tag st-PENDING">Customized<\/span>'
+        : '<span class="status-tag st-APPROVED">Default<\/span>';
+      var metaText = t.updatedAt
+        ? ("Last updated " + escapeHtml(t.updatedAt) + " by " + escapeHtml(t.updatedBy || 'Admin'))
+        : 'Using code default';
+      var chips = (t.allowedPlaceholders || []).map(function(p) {
+        return ('<code style="font-size:11px; background:#e2e8f0; padding:1px 5px; border-radius:4px;">{{' + escapeHtml(p) + '}}<\/code>');
+      }).join(' ');
+      return (
+        '<div class="review-section-card" style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">' +
+          '<div style="flex:1; min-width:260px;">' +
+            '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">' +
+              '<span class="badge-chip">' + escapeHtml(t.channel || 'WebApp') + '<\/span>' +
+              '<strong style="color:#0f3d68; font-size:13.5px;">' + escapeHtml(t.templateKey) + '<\/strong>' +
+              customBadge +
+            '<\/div>' +
+            '<div style="font-size:12.5px; font-weight:700; color:#1e293b; margin-bottom:2px;">' + escapeHtml(t.titleOrSubject || '') + '<\/div>' +
+            '<div style="font-size:12px; color:#475569; margin-bottom:6px; white-space:pre-wrap;">' + escapeHtml(t.body || '') + '<\/div>' +
+            '<div style="font-size:11px; color:#64748b;">Placeholders: ' + (chips || 'None') + ' &bull; ' + metaText + '<\/div>' +
+          '<\/div>' +
+          '<div>' +
+            '<button type="button" class="btn btn-primary btn-compact" data-action="open-admin-template" data-template-key="' + escapeHtml(t.templateKey) + '">\u270f\ufe0f Edit<\/button>' +
+          '<\/div>' +
+        '<\/div>'
+      );
+    }).join('');
+  }
+
+  function openAdminTemplateModal(templateKey) {
+    if (!isCurrentUserAdmin()) return;
+    var tpl = (window.ADMIN_MESSAGE_TEMPLATES || []).find(function(t) { return t.templateKey === templateKey; });
+    if (!tpl) return;
+    var keyInput = document.getElementById('adminTemplateKeyInput');
+    var titleInput = document.getElementById('adminTemplateTitleInput');
+    var bodyInput = document.getElementById('adminTemplateBodyInput');
+    var metaEl = document.getElementById('adminTemplateModalMeta');
+    var chipsEl = document.getElementById('adminTemplatePlaceholderChips');
+    if (keyInput) keyInput.value = tpl.templateKey;
+    if (titleInput) titleInput.value = tpl.titleOrSubject || '';
+    if (bodyInput) bodyInput.value = tpl.body || '';
+    if (metaEl) metaEl.textContent = (tpl.channel + ' \u2022 ' + tpl.templateKey + (tpl.isCustomized ? ' (Customized)' : ' (Default)'));
+    if (chipsEl) {
+      var list = tpl.allowedPlaceholders || [];
+      if (list.length === 0) {
+        chipsEl.textContent = 'No placeholders supported for this template.';
+      } else {
+        chipsEl.innerHTML = list.map(function(p) {
+          return ('<button type="button" class="btn btn-secondary btn-compact" data-action="insert-tmpl-placeholder" data-placeholder="' + escapeHtml(p) + '">{{' + escapeHtml(p) + '}}<\/button>');
+        }).join('');
+      }
+    }
+    window.ADMIN_TEMPLATE_LAST_FIELD = 'adminTemplateBodyInput';
+    updateAdminTemplateLivePreview();
+    var modal = document.getElementById('adminTemplateEditModal');
+    if (modal && modal.classList) modal.classList.remove('hidden');
+  }
+
+  function closeAdminTemplateModal() {
+    var modal = document.getElementById('adminTemplateEditModal');
+    if (modal && modal.classList) modal.classList.add('hidden');
+  }
+
+  function insertAdminTemplatePlaceholder(tokenName) {
+    var fieldId = window.ADMIN_TEMPLATE_LAST_FIELD || 'adminTemplateBodyInput';
+    var el = document.getElementById(fieldId) || document.getElementById('adminTemplateBodyInput');
+    if (!el) return;
+    var token = '{{' + String(tokenName || '').trim() + '}}';
+    var val = String(el.value || '');
+    var start = typeof el.selectionStart === 'number' ? el.selectionStart : val.length;
+    var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : val.length;
+    el.value = val.slice(0, start) + token + val.slice(end);
+    if (typeof el.focus === 'function') el.focus();
+    if (typeof el.setSelectionRange === 'function') {
+      el.setSelectionRange(start + token.length, start + token.length);
+    }
+    updateAdminTemplateLivePreview();
+  }
+
+  function renderTemplatePreviewString(rawText) {
+    return String(rawText || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, function(match, token) {
+      if (Object.prototype.hasOwnProperty.call(ADMIN_TEMPLATE_SAMPLE_VARS, token)) {
+        return ADMIN_TEMPLATE_SAMPLE_VARS[token];
+      }
+      return '[UNKNOWN:' + token + ']';
+    });
+  }
+
+  function updateAdminTemplateLivePreview() {
+    var titleInput = document.getElementById('adminTemplateTitleInput');
+    var bodyInput = document.getElementById('adminTemplateBodyInput');
+    var prevTitle = document.getElementById('adminTemplatePreviewTitle');
+    var prevBody = document.getElementById('adminTemplatePreviewBody');
+    if (prevTitle) prevTitle.textContent = renderTemplatePreviewString(titleInput ? titleInput.value : '');
+    if (prevBody) prevBody.textContent = renderTemplatePreviewString(bodyInput ? bodyInput.value : '');
+  }
+
+  function saveAdminTemplateModal() {
+    var keyInput = document.getElementById('adminTemplateKeyInput');
+    var titleInput = document.getElementById('adminTemplateTitleInput');
+    var bodyInput = document.getElementById('adminTemplateBodyInput');
+    var templateKey = keyInput ? String(keyInput.value || '').trim() : '';
+    if (!templateKey) return;
+    showGlobalSpinner('Saving Message Template...', ('Updating ' + templateKey + '...'));
+    callServer('apiSaveMessageTemplate', {
+      templateKey: templateKey,
+      titleOrSubject: titleInput ? titleInput.value : '',
+      body: bodyInput ? bodyInput.value : '',
+      resetToDefault: false
+    }).then(function(res) {
+      hideGlobalSpinner();
+      if (res && res.ok) {
+        closeAdminTemplateModal();
+        showToast(res.message || 'Template saved.', 'success', 6000);
+        loadAdminMessageTemplates(true);
+      } else {
+        showAlertModal('Save Failed', (res && res.message) || 'Could not save template.', 'error');
+      }
+    }).catch(function(err) {
+      hideGlobalSpinner();
+      showAlertModal('Server Error', (err && err.message) || 'Failed to save template.', 'error');
+    });
+  }
+
+  function resetAdminTemplateModal() {
+    var keyInput = document.getElementById('adminTemplateKeyInput');
+    var templateKey = keyInput ? String(keyInput.value || '').trim() : '';
+    if (!templateKey) return;
+    showConfirmModal(
+      'Reset Message Template to Default',
+      ('Reset "' + templateKey + '" back to its built-in code default?'),
+      { isConfirm: true, tone: 'warn', okText: 'Reset to Default' }
+    ).then(function(ok) {
+      if (!ok) return;
+      showGlobalSpinner('Resetting Template...', ('Restoring default for ' + templateKey + '...'));
+      callServer('apiSaveMessageTemplate', {
+        templateKey: templateKey,
+        resetToDefault: true
+      }).then(function(res) {
+        hideGlobalSpinner();
+        if (res && res.ok) {
+          closeAdminTemplateModal();
+          showToast(res.message || 'Template reset to default.', 'success', 6000);
+          loadAdminMessageTemplates(true);
+        } else {
+          showAlertModal('Reset Failed', (res && res.message) || 'Could not reset template.', 'error');
+        }
+      }).catch(function(err) {
+        hideGlobalSpinner();
+        showAlertModal('Server Error', (err && err.message) || 'Failed to reset template.', 'error');
+      });
+    });
+  }
+
+  function bindAdminTemplatesDelegation() {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    if (typeof window !== 'undefined' && window.__ADMIN_TEMPLATES_BOUND__) return;
+    if (typeof window !== 'undefined') window.__ADMIN_TEMPLATES_BOUND__ = true;
+
+    document.addEventListener('focusin', function(ev) {
+      var t = ev && ev.target;
+      if (t && (t.id === 'adminTemplateTitleInput' || t.id === 'adminTemplateBodyInput')) {
+        window.ADMIN_TEMPLATE_LAST_FIELD = t.id;
+      }
+    });
+
+    document.addEventListener('click', function(ev) {
+      var cur = ev && ev.target;
+      while (cur) {
+        var act = (cur.getAttribute && cur.getAttribute('data-action')) || (cur.dataset && cur.dataset.action) || '';
+        if (act) {
+          if (act === 'reload-admin-templates') {
+            loadAdminMessageTemplates(true);
+          } else if (act === 'open-admin-template') {
+            var k = (cur.getAttribute && cur.getAttribute('data-template-key')) || (cur.dataset && cur.dataset.templateKey) || '';
+            if (k) openAdminTemplateModal(k);
+          } else if (act === 'close-admin-template-modal') {
+            closeAdminTemplateModal();
+          } else if (act === 'insert-tmpl-placeholder') {
+            var p = (cur.getAttribute && cur.getAttribute('data-placeholder')) || (cur.dataset && cur.dataset.placeholder) || '';
+            if (p) insertAdminTemplatePlaceholder(p);
+          } else if (act === 'save-admin-template') {
+            saveAdminTemplateModal();
+          } else if (act === 'reset-admin-template') {
+            resetAdminTemplateModal();
+          }
+          return;
+        }
+        cur = cur.parentElement || null;
+      }
+    });
+  }
+
+  bindAdminTemplatesDelegation();
+</script>

@@ -1,0 +1,83 @@
+<!-- StaffDashboard.html: Staff Operational Dashboard & Aggregated Waste-Collection Rollup (v3.5.0) -->
+<div id="staffDashboardTab" class="hidden">
+  <div class="chem-prep-toolbar">
+    <div>
+      <h3 style="margin:0; color:#0f3d68; font-size:16px;">🧭 Staff Operational Dashboard</h3>
+      <div style="font-size:12px; color:#64748b; margin-top:2px;">
+        Daily overview of today's lab sessions, pending approvals, student clarifications, chemical prep workload, lab class blocks, and waste collection.
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <span id="staffDashDateBadge" class="badge-chip"></span>
+      <button type="button" class="btn btn-secondary btn-compact" onclick="openEquipmentConditionModal()">🔧 Equipment Condition</button>
+      <button type="button" class="btn btn-secondary btn-compact" data-action="refresh-staff-dashboard">🔄 Refresh</button>
+    </div>
+  </div>
+
+  <!-- Top KPI Strip -->
+  <div id="staffDashKpiStrip" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:12px 0;"></div>
+
+  <!-- Main Operational Queues -->
+  <div class="grid-2" style="gap:12px; margin-bottom:12px;">
+    <div class="review-section-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div class="review-sec-title" style="margin:0;">📅 Today's Bookings (by Period &amp; Room)</div>
+        <button type="button" class="btn btn-secondary btn-compact" data-action="dash-jump-tab" data-tab="calTab">Daily View &rarr;</button>
+      </div>
+      <div id="staffDashTodayBookings"></div>
+    </div>
+
+    <div class="review-section-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div class="review-sec-title" style="margin:0;">⏳ Pending Approvals (with Aging)</div>
+        <button type="button" class="btn btn-primary btn-compact" data-action="dash-jump-tab" data-tab="approveTab">Open Queue &rarr;</button>
+      </div>
+      <div id="staffDashPendingApprovals"></div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="gap:12px; margin-bottom:12px;">
+    <div class="review-section-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div class="review-sec-title" style="margin:0;">💬 Clarifications Awaiting Students</div>
+        <button type="button" class="btn btn-secondary btn-compact" data-action="dash-jump-tab" data-tab="logsTab">View Logs &rarr;</button>
+      </div>
+      <div id="staffDashClarifications"></div>
+    </div>
+
+    <div class="review-section-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div class="review-sec-title" style="margin:0;">🧪 Chemical Prep Tasks &amp; Today's Lab Class Blocks</div>
+        <button type="button" class="btn btn-secondary btn-compact" data-action="dash-jump-tab" data-tab="chemPrepTab">Chem Prep &rarr;</button>
+      </div>
+      <div id="staffDashChemAndBlocks"></div>
+    </div>
+  </div>
+
+  <!-- Applicant Summary Count Tile (Read-Only from Projects Directory, separated from booking-queue stats) -->
+  <div class="review-section-card" style="margin-bottom:12px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+      <div>
+        <div class="review-sec-title" style="margin:0;">🎓 Science Fair Applicant Summary (Workbook A Projects Directory)</div>
+        <div style="font-size:11.5px; color:#64748b;">Read-only project counts grouped by Approval state (isolated from booking-queue stats).</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-compact" data-action="dash-jump-tab" data-tab="projectsTab">Open All Projects &rarr;</button>
+    </div>
+    <div id="staffDashApplicantSummary" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"></div>
+  </div>
+
+  <!-- Aggregated Waste-Collection List (Task P3-4) -->
+  <div class="review-section-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+      <div>
+        <div class="review-sec-title" style="margin:0;">♻️ Aggregated Waste-Collection Rollup</div>
+        <div style="font-size:11.5px; color:#64748b;">Read-only rollup of Waste Disposal rows from active/approved bookings by date, room, and waste stream.</div>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" id="wasteRangeDailyBtn" class="btn btn-primary btn-compact" data-action="set-waste-range" data-range="DAILY">Daily (Today)</button>
+        <button type="button" id="wasteRangeWeeklyBtn" class="btn btn-secondary btn-compact" data-action="set-waste-range" data-range="WEEKLY">Weekly (7 Days)</button>
+      </div>
+    </div>
+    <div id="staffDashWasteRollup"></div>
+  </div>
+</div>

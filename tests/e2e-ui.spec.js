@@ -1,7 +1,7 @@
 /**
  * gworkspace-qa-suite: e2e-ui spec (tests/e2e-ui.spec.js)
- * Online E2E assertions for Science Fair Lab Booking Portal (v3.2.0a).
- * Includes read-only smoke suite (TC-ONLINE-01..07), Wed P8 (30min) concise checkbox modal check,
+ * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.6b).
+ * Includes read-only smoke suite (TC-ONLINE-01..11), Wed P8 (30min) concise checkbox modal check,
  * and opt-in Dummy: Test booking workflow suite (TC-BOOK-E2E-01..03) with pre-test cleanup.
  */
 const fs = require('fs');
@@ -18,20 +18,37 @@ if (test) {
   const mockBookings = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'mock-bookings.json'), 'utf8')
   );
+  const cfgSource = fs.readFileSync(path.resolve(__dirname, '..', 'App_Script', '00_Config.js'), 'utf8');
+  const expectedAppVersion = (cfgSource.match(/APP_VERSION:\s*'([^']+)'/) || [])[1] || 'v3.3.0a';
 
   function getAppFrame(page) {
     return page.frameLocator('#sandboxFrame').frameLocator('#userHtmlFrame');
   }
 
-  test('TC-ONLINE-01..07: Read-only Online E2E Smoke Suite (v3.2.0a)', async ({ page }) => {
+  test('TC-ONLINE-01..11: Read-only Online E2E Smoke & Onboarding Tutorial Suite', async ({ page }) => {
     test.skip(!targetUrl, 'WEBAPP_DEV_URL env var not set');
     await page.goto(targetUrl, { waitUntil: 'networkidle' });
     const app = getAppFrame(page);
 
+    // Dismiss auto-launched first-time tutorial if open during smoke check
+    const tutOverlay = app.locator('#onboarding-tutorial-overlay');
+    if (await tutOverlay.isVisible().catch(() => false)) {
+      await app.locator('.tutorial-skip-btn').click();
+      await expect(tutOverlay).toBeHidden();
+    }
+
     // TC-ONLINE-01: Header, Footer, Version & Badge
-    await expect(app.locator('#appVersionBadge')).toHaveText('v3.2.0a');
-    await expect(app.locator('#footerVersionBadge')).toHaveText('v3.2.0a');
+    await expect(app.locator('#appVersionBadge')).toHaveText(expectedAppVersion);
+    await expect(app.locator('#footerVersionBadge')).toHaveText(expectedAppVersion);
     await expect(app.locator('#weekGridContainer .week-day-col')).toHaveCount(5);
+
+    // TC-ONLINE-08: Circled ? Onboarding Guide opens Staff tour & Student Simulator switches to Student tour
+    await expect(app.locator('#btnOnboardingGuide')).toBeVisible();
+    await app.locator('#btnOnboardingGuide').click();
+    await expect(tutOverlay).toBeVisible();
+    await expect(app.locator('#tutorialTrackBadge')).toContainText('Staff');
+    await app.locator('.tutorial-skip-btn').click();
+    await expect(tutOverlay).toBeHidden();
 
     // TC-ONLINE-02: Weekly headers render unified "DDD, MMM-dd" format
     const weekHeadText = await app.locator('#weekGridContainer .week-day-head strong').first().innerText();
@@ -54,7 +71,7 @@ if (test) {
     expect(periodVals.some(t => t.includes('P5'))).toBeTruthy();
     expect(periodVals.some(t => t.includes('P6'))).toBeTruthy();
 
-    // TC-ONLINE-05: Admin Tabs (5-Col Approval Queue -> Review Modal, Booking Logs filters, Stats KPI cards)
+    // TC-ONLINE-05 & TC-ONLINE-11: Admin Tabs (5-Col Approval Queue -> Review Modal, Chemical Prep tab, Booking Logs filters, Stats KPI cards)
     await app.locator('#navApproveBtn').click();
     await expect(app.locator('#approveTab thead th')).toHaveCount(5);
     await expect(app.locator('#approveTab thead th').last()).toHaveText('Review & Action');
@@ -66,30 +83,61 @@ if (test) {
       expect(firstTeacherHeader).toBe('-- Select Teacher --');
       await app.locator('#reviewBookingModal button[onclick*="closeReviewBookingModal"]').first().click();
     }
+    await expect(app.locator('#navChemPrepBtn')).toBeVisible();
+    await app.locator('#navChemPrepBtn').click();
+    await expect(app.locator('#chemPrepTab')).toBeVisible();
     await app.locator('#navLogsBtn').click();
     await expect(app.locator('#logFilterProject')).toBeVisible();
     await expect(app.locator('#logFilterGrade')).toBeVisible();
     await expect(app.locator('#logFilterPeriod')).toBeVisible();
     await expect(app.locator('#logFilterStatus')).toBeVisible();
     await expect(app.locator('#logSortDate')).toBeVisible();
+    await expect(app.locator('#logStatusCountPills .filter-pill')).toHaveCount(6);
     await app.locator('#navStatsBtn').click();
     await expect(app.locator('#statsKpiGrid .kpi-card')).toHaveCount(4);
+    await expect(app.locator('#roomUtilChartBox')).toBeVisible();
+    await expect(app.locator('#topGearChartBox')).toBeVisible();
 
-    // TC-ONLINE-06: Student View Switcher & Restore
+    // TC-ONLINE-06, TC-ONLINE-09 & TC-ONLINE-11: Project Pill & Chemical Prep Role Visibility across Admin vs Viewing as Student Simulator
+    await expect(app.locator('#activeProjectBanner')).toBeHidden();
+    await expect(app.locator('#studentSimBanner')).toBeHidden();
     await app.locator('#userBadge').click();
+    await expect(app.locator('#studentSimBanner')).toBeVisible();
     await expect(app.locator('#navApproveBtn')).toBeHidden();
+    await expect(app.locator('#navChemPrepBtn')).toBeHidden();
     await expect(app.locator('#navLogsBtn')).toBeHidden();
+    await expect(app.locator('#activeProjectBanner')).toBeVisible();
+    await app.locator('#activeProjectBanner').click();
+    await expect(app.locator('#activeProjectDropdown')).toBeVisible();
+    const projOptCount = await app.locator('#activeProjectDropdown .project-pill-opt').count();
+    if (projOptCount > 1) {
+      await app.locator('#activeProjectDropdown .project-pill-opt').nth(1).click();
+    } else {
+      await app.locator('#activeProjectBanner').click();
+    }
+    await expect(app.locator('#activeProjectDropdown')).toBeHidden();
+
+    // Check My Bookings Count Pills + Book Again button if bookings exist
+    await app.locator('#navMyBookingsBtn').click();
+    await expect(app.locator('#myBookingsCountPills .filter-pill')).toHaveCount(5);
+
+    // Return to Staff Admin Mode
     await app.locator('#userBadge').click();
     await expect(app.locator('#navApproveBtn')).toBeVisible();
+    await expect(app.locator('#navChemPrepBtn')).toBeVisible();
     await expect(app.locator('#navLogsBtn')).toBeVisible();
+    await expect(app.locator('#activeProjectBanner')).toBeHidden();
 
-    // TC-ONLINE-07: Stealth Admin Gateway via Enter Key
+    // TC-ONLINE-07 & TC-ONLINE-10: Stealth Admin Gateway via Enter Key + Internal Sheet Health Audit
     if (adminPin) {
       await app.locator('#devSignature').click();
       await app.locator('#stealthPinInput').fill(adminPin);
       await app.locator('#stealthPinInput').press('Enter');
-      await expect(app.locator('#stealthAppVersion')).toHaveText('v3.2.0a');
+      await expect(app.locator('#stealthAppVersion')).toHaveText(expectedAppVersion);
       await expect(app.locator('#stealthEcosystemLinks a').first()).toBeVisible();
+      await app.locator('#runAuditBtn').click();
+      await expect(app.locator('#stealthAuditResultBox')).toBeVisible({ timeout: 25000 });
+      await app.locator('#stealthAdminModal button:has-text("✕")').click();
     }
   });
 
@@ -118,6 +166,11 @@ if (test) {
       if (typeof loadInitialData === 'function') loadInitialData();
     });
     await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });
+    const e2eTutOverlay = app.locator('#onboarding-tutorial-overlay');
+    if (await e2eTutOverlay.isVisible().catch(() => false)) {
+      await app.locator('.tutorial-skip-btn').click();
+      await expect(e2eTutOverlay).toBeHidden();
+    }
 
     const badgeText = await app.locator('#userBadge').innerText();
     if (badgeText.includes('⇄') && !badgeText.includes('Viewing as Student')) {
@@ -182,16 +235,27 @@ if (test) {
             chName = liveChemNames[0];
           }
           await row.locator('.ch-name').fill(chName);
-          await row.locator('.ch-state').selectOption(ch.state);
+          if (await row.locator('.ch-state').isEnabled().catch(() => false)) {
+            await row.locator('.ch-state').selectOption(ch.state);
+          }
           if (ch.state === 'Liquid') {
-            await row.locator('.ch-conc').fill(ch.concentration || '1M');
+            const structConcNum = row.locator('.ch-conc-num');
+            const textConc = row.locator('.ch-conc');
+            if (await structConcNum.isVisible().catch(() => false)) {
+              const concNumMatch = String(ch.concentration || '').match(/(\d+(?:\.\d+)?)/);
+              await structConcNum.fill(concNumMatch ? concNumMatch[1] : '0.1');
+            } else if (await textConc.isVisible().catch(() => false)) {
+              await textConc.fill(ch.concentration || '1M');
+            }
           }
           await row.locator('.ch-qty').fill(String(ch.qty));
         }
       }
 
       await app.locator('#procedureField').fill(booking.procedure);
-      await app.locator('#wasteField').fill(booking.wasteDisposal);
+      await app.locator('#wasteBody .waste-item-inp').first().fill(booking.wasteDisposal || 'General waste');
+      await app.locator('#wasteBody .waste-treat-inp').first().fill('None');
+      await app.locator('#wasteBody .waste-disp-inp').first().fill('General lab trash');
       await app.locator('#notesField').fill(booking.notes);
 
       await app.locator('#submitBtn').click();

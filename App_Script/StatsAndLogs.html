@@ -1,4 +1,4 @@
-<!-- StatsAndLogs.html: Tab 7 - Usage Analytics & Statistics Dashboard -->
+<!-- StatsAndLogs.html: Tab 7 - Usage Analytics, Room Utilization, Chemical Prep Telemetry & Statistics Dashboard (v3.3.7a) -->
 <div id="statsTab" class="hidden">
   <div class="grid-4" id="statsKpiGrid"></div>
 
@@ -13,8 +13,46 @@
     </div>
   </div>
 
+  <div class="grid-2">
+    <div class="chart-panel">
+      <h3 style="margin:0 0 12px 0; color:#0f3d68; font-size:15px;">Lab Room Utilization (Bookings &amp; Blocks)</h3>
+      <div id="roomUtilChartBox"></div>
+    </div>
+    <div class="chart-panel">
+      <h3 style="margin:0 0 12px 0; color:#0f3d68; font-size:15px;">Top 5 Requested Equipment &amp; Chemicals</h3>
+      <div id="topGearChartBox"></div>
+    </div>
+  </div>
+
   <div class="chart-panel" style="margin-bottom:18px;">
     <h3 style="margin:0 0 12px 0; color:#0f3d68; font-size:15px;">Project Booking Frequency (Most Active Student Projects)</h3>
     <div id="projectFreqChartBox"></div>
+  </div>
+
+  <div class="chart-panel" id="chemPrepStatsPanel" style="margin-bottom:18px;">
+    <h3 style="margin:0 0 12px 0; color:#0f3d68; font-size:15px;">🧪 Chemical Preparation Batches &amp; Remaining Surplus</h3>
+    <div id="chemPrepStatsBox"></div>
+  </div>
+
+  <!-- P4-5: Weekly Utilization & Approval Performance Report (Weekly Scope Only) -->
+  <div class="chart-panel" id="weeklyReportPanel" style="margin-bottom:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <h3 style="margin:0; color:#0f3d68; font-size:15px;">📊 Weekly Utilization &amp; Approval Performance Report</h3>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="weeklyReportWeekStart" style="font-size:12px; font-weight:700;">Week of (Monday):</label>
+        <input type="date" id="weeklyReportWeekStart" style="min-height:36px;">
+        <button type="button" class="btn btn-secondary btn-compact" onclick="loadWeeklyReportView()">Load Weekly Report</button>
+      </div>
+    </div>
+    <div id="weeklyReportBox" style="font-size:12.5px; color:#64748b;">Click "Load Weekly Report" to compute weekly room/project utilization, pending aging, review time, and clarification rounds.</div>
+  </div>
+
+  <!-- P4-6: Staff/Admin System Health Dashboard -->
+  <div class="chart-panel" id="systemHealthPanel" style="margin-bottom:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <h3 style="margin:0; color:#0f3d68; font-size:15px;">🩺 System Health Dashboard</h3>
+      <button type="button" class="btn btn-secondary btn-compact" onclick="loadSystemHealthView()">🔄 Check Health</button>
+    </div>
+    <div id="systemHealthBox" style="font-size:12.5px; color:#64748b;">Click "Check Health" to inspect schema integrity, Outbox queue, active triggers, cache status, and active version.</div>
   </div>
 </div>

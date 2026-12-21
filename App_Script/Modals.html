@@ -12,7 +12,7 @@
 </div>
 
 <!-- 1. Slot Detail Modal -->
-<div id="slotDetailModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeSlotModal()">
+<div id="slotDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle" onclick="if(event.target===this) closeSlotModal()">
   <div class="modal-box">
     <div class="modal-header">
       <h3 id="modalTitle" style="margin:0; color:#0f3d68; font-size:16px;">Booking Details</h3>
@@ -23,7 +23,7 @@
 </div>
 
 <!-- 1b. Booking Submitted Result Modal (iPadOS Safari Popup-Safe) -->
-<div id="bookingResultModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeBookingResultModal()">
+<div id="bookingResultModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resultModalTitle" onclick="if(event.target===this) closeBookingResultModal()">
   <div class="modal-box" style="border-top:4px solid #16a34a; max-width:520px;">
     <div class="modal-header">
       <h3 id="resultModalTitle" style="margin:0; color:#166534; font-size:16px;">✅ Booking Submitted</h3>
@@ -38,7 +38,7 @@
 </div>
 
 <!-- 1c. Wednesday P8 (30min) Confirmation Modal -->
-<div id="wedP8ConfirmModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeWedP8ConfirmModal()">
+<div id="wedP8ConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wedP8ModalTitle" onclick="if(event.target===this) closeWedP8ConfirmModal()">
   <div class="modal-box" style="border-top:4px solid #d97706; max-width:460px;">
     <div class="modal-header">
       <h3 style="margin:0; color:#9a3412; font-size:16px;">⏱️ Wed P8 (30 Minutes)</h3>
@@ -59,7 +59,7 @@
 </div>
 
 <!-- 1d. Staff Review Booking Form Modal (Launched from Approval Queue) -->
-<div id="reviewBookingModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeReviewBookingModal()">
+<div id="reviewBookingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="revModalTitle">
   <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:920px;">
     <div class="modal-header">
       <div>
@@ -74,6 +74,10 @@
 
     <input type="hidden" id="revRowNum">
     <div id="revMetaGrid" class="review-meta-grid"></div>
+    <div id="revSourceContextBox" class="hidden" style="background:#eff6ff; border:1px solid #93c5fd; border-left:4px solid #2563eb; border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:12.5px; color:#1e3a8a;"></div>
+    <div id="revFernNoteBox" class="hidden" style="background:#fef3c7; border:1px solid #f59e0b; border-left:4px solid #d97706; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:12.5px; color:#92400e;">
+      <strong>⚠️ Availability Check:</strong> Includes <b>Autoclave / Incubator</b> — check availability with <b>Ms. Fern</b>.
+    </div>
 
     <div class="review-section-card" style="background:#f8fafc;">
       <div class="grid-2" style="margin-bottom:0;">
@@ -82,26 +86,44 @@
           <div id="revRoomRadios" class="radio-pill-group"></div>
         </div>
         <div>
-          <label style="margin-bottom:6px;">Assign Supervisor * <span style="font-weight:400; color:#64748b; font-size:11.5px;">(# = active in slot)</span></label>
+          <label style="margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+            <span>Assign Supervisor * <span style="font-weight:400; color:#64748b; font-size:11.5px;">(# = active in slot)</span></span>
+            <button type="button" id="btnAutoSuggestSup" class="btn btn-secondary btn-compact" data-action="auto-suggest-supervisor" style="font-size:11px; padding:2px 8px; min-height:26px;">✨ Auto-Suggest</button>
+          </label>
           <div id="revSupRadios" class="radio-pill-group"></div>
           <div id="revSupTeacherWrap" class="hidden" style="margin-top:8px;">
-            <select id="revSupTeacher"></select>
+            <select id="revSupTeacher" onchange="onReviewSupTeacherChange()"></select>
+          </div>
+          <div id="revSupConflictWarn" class="hidden" style="margin-top:6px; font-size:11.5px; color:#b91c1c; font-weight:700;"></div>
+          <div style="margin-top:10px;">
+            <label style="font-size:11.5px; font-weight:600; color:#334155; margin-bottom:6px; display:block;">Assign Prep <span style="font-weight:400; color:#64748b;">(defaults to Supervisor — click again to deselect)</span></label>
+            <div id="revPrepRadios" class="radio-pill-group"></div>
+            <div id="revPrepTeacherWrap" class="hidden" style="margin-top:8px;">
+              <select id="revPrepTeacher" onchange="onReviewPrepTeacherChange()"></select>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
-    <label style="font-size:13px; color:#0f3d68; margin-top:10px;">Requesting Equipment</label>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;">
+      <label style="font-size:13px; color:#0f3d68; margin:0;">Requesting Equipment</label>
+      <div style="display:flex; gap:8px; font-size:11.5px; flex-wrap:wrap;">
+        <span class="rev-legend-chip" style="background:#dcfce7; color:#15803d; border:1px solid #86efac;">&#9632; Lab can provide (Listed)</span>
+        <span class="rev-legend-chip" style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d;">&#9632; Unlisted in Inventory (Check Stock)</span>
+        <span class="rev-legend-chip" style="background:#fce7f3; color:#dc2626; border:1px solid #f9a8d4;">&#9632; Student must bring their own (incl. Distilled water)</span>
+      </div>
+    </div>
     <div class="table-responsive">
       <table class="edit-items-mini-table">
         <thead>
           <tr>
             <th style="width:13%;">From Lab?</th>
-            <th style="width:27%;">Item Name</th>
-            <th style="width:8%;">Qty</th>
-            <th style="width:18%;">Approval</th>
-            <th style="width:20%;">Comments</th>
-            <th class="rev-clarify-col hidden" style="width:14%;">Clarify?</th>
+            <th style="width:24%;">Item Name</th>
+            <th style="width:7%;">Qty</th>
+            <th style="width:26%;">Does the lab have? &bull; Approval</th>
+            <th style="width:17%;">Comments</th>
+            <th class="rev-clarify-col hidden" style="width:13%;">Clarify?</th>
           </tr>
         </thead>
         <tbody id="revEquipBody"></tbody>
@@ -113,12 +135,12 @@
       <table class="edit-items-mini-table">
         <thead>
           <tr>
-            <th style="width:12%;">From Lab?</th>
-            <th style="width:22%;">Chemical</th>
-            <th style="width:16%;">State / Conc</th>
-            <th style="width:10%;">Qty</th>
-            <th style="width:16%;">Approval</th>
-            <th style="width:14%;">Comments</th>
+            <th style="width:11%;">From Lab?</th>
+            <th style="width:19%;">Chemical</th>
+            <th style="width:17%;">State / Conc (TALT Check)</th>
+            <th style="width:9%;">Qty</th>
+            <th style="width:22%;">Does the lab have? &bull; Approval</th>
+            <th style="width:12%;">Comments</th>
             <th class="rev-clarify-col hidden" style="width:10%;">Clarify?</th>
           </tr>
         </thead>
@@ -132,7 +154,7 @@
         <div id="revProcedureText" class="review-sec-body">-</div>
         <div id="revClarifyProcWrap" class="rev-clarify-panel hidden">
           <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_proc" onchange="toggleReviewClarifyInput('proc')"> Need Clarify</label>
-          <input type="text" id="revClarQ_proc" class="hidden" placeholder="Question about procedure...">
+          <textarea id="revClarQ_proc" class="rev-clar-q hidden" rows="2" placeholder="Question about procedure... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
         </div>
       </div>
       <div class="review-section-card">
@@ -140,7 +162,7 @@
         <div id="revWasteText" class="review-sec-body">-</div>
         <div id="revClarifyWasteWrap" class="rev-clarify-panel hidden">
           <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_waste" onchange="toggleReviewClarifyInput('waste')"> Need Clarify</label>
-          <input type="text" id="revClarQ_waste" class="hidden" placeholder="Question about waste plan...">
+          <textarea id="revClarQ_waste" class="rev-clar-q hidden" rows="2" placeholder="Question about waste plan... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
         </div>
       </div>
       <div class="review-section-card">
@@ -148,7 +170,7 @@
         <div id="revNotesText" class="review-sec-body">-</div>
         <div id="revClarifyNotesWrap" class="rev-clarify-panel hidden">
           <label class="rev-clarify-check-label"><input type="checkbox" id="revClarCheck_notes" onchange="toggleReviewClarifyInput('notes')"> Need Clarify</label>
-          <input type="text" id="revClarQ_notes" class="hidden" placeholder="Question about notes...">
+          <textarea id="revClarQ_notes" class="rev-clar-q hidden" rows="2" placeholder="Question about notes... (Ctrl+Enter for new line)" onkeydown="handleClarifyTextareaKeydown(event)"></textarea>
         </div>
       </div>
     </div>
@@ -190,7 +212,7 @@
 </div>
 
 <!-- 1e. Staff Edit Booking Modal (Launched from Booking Logs) -->
-<div id="editBookingModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeEditBookingModal()">
+<div id="editBookingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
   <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:740px;">
     <div class="modal-header">
       <div>
@@ -212,6 +234,7 @@
           <option value="APPROVED">APPROVED</option>
           <option value="NEEDS CLARIFICATION">NEEDS CLARIFICATION</option>
           <option value="REJECTED">REJECTED</option>
+          <option value="EXPIRED">EXPIRED</option>
           <option value="UNAVAILABLE (Lab Class)">UNAVAILABLE (Lab Class)</option>
         </select>
       </div>
@@ -223,6 +246,10 @@
         <label>Assigned Supervisor</label>
         <select id="editBookingSup"></select>
       </div>
+    </div>
+    <div style="margin-bottom:8px;">
+      <label for="editBookingPrep">Assigned Prep <span style="font-weight:400; color:#64748b; font-size:11.5px;">(optional — leave blank to match Supervisor)</span></label>
+      <select id="editBookingPrep" style="width:100%;"></select>
     </div>
 
     <label style="font-size:13px; color:#0f3d68; margin-top:6px;">Equipment</label>
@@ -262,6 +289,11 @@
     <label>Staff Feedback / Remark</label>
     <textarea id="editBookingFeedback" rows="2" placeholder="Feedback (required if Clarify or Reject)..."></textarea>
 
+    <div style="margin-top:10px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px;">
+      <label style="margin:0 0 4px 0; color:#991b1b; font-size:12px;">🔐 Admin Password Required to Save Log Edits *</label>
+      <input type="password" id="editBookingAdminPin" placeholder="Enter Admin PIN to authorize Booking Log edit" style="margin-bottom:0;">
+    </div>
+
     <div id="editFooterDefault" style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
       <button type="button" class="btn btn-secondary" onclick="closeEditBookingModal()">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="promptEditBookingEmailChoice()">Save Changes</button>
@@ -278,8 +310,112 @@
   </div>
 </div>
 
+<!-- 1e-2. Manage Booked Lab Class Slot Modal (View / Edit / Release BLK-* Slots) -->
+<div id="labClassManageModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="blkManageTitle">
+  <div class="modal-box" style="border-top:4px solid #7c3aed; max-width:760px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="manageBlkModalTitle" style="margin:0; color:#0f3d68; font-size:16px;">🏫 Manage Lab Class Slot</h3>
+        <div id="manageBlkModalSub" style="font-size:12px; color:#64748b; margin-top:2px;">-</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeLabClassManageModal()">Close</button>
+    </div>
+
+    <input type="hidden" id="manageBlkRowNum">
+
+    <label>Lab Class / Event Title *</label>
+    <input type="text" id="manageBlkTitle" placeholder="e.g., Gen.Bio Osmosis Lab">
+
+    <label style="margin-top:10px; display:block;">Subject</label>
+    <select id="manageBlkSubject">
+      <option value="">-- Select Subject --</option>
+    </select>
+
+    <div class="grid-2" style="margin-top:10px;">
+      <div>
+        <label>Date *</label>
+        <select id="manageBlkDate"></select>
+      </div>
+      <div>
+        <label>Period *</label>
+        <select id="manageBlkPeriod" onchange="syncManageBlkP8CapacityUI()">
+          <option value="P4">P4</option>
+          <option value="P5">P5</option>
+          <option value="P6">P6</option>
+          <option value="P8">P8</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="manageBlkP8CapWrap" class="hidden" style="margin-top:10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 12px;">
+      <label style="margin:0 0 4px 0; color:#1e40af; font-size:12.5px;">Period 8 Partial Blocking (SciFair Open Slots)</label>
+      <select id="manageBlkOpenSlots" onchange="syncManageBlkP8CapacityUI()">
+        <option value="0">Full Block (0 open — entire room blocked)</option>
+        <option value="1">Partial Block (1 open — e.g. setup left for next-day P1)</option>
+        <option value="2">Partial Block (2 open — 1 bench occupied)</option>
+      </select>
+      <div style="font-size:11.5px; color:#3b82f6; margin-top:4px;">Applies to P8 / P8 (30min) only. Partial P8 setup blocks have no TALT supervision.</div>
+    </div>
+
+    <div class="grid-2" style="margin-top:10px;">
+      <div>
+        <label>Lab Room *</label>
+        <select id="manageBlkRoom"></select>
+      </div>
+      <div>
+        <label>Assigned Supervisor</label>
+        <select id="manageBlkSup"></select>
+        <div id="manageBlkSupNote" class="hidden" style="font-size:11px; color:#64748b; margin-top:3px;">Partial P8 setup has no TALT supervision.</div>
+      </div>
+    </div>
+
+    <label style="margin-top:12px; color:#0f3d68; display:block;">Occupied Equipment (Deducts from Slot Stock)</label>
+    <div class="table-responsive" style="margin-bottom:8px;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:62%;">Equipment Name</th>
+            <th style="width:26%;">Qty Occupied</th>
+            <th style="width:12%;"></th>
+          </tr>
+        </thead>
+        <tbody id="manageBlkEquipBody"></tbody>
+      </table>
+    </div>
+    <button type="button" class="btn btn-secondary" onclick="addManageBlkEquipRow()" style="margin-bottom:12px;">+ Add Occupied Equipment</button>
+
+    <label>Remark</label>
+    <input type="text" id="manageBlkRemark" placeholder="Class section, teacher, or setup notes...">
+
+    <div style="margin-top:16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button type="button" id="manageBlkReleaseBtn" class="btn btn-danger" onclick="releaseLabClassFromModal()">🔓 Release / Unblock Slot</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" onclick="closeLabClassManageModal()">Cancel</button>
+        <button type="button" id="manageBlkSaveBtn" class="btn btn-primary" onclick="saveLabClassBlockChanges()">💾 Save Changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 1f. Booking Request Receipt Modal (Launched from Chemical Prep without leaving tab) -->
+<div id="chemPrepReceiptModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prepReceiptTitle" onclick="if(event.target===this) closeChemPrepReceiptModal()">
+  <div class="modal-box" style="border-top:4px solid #0284c7; max-width:760px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="prepReceiptTitle" style="margin:0; color:#0f3d68; font-size:16px;">🧾 Booking Request Receipt</h3>
+        <div id="prepReceiptSub" style="font-size:12px; color:#64748b; margin-top:2px;">-</div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <a id="prepReceiptDocLink" href="#" target="_blank" rel="noopener noreferrer" onclick="return openDocSmart(event, this)" class="btn btn-secondary" style="text-decoration:none;">Open Doc &rarr;</a>
+        <button type="button" class="btn btn-secondary" onclick="closeChemPrepReceiptModal()">Close</button>
+      </div>
+    </div>
+    <div id="prepReceiptBody" style="font-size:13px; color:#1e293b;"></div>
+  </div>
+</div>
+
 <!-- 2. Stealth Developer Admin Gateway Modal (Ctrl+Shift+Q or Developer Signature) -->
-<div id="stealthAdminModal" class="modal-backdrop hidden" onclick="if(event.target===this) closeStealthModal()">
+<div id="stealthAdminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stealthModalTitle" onclick="if(event.target===this) closeStealthModal()">
   <div class="modal-box" style="border-top:4px solid #10b981; max-width:540px;">
     <div class="modal-header">
       <h3 style="margin:0; color:#0f3d68; font-size:16px; display:flex; align-items:center; gap:8px;">
@@ -310,20 +446,56 @@
       <!-- Quick Operational Actions -->
       <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
         <button type="button" id="flushCacheBtn" class="btn btn-secondary" onclick="flushAdminCacheFromModal()" style="justify-content:center; background:#0f3d68;">⚡ Flush RAM Cache &amp; Re-Sync Config</button>
+        <button type="button" id="runAuditBtn" class="btn btn-secondary" onclick="runInternalSheetAuditFromStealth()" style="justify-content:center; background:#0369a1;">🔍 Run Internal Sheet Health Audit</button>
         <button type="button" class="btn btn-secondary" onclick="triggerClientRefresh()" style="justify-content:center;">🔄 Force Reload Client App State</button>
         <button type="button" class="btn btn-secondary" onclick="toggleViewMode(); closeStealthModal();" style="justify-content:center;">👁️ Toggle View Simulator (Staff ⇄ Student)</button>
+        <button type="button" id="resetTutorialBtn" class="btn btn-secondary" onclick="resetMyTutorialFromStealth()" style="justify-content:center;">🎓 Reset My Onboarding Tutorial</button>
+        <button type="button" id="testGChatBtn" class="btn btn-secondary" onclick="testGChatWebhookFromModal()" style="justify-content:center;">💬 Test GChat Webhook</button>
       </div>
 
-      <!-- Google Chat Space Webhook Controls -->
-      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <strong style="color:#0f3d68;">💬 TALT Google Chat Webhook</strong>
-          <span id="stealthGChatStatus" style="font-weight:700; color:#64748b;">Checking...</span>
+      <!-- Self-Contained Workbook Health Audit Summary (Student <-> Backend Workbooks only) -->
+      <div id="stealthAuditResultBox" class="hidden" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px;"></div>
+
+      <!-- Stealth Admin Data Export / Import (Native Portal Pill Design) -->
+      <div class="review-section-card" style="margin-bottom:14px; background:#f8fafc;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div class="review-sec-title" style="margin:0;">Data Export (Individual JSON)</div>
+          <div style="display:flex; gap:10px; font-size:11.5px;">
+            <button type="button" class="stealth-link-btn" onclick="toggleAllStealthExportCategories(true)">Select All</button>
+            <button type="button" class="stealth-link-btn" onclick="toggleAllStealthExportCategories(false)">Clear</button>
+          </div>
         </div>
-        <input type="url" id="stealthGChatWebhookInput" placeholder="https://chat.googleapis.com/v1/spaces/.../messages?key=...&token=..." style="margin-bottom:8px; font-size:12px;">
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="saveGChatBtn" class="btn btn-primary" onclick="saveGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Save Webhook</button>
-          <button type="button" id="testGChatBtn" class="btn btn-secondary" onclick="testGChatWebhookFromModal()" style="flex:1; justify-content:center; padding:6px 10px; font-size:12px;">Send Test Ping</button>
+        <div id="stealthExportCategoryList" class="stealth-pill-group">
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="student_bookings"><span>Student Bookings</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="lab_classes"><span>Block Lab Classes</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="chemical_prep"><span>Chemical Prep Log</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="audit_logs"><span>Audit Logs</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="inventory"><span>Lab Inventory</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="projects"><span>Projects Roster</span></label>
+          <label class="stealth-pill"><input type="checkbox" class="stealth-exp-chk" value="schedule_temp"><span>Schedule Temp</span></label>
+        </div>
+        <button type="button" id="stealthExportBtn" class="btn btn-primary btn-compact" onclick="exportSelectedStealthCategories()" style="width:100%; justify-content:center; margin-top:10px;">Export Selected (.json)</button>
+
+        <div style="border-top:1px solid #e2e8f0; margin-top:12px; padding-top:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <div class="review-sec-title" style="margin:0;">Import Missing Records</div>
+            <span style="font-size:11px; color:#15803d; font-weight:600;">Append-only &bull; Never overwrites</span>
+          </div>
+          <select id="stealthImportCategory" style="margin-bottom:8px; font-size:12.5px;">
+            <option value="student_bookings">Student Bookings</option>
+            <option value="lab_classes">Block Lab Classes</option>
+            <option value="chemical_prep">Chemical Prep Log</option>
+            <option value="audit_logs">Audit Logs</option>
+            <option value="inventory">Lab Inventory</option>
+            <option value="projects">Projects Roster</option>
+            <option value="schedule_temp">Schedule Temp Dates</option>
+          </select>
+          <input type="file" id="stealthImportFile" class="stealth-file-input" accept=".json,application/json">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <button type="button" id="stealthImportPreviewBtn" class="btn btn-secondary btn-compact" onclick="previewStealthJsonImport()" style="flex:1; justify-content:center;">Preview Import</button>
+            <button type="button" id="stealthImportCommitBtn" class="btn btn-success btn-compact hidden" onclick="commitStealthJsonImport()" style="flex:1; justify-content:center;">Confirm Import</button>
+          </div>
+          <div id="stealthImportPreviewBox" class="hidden" style="margin-top:8px; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:12px;"></div>
         </div>
       </div>
 
@@ -335,3 +507,108 @@
     </div>
   </div>
 </div>
+
+<!-- 3. Interactive Guided Spotlight Onboarding Tutorial Overlay (v3.3.0a) -->
+<div id="onboarding-tutorial-overlay" class="tutorial-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tutorialStepTitle">
+  <div class="tutorial-click-catcher" onclick="closeGuidedTutorial(true, 'SKIPPED')" title="Click backdrop to exit tutorial"></div>
+  <div id="tutorial-spotlight-rect" class="tutorial-spotlight-rect"></div>
+  <div id="tutorial-hud-card" class="tutorial-hud-card">
+    <div class="tutorial-hud-header">
+      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+        <span id="tutorialTrackBadge" class="tutorial-track-pill">Student Guide</span>
+        <span id="tutorialStepCounter" class="tutorial-step-counter">Step 1 of 6</span>
+      </div>
+      <button type="button" class="tutorial-close-btn" onclick="closeGuidedTutorial(true, 'SKIPPED')" aria-label="Skip and close tutorial" title="Close Tutorial">&times;</button>
+    </div>
+
+    <div id="tutorial-content-box" class="tutorial-content-box">
+      <h3 id="tutorialStepTitle" class="tutorial-step-title">Loading Tutorial...</h3>
+      <p id="tutorialStepDescription" class="tutorial-step-desc"></p>
+      <div id="tutorialTipBox" class="tutorial-tip-box">
+        <span aria-hidden="true" style="flex-shrink:0;">💡</span>
+        <span id="tutorialStepTip"></span>
+      </div>
+    </div>
+
+    <div class="tutorial-hud-footer">
+      <button type="button" class="tutorial-skip-btn" onclick="closeGuidedTutorial(true, 'SKIPPED')">Skip Tour</button>
+      <div id="tutorialDotsContainer" class="tutorial-dots"></div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" id="btnTutorialPrev" class="btn btn-secondary btn-compact" onclick="prevTutorialStep()" disabled>&larr; Back</button>
+        <button type="button" id="btnTutorialNext" class="btn btn-primary btn-compact" onclick="nextTutorialStep()">Next &rarr;</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. In-App Pop-Up Alert & Confirm Dialog Modal (Replaces native OS alert() / confirm() boxes) -->
+<div id="appDialogModal" class="modal-backdrop hidden" style="z-index:2500;" role="alertdialog" aria-modal="true" aria-labelledby="appDialogTitle">
+  <div class="modal-box" id="appDialogBox" style="max-width:460px; border-top:4px solid #0f3d68;">
+    <div class="modal-header">
+      <h3 id="appDialogTitle" style="margin:0; color:#0f3d68; font-size:16px;">Notice</h3>
+      <button type="button" class="btn btn-secondary" onclick="resolveAppDialog(false)">✕</button>
+    </div>
+    <div id="appDialogBody" style="font-size:13.5px; line-height:1.55; color:#334155; white-space:pre-line;"></div>
+    <div style="margin-top:18px; display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+      <button type="button" id="appDialogCancelBtn" class="btn btn-secondary hidden" onclick="resolveAppDialog(false)">Cancel</button>
+      <button type="button" id="appDialogOkBtn" class="btn btn-primary" onclick="resolveAppDialog(true)">OK</button>
+    </div>
+  </div>
+</div>
+
+<!-- 5. Non-Blocking Glassmorphic Toast Notifications Container (v3.3.0b) -->
+<!-- Staff-only Equipment Condition Modal (v3.6.1a T4) -->
+<div id="equipmentConditionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="equipCondModalTitle" onclick="if(event.target===this) closeEquipmentConditionModal()">
+  <div class="modal-box" style="border-top:4px solid #0f3d68; max-width:560px;">
+    <div class="modal-header">
+      <div>
+        <h3 id="equipCondModalTitle" style="margin:0; color:#0f3d68; font-size:16px;">&#128295; Equipment Condition</h3>
+        <div style="font-size:12px; color:#64748b; margin-top:2px;">Update maintenance status for equipment items only (not chemicals).</div>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeEquipmentConditionModal()">Close</button>
+    </div>
+    <div style="margin-top:10px; display:grid; gap:10px;">
+      <div>
+        <label for="equipCondItemSelect" style="font-size:12.5px; font-weight:600; color:#334155;">Equipment Item *</label>
+        <select id="equipCondItemSelect" style="width:100%;" onchange="onEquipmentConditionItemChange()"></select>
+      </div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div>
+          <label for="equipCondStatus" style="font-size:12.5px; font-weight:600; color:#334155;">Condition Status *</label>
+          <select id="equipCondStatus" style="width:100%;">
+            <option value="Available">Available</option>
+            <option value="Under Maintenance">Under Maintenance</option>
+            <option value="Damaged">Damaged</option>
+            <option value="Missing">Missing</option>
+          </select>
+        </div>
+        <div>
+          <label for="equipCondUnavailQty" style="font-size:12.5px; font-weight:600; color:#334155;">Unavailable Qty</label>
+          <input type="number" id="equipCondUnavailQty" min="0" step="1" value="0" style="width:100%;">
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div>
+          <label for="equipCondMaintStart" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance Start Date</label>
+          <input type="date" id="equipCondMaintStart" style="width:100%;">
+        </div>
+        <div>
+          <label for="equipCondMaintEnd" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance End Date</label>
+          <input type="date" id="equipCondMaintEnd" style="width:100%;">
+        </div>
+      </div>
+      <div style="font-size:11px; color:#64748b; margin-top:-4px;">Optional date-only window. Leave blank to apply condition/unavailable qty to all dates.</div>
+      <div>
+        <label for="equipCondNotes" style="font-size:12.5px; font-weight:600; color:#334155;">Maintenance Notes</label>
+        <textarea id="equipCondNotes" rows="3" maxlength="1000" placeholder="Optional repair details, missing parts, or inspection notes..."></textarea>
+      </div>
+      <div id="equipCondMetaHint" style="font-size:11.5px; color:#64748b;"></div>
+    </div>
+    <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-secondary" onclick="closeEquipmentConditionModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btnSaveEquipCond" onclick="saveEquipmentCondition()">Save Condition</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
