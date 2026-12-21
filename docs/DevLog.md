@@ -1,6 +1,13 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.6.2`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.0a`.
+
+---
+
+## 2026-12-22 — `v3.7.0a`: Phase B Draft — UX Overhaul Pass 1 (Shell, Grouped Nav, CSS Tokens, Modals, iPad & Ack Pill `👌`)
+- **CSS Architecture & Contrast (B1):** Centralized `:root` color and z-index tokens (`--z-popover: 900`..`--z-toast: 3200`) and all 12 previously undefined utility classes in `Styles.html`, migrating `ProjectsDirectory.html`'s inline `<style>` block out into `Styles.html` with zero `<style>` tags left in partial templates. Unified My Bookings badges onto `.status-tag.st-*` and darkened low-contrast tokens (`#047857`, `#64748b`, `#0f766e`) plus `prefers-reduced-motion`.
+- **Zero-Regression Grouped Navigation (B2):** Used a CSS `.nav-group-flat` (`display: contents`) toggle in `Header.html` + `applyRoleUIState()` so Student (4 flat tabs) and Teacher/HoD Observer (5 flat read-only views) keep identical flat tab layouts while Staff/Admin get single-row grouped dropdowns (`Calendar ▾`, `Logs & Blocks ▾`, `Directory & Stats ▾`, `Admin ▾`) without duplicating any of the 13 `nav*Btn` IDs or 4 badge spans.
+- **Sticky Modals, Focus-Restore, iPad Touch & `👌` Ack Pills (B3):** Pinned `.modal-header` and staff action footers sticky inside `.modal-box`, simplified `#editBookingModal` to a single-step diff-email checkbox + `Save Changes`, made Review modal Prep override explicit with `"Same as Supervisor"` / `"Custom Prep Override"` + `"Reset to Supervisor"` + compact ack badges, auto-disabled `#equipCondUnavailQty` for unusable equipment statuses, aligned all 3 `aria-labelledby` mismatches (`wedP8ModalTitle`, `manageBlkModalTitle`, `stealthModalTitle`), added `openModalEl()`/`closeModalEl()` focus-restore stack + complete `Escape`/click-outside coverage, wrapped `#blockWeekGrid` in `.week-grid-scroll` (`grid-template-rows: auto`), expanded `44×44px` targets to `max-width: 1024px` / `pointer: coarse`, and standardized acknowledged TALT pills to show `👌` right after the staff name across Slot Detail, Booking Logs, Staff Dashboard, and Review Modal.
 
 ---
 

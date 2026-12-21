@@ -392,6 +392,37 @@
     }
   }
 
+  function updateReviewPrepModeBadge() {
+    var badge = document.getElementById('revPrepModeBadge');
+    var resetBtn = document.getElementById('revPrepResetBtn');
+    if (badge) {
+      if (REVIEW_PREP_MANUALLY_SET) {
+        badge.textContent = 'Custom Prep Override';
+        if (badge.style) {
+          badge.style.background = '#fef3c7';
+          badge.style.color = '#92400e';
+          badge.style.borderColor = '#fcd34d';
+        }
+      } else {
+        badge.textContent = 'Same as Supervisor';
+        if (badge.style) {
+          badge.style.background = '#eff6ff';
+          badge.style.color = '#1e40af';
+          badge.style.borderColor = '#bfdbfe';
+        }
+      }
+    }
+    if (resetBtn && resetBtn.classList) {
+      resetBtn.classList.toggle('hidden', !REVIEW_PREP_MANUALLY_SET);
+    }
+  }
+
+  function resetReviewPrepToSupervisor() {
+    REVIEW_PREP_MANUALLY_SET = false;
+    syncReviewPrepFromSupervisor();
+    updateReviewPrepModeBadge();
+  }
+
   function onReviewPrepPillClick(radioEl) {
     if (!radioEl || radioEl.disabled) return;
     REVIEW_PREP_MANUALLY_SET = true;
@@ -408,14 +439,17 @@
       REVIEW_LAST_PREP = val;
       onReviewPrepRadioChange(val);
     }
+    updateReviewPrepModeBadge();
   }
 
   function onReviewSupTeacherChange() {
     syncReviewPrepFromSupervisor();
+    updateReviewPrepModeBadge();
   }
 
   function onReviewPrepTeacherChange() {
     REVIEW_PREP_MANUALLY_SET = true;
+    updateReviewPrepModeBadge();
   }
 
   function onReviewSupRadioChange(val) {
@@ -697,6 +731,24 @@
       REVIEW_PREP_MANUALLY_SET = false;
       syncReviewPrepFromSupervisor();
     }
+    updateReviewPrepModeBadge();
+
+    var revAckWrap = document.getElementById('revAckBadgesWrap');
+    if (revAckWrap) {
+      var revSupDisp = getSupervisorDisplayName(item.supervisor) || String(item.supervisor || '').trim();
+      var revPrepDisp = item.prepAssignee ? (getSupervisorDisplayName(item.prepAssignee) || item.prepAssignee) : revSupDisp;
+      var revPrepAckName = item.prepAckBy ? (getSupervisorDisplayName(item.prepAckBy) || item.prepAckBy) : revPrepDisp;
+      var revSupAckName = item.superviseAckBy ? (getSupervisorDisplayName(item.superviseAckBy) || item.superviseAckBy) : revSupDisp;
+      if (revSupDisp || revPrepDisp) {
+        revAckWrap.innerHTML =
+          (revPrepDisp ? ('<span class="badge-chip ack-pill ' + (item.prepAckAt ? 'ack-pill-done' : 'ack-pill-pending') + '" title="' + (item.prepAckAt ? ('Prep acknowledged by ' + escapeHtml(revPrepAckName)) : ('Prep acknowledgment pending for ' + escapeHtml(revPrepDisp))) + '">Prep: ' + (item.prepAckAt ? (escapeHtml(revPrepAckName) + ' \ud83d\udc4c') : ('Pending (' + escapeHtml(revPrepDisp) + ')')) + '<\/span>') : '') +
+          (revSupDisp ? ('<span class="badge-chip ack-pill ' + (item.superviseAckAt ? 'ack-pill-done' : 'ack-pill-pending') + '" title="' + (item.superviseAckAt ? ('Supervision acknowledged by ' + escapeHtml(revSupAckName)) : ('Supervision acknowledgment pending for ' + escapeHtml(revSupDisp))) + '">Supervise: ' + (item.superviseAckAt ? (escapeHtml(revSupAckName) + ' \ud83d\udc4c') : ('Pending (' + escapeHtml(revSupDisp) + ')')) + '<\/span>') : '');
+        if (revAckWrap.classList) revAckWrap.classList.remove('hidden');
+      } else {
+        revAckWrap.innerHTML = '';
+        if (revAckWrap.classList) revAckWrap.classList.add('hidden');
+      }
+    }
 
     const eqBody = document.getElementById('revEquipBody');
     const eqList = Array.isArray(item.equipment) ? item.equipment : [];
@@ -794,14 +846,22 @@
     if (fbEl.classList) fbEl.classList.remove('input-invalid');
 
     exitReviewClarifyMode();
-    const modal = document.getElementById('reviewBookingModal');
-    if (modal && modal.classList) modal.classList.remove('hidden');
+    if (typeof openModalEl === 'function') {
+      openModalEl('reviewBookingModal');
+    } else {
+      const modal = document.getElementById('reviewBookingModal');
+      if (modal && modal.classList) modal.classList.remove('hidden');
+    }
   }
 
   function closeReviewBookingModal() {
     exitReviewClarifyMode();
-    const modal = document.getElementById('reviewBookingModal');
-    if (modal && modal.classList) modal.classList.add('hidden');
+    if (typeof closeModalEl === 'function') {
+      closeModalEl('reviewBookingModal');
+    } else {
+      const modal = document.getElementById('reviewBookingModal');
+      if (modal && modal.classList) modal.classList.add('hidden');
+    }
     REVIEW_CURRENT_ITEM = null;
   }
 
@@ -1772,10 +1832,12 @@
       const logActor = String(r.actorEmail || r.updatedBy || r.submittedBy || '').trim();
       const logTs = String(r.updatedAt || r.timestamp || '').trim();
       const logPrepName = r.prepAssignee ? (getSupervisorDisplayName(r.prepAssignee) || r.prepAssignee) : '';
+      const logPrepAckName = r.prepAckBy ? (getSupervisorDisplayName(r.prepAckBy) || r.prepAckBy) : logPrepName;
+      const logSupAckName = r.superviseAckBy ? (getSupervisorDisplayName(r.superviseAckBy) || r.superviseAckBy) : supDisplay;
       const logAckPills = (!isObserver && !isBlkRow && (logPrepName || supDisplay))
         ? ("<div style=\"display:flex; gap:4px; flex-wrap:wrap; margin-top:3px;\">" +
-            (logPrepName ? ("<span class=\"badge-chip\" style=\"font-size:10px; " + (r.prepAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Prep: " + (r.prepAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(logPrepName)) + (r.prepAckAt ? '' : ')') + "<\/span>") : '') +
-            (supDisplay ? ("<span class=\"badge-chip\" style=\"font-size:10px; " + (r.superviseAckAt ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;') + "\">Supervise: " + (r.superviseAckAt ? '\u2713 ' : 'Pending (') + (escapeHtml(supDisplay)) + (r.superviseAckAt ? '' : ')') + "<\/span>") : '') +
+            (logPrepName ? ("<span class=\"badge-chip ack-pill " + (r.prepAckAt ? 'ack-pill-done' : 'ack-pill-pending') + "\" title=\"" + (r.prepAckAt ? ('Prep acknowledged by ' + escapeHtml(logPrepAckName)) : ('Prep acknowledgment pending for ' + escapeHtml(logPrepName))) + "\">Prep: " + (r.prepAckAt ? (escapeHtml(logPrepAckName) + ' \ud83d\udc4c') : ('Pending (' + escapeHtml(logPrepName) + ')')) + "<\/span>") : '') +
+            (supDisplay ? ("<span class=\"badge-chip ack-pill " + (r.superviseAckAt ? 'ack-pill-done' : 'ack-pill-pending') + "\" title=\"" + (r.superviseAckAt ? ('Supervision acknowledged by ' + escapeHtml(logSupAckName)) : ('Supervision acknowledgment pending for ' + escapeHtml(supDisplay))) + "\">Supervise: " + (r.superviseAckAt ? (escapeHtml(logSupAckName) + ' \ud83d\udc4c') : ('Pending (' + escapeHtml(supDisplay) + ')')) + "<\/span>") : '') +
           "<\/div>")
         : '';
       const logActorHtml = (logActor || logTs)
@@ -2101,16 +2163,24 @@
       addEditChemRow();
     }
 
-    cancelEditEmailPrompt();
-    const modal = document.getElementById('editBookingModal');
-    if (modal && modal.classList) modal.classList.remove('hidden');
+    const sendChk = document.getElementById('editSendDiffEmailChk');
+    if (sendChk) sendChk.checked = true;
+    if (typeof openModalEl === 'function') {
+      openModalEl('editBookingModal');
+    } else {
+      const modal = document.getElementById('editBookingModal');
+      if (modal && modal.classList) modal.classList.remove('hidden');
+    }
   }
 
   function closeEditBookingModal() {
     window.EDIT_CURRENT_ITEM = null;
-    cancelEditEmailPrompt();
-    const modal = document.getElementById('editBookingModal');
-    if (modal && modal.classList) modal.classList.add('hidden');
+    if (typeof closeModalEl === 'function') {
+      closeModalEl('editBookingModal');
+    } else {
+      const modal = document.getElementById('editBookingModal');
+      if (modal && modal.classList) modal.classList.add('hidden');
+    }
   }
 
   function collectEditBookingFormState() {
@@ -2134,7 +2204,7 @@
     };
   }
 
-  function promptEditBookingEmailChoice() {
+  function submitEditBookingFromLog() {
     const state = collectEditBookingFormState();
     const fbEl = document.getElementById('editBookingFeedback');
     if (!state.adminPin) {
@@ -2155,15 +2225,17 @@
       showAlertModal('Feedback Required', 'Please provide Staff Feedback / Remark when setting status to Clarify or Reject.', 'warn');
       return;
     }
-    document.getElementById('editFooterDefault').classList.add('hidden');
-    document.getElementById('editFooterEmailAsk').classList.remove('hidden');
+    const sendChk = document.getElementById('editSendDiffEmailChk');
+    const sendEmail = sendChk ? Boolean(sendChk.checked) : true;
+    saveEditBookingFromLog(sendEmail);
+  }
+
+  function promptEditBookingEmailChoice() {
+    submitEditBookingFromLog();
   }
 
   function cancelEditEmailPrompt() {
-    const defFooter = document.getElementById('editFooterDefault');
-    const askFooter = document.getElementById('editFooterEmailAsk');
-    if (askFooter && askFooter.classList) askFooter.classList.add('hidden');
-    if (defFooter && defFooter.classList) defFooter.classList.remove('hidden');
+    // Legacy no-op preserved for backward compatibility after v3.7.0a single-step footer unification.
   }
 
   function saveEditBookingFromLog(sendEmail) {
@@ -2171,18 +2243,15 @@
     const payload = collectEditBookingFormState();
     payload.sendEmail = Boolean(sendEmail);
 
-    const silentBtn = document.getElementById('editSaveSilentBtn');
-    const emailBtn = document.getElementById('editSaveEmailBtn');
-    if (silentBtn) silentBtn.disabled = true;
-    if (emailBtn) emailBtn.disabled = true;
+    const saveBtn = document.getElementById('editSaveBtn');
+    if (saveBtn) saveBtn.disabled = true;
 
     showGlobalSpinner('Saving Booking Changes...', sendEmail ? 'Updating Sheet, Doc Tab & sending change summary email...' : 'Updating Sheet & Doc Tab silently...');
 
     callServer('apiUpdateBookingFromLog', payload)
       .then(res => {
         hideGlobalSpinner();
-        if (silentBtn) silentBtn.disabled = false;
-        if (emailBtn) emailBtn.disabled = false;
+        if (saveBtn) saveBtn.disabled = false;
         if (res && res.ok) {
           closeEditBookingModal();
           showToast(res.message || 'Booking changes saved.', 'success', 9000);
@@ -2198,8 +2267,7 @@
       })
       .catch(err => {
         hideGlobalSpinner();
-        if (silentBtn) silentBtn.disabled = false;
-        if (emailBtn) emailBtn.disabled = false;
+        if (saveBtn) saveBtn.disabled = false;
         showAlertModal('Server Error', err && err.message ? err.message : 'Booking update failed', 'error');
       });
   }
@@ -3038,12 +3106,35 @@
       sel.value = String(preselectItemName);
     }
     onEquipmentConditionItemChange();
-    modal.classList.remove('hidden');
+    if (typeof openModalEl === 'function') {
+      openModalEl('equipmentConditionModal', sel);
+    } else {
+      modal.classList.remove('hidden');
+    }
   }
 
   function closeEquipmentConditionModal() {
-    var modal = document.getElementById('equipmentConditionModal');
-    if (modal) modal.classList.add('hidden');
+    if (typeof closeModalEl === 'function') {
+      closeModalEl('equipmentConditionModal');
+    } else {
+      var modal = document.getElementById('equipmentConditionModal');
+      if (modal) modal.classList.add('hidden');
+    }
+  }
+
+  function onEquipmentConditionStatusChange() {
+    var st = document.getElementById('equipCondStatus');
+    var qty = document.getElementById('equipCondUnavailQty');
+    var qtyHint = document.getElementById('equipCondQtyHint');
+    if (!st || !qty) return;
+    var val = String(st.value || 'Available').trim();
+    var isOutOfService = (val === 'Under Maintenance' || val === 'Damaged' || val === 'Missing');
+    qty.disabled = isOutOfService;
+    if (qtyHint) {
+      qtyHint.textContent = isOutOfService
+        ? ('Disabled while status is "' + val + '" (entire item is marked unavailable).')
+        : 'Optional partial unavailable count while item remains Available.';
+    }
   }
 
   function onEquipmentConditionItemChange() {
@@ -3081,6 +3172,7 @@
       notes.value = '';
       if (hint) hint.textContent = '';
     }
+    onEquipmentConditionStatusChange();
   }
 
   function saveEquipmentCondition() {

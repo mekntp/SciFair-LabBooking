@@ -16,13 +16,13 @@
 
     <div class="log-filter-grid">
       <div>
-        <label style="font-size:11.5px;">Project</label>
+        <label for="logFilterProject" style="font-size:11.5px;">Project</label>
         <select id="logFilterProject" onchange="renderAllBookingsLogTable()">
           <option value="">All Projects</option>
         </select>
       </div>
       <div>
-        <label style="font-size:11.5px;">Grade</label>
+        <label for="logFilterGrade" style="font-size:11.5px;">Grade</label>
         <select id="logFilterGrade" onchange="renderAllBookingsLogTable()">
           <option value="">All Grades</option>
           <option value="G10">G10</option>
@@ -32,7 +32,7 @@
         </select>
       </div>
       <div>
-        <label style="font-size:11.5px;">Period</label>
+        <label for="logFilterPeriod" style="font-size:11.5px;">Period</label>
         <select id="logFilterPeriod" onchange="renderAllBookingsLogTable()">
           <option value="">All Periods</option>
           <option value="P4">P4</option>
@@ -42,7 +42,7 @@
         </select>
       </div>
       <div>
-        <label style="font-size:11.5px;">Status</label>
+        <label for="logFilterStatus" style="font-size:11.5px;">Status</label>
         <select id="logFilterStatus" onchange="renderAllBookingsLogTable()">
           <option value="">All Statuses</option>
           <option value="PENDING">PENDING</option>
@@ -54,14 +54,14 @@
         </select>
       </div>
       <div>
-        <label style="font-size:11.5px;">Sort by Date</label>
+        <label for="logSortDate" style="font-size:11.5px;">Sort by Date</label>
         <select id="logSortDate" onchange="renderAllBookingsLogTable()">
           <option value="desc">Date: Latest First</option>
           <option value="asc">Date: Earliest First</option>
         </select>
       </div>
       <div>
-        <label style="font-size:11.5px;">Quick Search</label>
+        <label for="logBookingSearchInput" style="font-size:11.5px;">Quick Search</label>
         <input type="text" id="logBookingSearchInput" oninput="scheduleRenderAllBookingsLogTable()" placeholder="Search project, Tab ID, supervisor...">
       </div>
     </div>
@@ -71,11 +71,11 @@
     <div id="logBulkToolbar" class="bulk-toolbar hidden">
       <div class="bulk-toolbar-left">
         <span id="logSelectedCountPill" class="badge-chip" style="background:#dbeafe; color:#1e40af; font-weight:700;">0 selected</span>
-        <select id="bulkAssignTaltSelect" style="width:auto; min-width:150px; min-height:34px; font-size:12px;">
+        <select id="bulkAssignTaltSelect" aria-label="Assign TALT for selected Lab Class rows" style="width:auto; min-width:150px; font-size:12px;">
           <option value="">-- Assign TALT (BLK-) --</option>
         </select>
         <button type="button" class="btn btn-primary btn-compact" onclick="runBulkLogAction('ASSIGN_TALT')">Assign TALT</button>
-        <select id="bulkAssignSubjectSelect" style="width:auto; min-width:150px; min-height:34px; font-size:12px;">
+        <select id="bulkAssignSubjectSelect" aria-label="Assign subject for selected Lab Class rows" style="width:auto; min-width:150px; font-size:12px;">
           <option value="">-- Subject (BLK-) --</option>
         </select>
         <button type="button" class="btn btn-secondary btn-compact" onclick="runBulkLogAction('ASSIGN_SUBJECT')">Set Subject</button>
@@ -111,8 +111,11 @@
 
   <div class="chart-panel">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
-      <h3 style="margin:0; color:#0f3d68; font-size:15px;">Immutable Status &amp; Edit Audit History</h3>
-      <input type="text" id="logSearchInput" oninput="renderAuditLogsTable()" placeholder="Filter audit events by project, reviewer, status, or date..." style="width:340px; max-width:100%;">
+      <h3 style="margin:0; color:#0f3d68; font-size:15px;">Status &amp; Edit Audit History</h3>
+      <div>
+        <label for="logSearchInput" class="sr-only">Filter audit events</label>
+        <input type="text" id="logSearchInput" oninput="renderAuditLogsTable()" placeholder="Filter audit events by project, reviewer, status, or date..." style="width:340px; max-width:100%;">
+      </div>
     </div>
     <div class="table-responsive">
       <table>

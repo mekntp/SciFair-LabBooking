@@ -409,9 +409,17 @@
     const hudCard = document.getElementById('tutorial-hud-card');
     if (!step || !spotlightRect) return;
 
-    const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+    let targetEl = (step.targetSelector && typeof document.querySelector === 'function')
       ? document.querySelector(step.targetSelector)
       : null;
+    if (targetEl && typeof targetEl.closest === 'function') {
+      const hiddenMenu = targetEl.closest('.nav-group-menu.hidden');
+      if (hiddenMenu) {
+        const grp = targetEl.closest('.nav-group');
+        const trig = grp ? grp.querySelector('.nav-group-trigger') : null;
+        if (trig) targetEl = trig;
+      }
+    }
     if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
       const rect = targetEl.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -491,9 +499,17 @@
     }
 
     const alignSpotlight = function() {
-      const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+      let targetEl = (step.targetSelector && typeof document.querySelector === 'function')
       ? document.querySelector(step.targetSelector)
       : null;
+    if (targetEl && typeof targetEl.closest === 'function') {
+      const hiddenMenu = targetEl.closest('.nav-group-menu.hidden');
+      if (hiddenMenu) {
+        const grp = targetEl.closest('.nav-group');
+        const trig = grp ? grp.querySelector('.nav-group-trigger') : null;
+        if (trig) targetEl = trig;
+      }
+    }
       if (targetEl && typeof targetEl.scrollIntoView === 'function') {
         try {
           targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
