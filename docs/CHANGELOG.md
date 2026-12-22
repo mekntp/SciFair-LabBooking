@@ -4,8 +4,9 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
-## [v3.7.0] — Benchmark Release 🚀
-### Benchmark Release 🚀 *(2026-12-22 — Consolidates `v3.7.0a` + `v3.7.0b` Drafts & Phase D2 Pre-Release Audit Fixes `AUD-01`–`AUD-04`)*
+## [v3.7.0] — Benchmark Release 🚀 *(LIVE on `/exec` — Deployed 2026-12-22)*
+### Benchmark Release 🚀 *(2026-12-22 — Live Production `/exec` Release; Consolidates `v3.7.0a` + `v3.7.0b` Drafts & Phase D2 Pre-Release Audit Fixes `AUD-01`–`AUD-04`)*
+- **Production `/exec` Go-Live (2026-12-22):** Promoted `v3.7.0` to **LIVE on `/exec`** (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbwGzzeaCBXzcydiIvCFAotMVwQuW2VXzvj8wo8Amk4luneS34f7NkRb7ZOe8jCIxtr61A/exec`), updated `Config!WEBAPP_EXEC_URL`, and cleaned up Dummy Row 34 test data.
 - **Pre-Release Audit Fixes (`AUD-01`–`AUD-04`) & Single-Source Version Sync (`00_Config.js`, `Footer.html`, `package.json`, `Script_BookingForm.html`, `Styles.html`, 10 `App_Script/*.html` headers):**
   - **`AUD-01` (Hazcard Single-Fire Fix):** Removed duplicate inline `onclick` attribute on `#btnApplyHazcardSuggest` in `Script_BookingForm.html` so **"✨ Apply Suggestions"** fires strictly once via its `addEventListener('click', ...)` handler.
   - **`AUD-02` & Pillar 1 (Benchmark Version Bump):** Promoted `ECOSYSTEM_CONFIG.APP_VERSION` (`00_Config.js`), `Footer.html` header/fallback badge, and `package.json` `"version"` to `v3.7.0` / `"3.7.0"`.

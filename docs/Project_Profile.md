@@ -2,8 +2,8 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Benchmark Release:** `v3.7.0` (Benchmark Release 🚀 — Phases A–D Complete: Pre-Release Hardening, Full UX Overhaul & `AUD-01`–`AUD-04` Audit Fixes; UX overhaul branch `feat/v3.7-ux-overhaul` ready for `main` merge)  
-**Production Baseline (`/exec`, `@5`):** `v3.2.5` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`)
+**Active Benchmark Release:** `v3.7.0` — **LIVE on `/exec`** *(Benchmark Release 🚀 — Deployed 2026-12-22, `Config!WEBAPP_EXEC_URL` updated, Dummy Row 34 test data cleaned up; Phases A–D Complete: Pre-Release Hardening, Full UX Overhaul & `AUD-01`–`AUD-04` Audit Fixes)*  
+**Live Production (`/exec`):** `v3.7.0` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbwGzzeaCBXzcydiIvCFAotMVwQuW2VXzvj8wo8Amk4luneS34f7NkRb7ZOe8jCIxtr61A/exec`)
 
 ---
 
