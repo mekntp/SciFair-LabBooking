@@ -79,13 +79,13 @@
     </div>
   </div>
 
-  <!-- Admin-Only Term Rollover / PDPA Archive Panel (P4-6) -->
+  <!-- Admin-Only Term Archive & Member Redaction Panel (P4-6) -->
   <div class="chart-panel" style="margin-bottom:16px; border-left:4px solid #dc2626;">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
       <div>
-        <h4 style="margin:0; font-size:14px; color:#991b1b;">🗄️ Term Rollover &amp; PDPA Archive (Admin Only)</h4>
+        <h4 style="margin:0; font-size:14px; color:#991b1b;">🗄️ Term Archive &amp; Member Redaction (Admin Only)</h4>
         <div style="font-size:12px; color:#64748b; margin-top:2px;">
-          Preview and archive past-term bookings into a timestamped archive sheet with optional PDPA email redaction. Never destructive without explicit confirmation.
+          Preview and archive past-term bookings into a timestamped archive sheet with optional student member/email redaction. Requires explicit confirmation phrase and Admin PIN.
         </div>
       </div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
@@ -93,7 +93,7 @@
         <input type="date" id="termRolloverCutoffDate" style="min-height:36px;">
         <label class="confirm-check-row" style="margin:0; font-size:12px;">
           <input type="checkbox" id="termRolloverRedactPdpa" checked>
-          <span>Redact Student Emails (PDPA)</span>
+          <span>Redact Student Members &amp; Emails</span>
         </label>
         <button type="button" class="btn btn-secondary btn-compact" data-action="preview-term-rollover">🔍 Preview Rollover</button>
       </div>
@@ -103,6 +103,8 @@
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <label for="termRolloverConfirmPhrase" style="font-size:12px; font-weight:700; color:#991b1b;">Type <code>ARCHIVE_TERM</code> to confirm:</label>
         <input type="text" id="termRolloverConfirmPhrase" placeholder="ARCHIVE_TERM" style="width:160px; min-height:36px;">
+        <label for="termRolloverAdminPin" style="font-size:12px; font-weight:700; color:#991b1b;">Admin PIN:</label>
+        <input type="password" id="termRolloverAdminPin" placeholder="Admin PIN" autocomplete="off" style="width:130px; min-height:36px;">
         <button type="button" class="btn btn-danger btn-compact" data-action="execute-term-rollover">🗄️ Execute Archive Rollover</button>
       </div>
     </div>

@@ -1,7 +1,7 @@
 /**
  * @file 01_AuthService.js
  * @purpose Multi-domain authentication, fail-closed Web App identity, Teacher/HoD read-only Observer & Staff/Student RBAC.
- * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, isEmailAllowed_, formatSupervisorDisplayName_, resolveActorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireAdminAccess_, requireBookableAccess_, getMatchedProjects_
+ * @exports getTriggerActorEmail_, getActiveEmailOptional_, getActiveUserEmailOrThrow_, maskEmailForLog_, isEmailAllowed_, formatSupervisorDisplayName_, resolveActorDisplayName_, readSupervisorsDirectory_, resolveUserRoleAndSupervisors_, requireStaffAccess_, requireAdminAccess_, requireBookableAccess_, requireTriggerOrStaffCaller_, getMatchedProjects_
  * @dependencies 00_Config.js (ECOSYSTEM_CONFIG, getConfigMap_), 02_DatabaseService.js (mapHeaders_)
  * @sheets Student!Supervisors, Student!Projects
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -61,6 +61,18 @@ function getActiveUserEmailOrThrow_() {
     throw new Error('AUTH_DENIED: Account domain is not permitted');
   }
   return email;
+}
+
+/**
+ * Masks raw email addresses inside operational log strings (e.g. "alice@mahidol.ac.th" -> "al***@mahidol.ac.th").
+ * @param {*} val
+ * @returns {string}
+ */
+function maskEmailForLog_(val) {
+  return String(val == null ? '' : val).replace(
+    /([a-zA-Z0-9._%+-]{1,2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g,
+    '$1***@$2'
+  );
 }
 
 /**
@@ -204,11 +216,21 @@ function readSupervisorsDirectory_(forceRefresh) {
   return list.map(s => Object.assign({}, s));
 }
 
+const ROLE_PRECEDENCE_ = Object.freeze({
+  ADMIN: 5,
+  LABTECH: 4,
+  TA: 3,
+  HOD: 2,
+  TEACHER: 1
+});
+
 /**
  * Resolves user identity, canonical RBAC role string, and staff administrative permissions.
  * Strictly enforces Lab Oops RBAC Rule: Valid database roles are TA, LabTech, Teacher, Admin, HoD.
+ * Applies explicit role precedence (Admin > LabTech > TA > HoD > Teacher) on duplicate emails and
+ * resolves SUPERADMIN_EMAIL strictly from ScriptProperties (ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL).
  * @param {string} userEmail
- * @returns {{ isStaff: boolean, isTalt: boolean, role: string, supervisorName: string, supervisors: Array }}
+ * @returns {{ isStaff: boolean, isAdmin: boolean, isTalt: boolean, isObserver: boolean, isStudent: boolean, role: string, supervisorName: string, supervisors: Array }}
  */
 function resolveUserRoleAndSupervisors_(userEmail) {
   const cleanEmail = String(userEmail || '').toLowerCase().trim();
@@ -217,6 +239,7 @@ function resolveUserRoleAndSupervisors_(userEmail) {
   let isStaff = false;
   let userRoleLabel = 'Student';
   let matchedSupervisorName = '';
+  let bestRank = -1;
   const supervisors = [];
 
   directory.forEach(entry => {
@@ -229,34 +252,48 @@ function resolveUserRoleAndSupervisors_(userEmail) {
     });
 
     if (cleanEmail && entry.email === cleanEmail) {
-      matchedSupervisorName = entry.displayName;
-      if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm)) {
-        isStaff = true;
-        userRoleLabel = entry.roleNorm === 'ADMIN'
-          ? 'Admin'
-          : (entry.roleNorm === 'LABTECH' ? 'LabTech' : (entry.roleNorm === 'TA' ? 'TA' : entry.role));
-      } else if (entry.roleNorm === 'TEACHER' || entry.roleNorm === 'HOD') {
-        userRoleLabel = entry.roleNorm === 'HOD' ? 'HoD' : 'Teacher';
-      } else {
-        userRoleLabel = entry.role || 'Student';
+      const rank = Object.prototype.hasOwnProperty.call(ROLE_PRECEDENCE_, entry.roleNorm)
+        ? ROLE_PRECEDENCE_[entry.roleNorm]
+        : 0;
+      if (rank > bestRank) {
+        bestRank = rank;
+        matchedSupervisorName = entry.displayName;
+        if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm)) {
+          isStaff = true;
+          userRoleLabel = entry.roleNorm === 'ADMIN'
+            ? 'Admin'
+            : (entry.roleNorm === 'LABTECH' ? 'LabTech' : (entry.roleNorm === 'TA' ? 'TA' : entry.role));
+        } else if (entry.roleNorm === 'TEACHER' || entry.roleNorm === 'HOD') {
+          isStaff = false;
+          userRoleLabel = entry.roleNorm === 'HOD' ? 'HoD' : 'Teacher';
+        } else {
+          isStaff = false;
+          userRoleLabel = entry.role || 'Student';
+        }
       }
     }
   });
 
-  // SuperAdmin baseline resolves strictly to canonical 'Admin' role even if also listed as TA/LabTech
-  const cfg = getConfigMap_();
-  const superAdminEmail = String(cfg.SUPERADMIN_EMAIL || ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
+  // SuperAdmin baseline resolves strictly from ScriptProperties (NEVER Backend!Config!SUPERADMIN_EMAIL)
+  let superAdminEmail = '';
+  try {
+    superAdminEmail = String(ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
+  } catch (e) {
+    superAdminEmail = '';
+  }
   if (cleanEmail && superAdminEmail && cleanEmail === superAdminEmail) {
     isStaff = true;
     userRoleLabel = 'Admin';
   }
 
   const roleUpper = String(userRoleLabel || '').toUpperCase().trim();
+  const isAdmin = roleUpper === 'ADMIN';
   const isObserver = !isStaff && (roleUpper === 'TEACHER' || roleUpper === 'HOD');
   const isStudent = !isStaff && !isObserver;
 
   return {
     isStaff: isStaff,
+    isAdmin: isAdmin,
     isTalt: isStaff, // Client view compatibility flag (strictly false for Teacher/HoD/Student)
     isObserver: isObserver,
     isStudent: isStudent,
@@ -306,6 +343,38 @@ function requireBookableAccess_() {
     throw new Error(`AUTH_DENIED: Read-only Observer (${roleInfo.role}) cannot create, modify, clarify, or cancel bookings`);
   }
   return { email, roleInfo };
+}
+
+/**
+ * Policy gatekeeper for public installed trigger entrypoints.
+ * Allows unattended time-driven/installable triggers (empty activeUser or activeUser === effectiveUser).
+ * When invoked by a signed-in browser caller differing from effectiveUser, requires verified allowed
+ * domain AND Staff/Admin role (throws AUTH_DENIED for Students/Observers/unauthorized domain users).
+ * @returns {{ isTrigger: boolean, actorEmail: string, isStaff: boolean }}
+ */
+function requireTriggerOrStaffCaller_() {
+  let activeEmail = '';
+  let effectiveEmail = '';
+  try {
+    const active = Session.getActiveUser();
+    if (active) activeEmail = String(active.getEmail() || '').toLowerCase().trim();
+  } catch (e) {}
+  try {
+    const effective = Session.getEffectiveUser();
+    if (effective) effectiveEmail = String(effective.getEmail() || '').toLowerCase().trim();
+  } catch (e) {}
+
+  if (!activeEmail || (effectiveEmail && activeEmail === effectiveEmail)) {
+    return { isTrigger: true, actorEmail: activeEmail || effectiveEmail, isStaff: true };
+  }
+  if (!isEmailAllowed_(activeEmail)) {
+    throw new Error('AUTH_DENIED: Account domain is not permitted for trigger execution');
+  }
+  const roleInfo = resolveUserRoleAndSupervisors_(activeEmail);
+  if (!roleInfo.isStaff) {
+    throw new Error('AUTH_DENIED: Trigger execution is restricted to Staff/Admin or scheduled triggers');
+  }
+  return { isTrigger: false, actorEmail: activeEmail, isStaff: true };
 }
 
 /**

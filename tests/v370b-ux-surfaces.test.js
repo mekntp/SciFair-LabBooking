@@ -435,10 +435,11 @@ test('TC-V370B-05', 'Global checkbox uniform 18x18px rule, single .rev-legend-ch
   const revLegendMatches = stylesHtml.match(/\.rev-legend-chip\s*\{/g) || [];
   assert.strictEqual(revLegendMatches.length, 1, `AUD-03: Styles.html must define .rev-legend-chip strictly once, found ${revLegendMatches.length}`);
 
-  // AUD-02 & Pillar 1: Version sync check
-  assert(configJs.includes("APP_VERSION: 'v3.7.0'"), '00_Config.js APP_VERSION must be v3.7.0');
-  assert(footerHtml.includes("'v3.7.0'"), 'Footer.html fallback version must be v3.7.0');
-  assert.strictEqual(pkgJson.version, '3.7.0', 'package.json version must be 3.7.0');
+  // AUD-02 & Pillar 1: Version sync check (Config & Footer synced to active v3.7.x version)
+  const verMatch = configJs.match(/APP_VERSION:\s*'(v3\.7\.\d+[a-z]?)'/);
+  assert(verMatch && verMatch[1], '00_Config.js APP_VERSION must be v3.7.x');
+  assert(footerHtml.includes("'" + verMatch[1] + "'"), 'Footer.html fallback version must match 00_Config.js APP_VERSION');
+  assert(/^3\.7\.\d+$/.test(pkgJson.version), 'package.json version must be 3.7.x');
 });
 
 async function run() {

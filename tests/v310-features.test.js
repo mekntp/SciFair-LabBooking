@@ -478,7 +478,7 @@ function makeRichDocEnv(options = {}) {
       })
     },
     MailApp: { sendEmail: (m) => sentEmails.push(m) },
-    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' } },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' } },
     ScriptApp: {
       WeekDay: { SATURDAY: 'SATURDAY' },
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_SVC/exec' }),
@@ -647,7 +647,7 @@ function runV310Tests() {
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'
     });
-    envDevFallback.sandbox.sendDailyTaltDigest();
+    envDevFallback.sandbox.sendDailyTaltDigest({ force: true });
     const digestMail = envDevFallback.sentEmails[envDevFallback.sentEmails.length - 1];
     assert(digestMail && digestMail.body.includes('https://script.google.com/macros/s/STUB_DEV/dev'), 'Digest must fall back to /dev when WEBAPP_EXEC_URL blank');
   });

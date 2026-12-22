@@ -1104,7 +1104,8 @@ function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
       const norm = String(email || '').toLowerCase().trim();
       if (!norm || existingSet.has(norm)) return false;
       if (typeof isEmailAllowed_ !== 'function' || !isEmailAllowed_(norm)) {
-        Logger.log(`[DocService] Blocked silent Doc share for disallowed domain/email: ${norm}`);
+        const maskedNorm = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(norm) : '[redacted]';
+        Logger.log(`[DocService] Blocked silent Doc share for disallowed domain/email: ${maskedNorm}`);
         return false;
       }
       return true;
@@ -1124,10 +1125,13 @@ function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
           docFile.addEditor(email);
         }
       } catch (e) {
-        Logger.log(`[DocService] Skipped adding editor (${email}): ${e.message}`);
+        const maskedEmail = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(email) : '[redacted]';
+        const maskedErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(e.message) : String(e.message || '');
+        Logger.log(`[DocService] Skipped adding editor (${maskedEmail}): ${maskedErr}`);
       }
     });
   } catch (err) {
-    Logger.log('[DocService] Auto-share warning: ' + err.message);
+    const maskedErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(err.message) : String(err.message || '');
+    Logger.log('[DocService] Auto-share warning: ' + maskedErr);
   }
 }

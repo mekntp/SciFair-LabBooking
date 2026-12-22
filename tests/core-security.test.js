@@ -200,7 +200,7 @@ function createGasEnv(options = {}) {
     DriveApp: { getFileById: () => ({ addEditor: () => {}, getEditors: () => [], getOwner: () => null }) },
     MailApp: { sendEmail: (obj) => sentEmails.push(obj) },
     HtmlService: {
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
       createHtmlOutput: (html) => ({
         _html: html,
         setTitle: function () { return this; },
@@ -351,7 +351,7 @@ function runCoreSecurityTests() {
     });
     assert.strictEqual(okRes.ok, true, okRes.message);
     assert.strictEqual(okRes.data.syncStatus, 'DOC:PENDING', 'New booking must persist as DOC:PENDING before Outbox drain');
-    env.sandbox.drainOutbox();
+    env.sandbox.drainOutbox_();
     const lastQueueRow = env.backendSheets.Queue._rows[env.backendSheets.Queue._rows.length - 1];
     assert(String(lastQueueRow[14] || '').includes('1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1'), 'Must use server-side Doc URL after Outbox drain');
     assert(!env.docCalls.includes('1evilDocId000000000000000000'), 'Must never open client spoofed Doc ID');
@@ -495,7 +495,7 @@ function runCoreSecurityTests() {
   // 10. Public GAS function allowlist & guard audit (2 categories: Web RPCs vs Editor/Menu/Ops/Triggers)
   test('Public GAS functions match two-category allowlist and enforce executeRpc_ / opening guards', () => {
     const webRpcAllowlist = new Set([
-      'doGet', 'include',
+      'doGet',
       'apiAdminFlushCache', 'apiVerifyAdminGatewayPin', 'apiAdminTestGChatWebhook', 'apiRunInternalSheetAudit',
       'apiGetInitialAppData', 'apiGetAvailableStockForSlot', 'apiMarkTutorialStatus', 'apiGetProjectsDirectory',
       'apiSubmitStudentBooking', 'apiStudentCancelBooking', 'apiStudentUpdateBooking', 'apiBlockLabClassSlots', 'apiManageLabClassBlock',
@@ -512,6 +512,9 @@ function runCoreSecurityTests() {
       'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
       'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
       'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce'
+    ]);
+    const adminMenuOpsAllowlist = new Set([
+      'menuInstallManagedTriggers'
     ]);
     const destructiveOpsAllowlist = new Set([
       'resetProductionDatabase', 'prepareDummyTestEnvironment'
@@ -538,6 +541,11 @@ function runCoreSecurityTests() {
           const opening = bodySnippet.slice(0, 220);
           if (!opening.includes('requireStaffAccess_()')) {
             missingGuards.push(`${f}:${fn} missing opening requireStaffAccess_()`);
+          }
+        } else if (adminMenuOpsAllowlist.has(fn)) {
+          const opening = bodySnippet.slice(0, 220);
+          if (!opening.includes('requireAdminAccess_()')) {
+            missingGuards.push(`${f}:${fn} missing opening requireAdminAccess_()`);
           }
         } else if (destructiveOpsAllowlist.has(fn)) {
           if (!bodySnippet.includes('getActiveUserEmailOrThrow_()') || !bodySnippet.includes('ENABLE_DESTRUCTIVE_OPS')) {
@@ -790,9 +798,9 @@ function runCoreSecurityTests() {
   test('TC-V338-S7D: sendDailyTaltDigest() skips duplicate execution on the same day', () => {
     const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
     env.studentSheets.Schedule._rows.push(['2026-11-25', 'A', 'Regular', 'P6', '', 'OPEN', '', '', '']);
-    env.sandbox.sendDailyTaltDigest();
+    env.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(env.sentEmails.length, 1, 'First digest run should send 1 email');
-    const dupRes = env.sandbox.sendDailyTaltDigest();
+    const dupRes = env.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(env.sentEmails.length, 1, 'Second digest run on same day must be skipped');
     assert(dupRes && dupRes.skipped === true);
   });

@@ -323,7 +323,7 @@ function runV331Tests() {
 
     const audit = sandbox.apiRunInternalSheetAudit();
     assert.strictEqual(audit.ok, true);
-    assert.strictEqual(audit.data.checks.length, 5, 'Internal sheet audit must stay strictly 5 checks');
+    assert.strictEqual(audit.data.checks.length, 6, 'Internal sheet audit must stay strictly 6 checks');
     assert.strictEqual(audit.data.status, 'HEALTHY');
   });
 

@@ -379,19 +379,27 @@ function executeTermRolloverArchive() {
   var cutoffEl = document.getElementById('termRolloverCutoffDate');
   var redactEl = document.getElementById('termRolloverRedactPdpa');
   var phraseEl = document.getElementById('termRolloverConfirmPhrase');
+  var pinEl = document.getElementById('termRolloverAdminPin');
   var cutoffDate = cutoffEl ? cutoffEl.value : '';
   var phrase = phraseEl ? phraseEl.value.trim() : '';
+  var adminPin = pinEl ? pinEl.value.trim() : '';
   if (phrase !== 'ARCHIVE_TERM') {
     showToast('Type ARCHIVE_TERM to confirm archive rollover.', 'warn');
     return;
   }
+  if (!adminPin) {
+    showToast('Enter your Admin PIN to execute archive rollover.', 'warn');
+    if (pinEl) pinEl.focus();
+    return;
+  }
   google.script.run
     .withSuccessHandler(function(res) {
+      if (pinEl) pinEl.value = '';
       if (!res || !res.ok) {
         showToast((res && res.message) || 'Archive rollover failed', 'error');
         return;
       }
-      showToast(res.message || 'Term rollover archive completed.', 'success');
+      showToast(res.message || 'Term archive completed.', 'success');
       if (phraseEl) phraseEl.value = '';
       var box = document.getElementById('termRolloverPreviewBox');
       if (box) box.classList.add('hidden');
@@ -399,13 +407,15 @@ function executeTermRolloverArchive() {
       if (typeof loadInitialData === 'function') loadInitialData();
     })
     .withFailureHandler(function(err) {
+      if (pinEl) pinEl.value = '';
       showToast('Archive rollover error: ' + (err && err.message ? err.message : err), 'error');
     })
     .apiTermRolloverArchive({
       mode: 'EXECUTE',
       cutoffDate: cutoffDate,
       redactPdpa: Boolean(redactEl && redactEl.checked),
-      confirmPhrase: phrase
+      confirmPhrase: phrase,
+      adminPin: adminPin
     });
 }
 

@@ -29,7 +29,7 @@ function getClientScriptFiles(appScriptDir = APP_SCRIPT_DIR, includeFooter = fal
   let ordered = ['Script_State.html', 'Script_CalendarViews.html', 'Script_BookingForm.html', 'Script_StaffWorkflows.html', 'Script_Tutorial.html'];
   if (fs.existsSync(indexPath)) {
     const indexHtml = fs.readFileSync(indexPath, 'utf8');
-    const includes = [...indexHtml.matchAll(/include\('([^']+)'\)/g)].map(m => m[1] + '.html');
+    const includes = [...indexHtml.matchAll(/include_?\('([^']+)'/g)].map(m => m[1] + '.html');
     const scriptsOnly = includes.filter(f => f.startsWith('Script_') && fs.existsSync(path.join(appScriptDir, f)));
     if (scriptsOnly.length > 0) ordered = scriptsOnly;
   }

@@ -418,7 +418,8 @@
   </div>
 </div>
 
-<!-- 2. Stealth Developer Admin Gateway Modal (Ctrl+Shift+Q or Developer Signature) -->
+<? if (Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi)) { ?>
+<!-- 2. Stealth Developer Admin Gateway Modal (Ctrl+Shift+Q or Developer Signature — Admin Only) -->
 <div id="stealthAdminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stealthModalTitle" onclick="if(event.target===this) closeStealthModal()">
   <div class="modal-box" style="border-top:4px solid #10b981; max-width:540px;">
     <div class="modal-header">
@@ -511,6 +512,7 @@
     </div>
   </div>
 </div>
+<? } ?>
 
 <!-- 3. Interactive Guided Spotlight Onboarding Tutorial Overlay (v3.3.0a) -->
 <div id="onboarding-tutorial-overlay" class="tutorial-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tutorialStepTitle">

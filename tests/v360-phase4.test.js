@@ -420,7 +420,7 @@ test('TC-V360-GOV1', 'Term Rollover requires Admin + ARCHIVE_TERM + audit; Syste
   const noConfirm = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2025-11-15', redactPdpa: true, confirmPhrase: 'WRONG' });
   assert.strictEqual(noConfirm.ok, false, 'Execute without ARCHIVE_TERM phrase must fail');
 
-  const execRes = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2025-11-15', redactPdpa: true, confirmPhrase: 'ARCHIVE_TERM' });
+  const execRes = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'EXECUTE', cutoffDate: '2025-11-15', redactPdpa: true, confirmPhrase: 'ARCHIVE_TERM', adminPin: '9999' });
   assert.strictEqual(execRes.ok, true);
   assert.strictEqual(execRes.data.archivedCount, 1);
   const archSheet = adminEnv.backendSheets[execRes.data.archiveSheetName];

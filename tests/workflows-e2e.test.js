@@ -461,7 +461,7 @@ function createWorkflowEnv(overrides = {}) {
     },
     HtmlService: {
       createHtmlOutput: (s) => ({ setTitle: () => ({ setXFrameOptionsMode: () => s }) }),
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' }
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' }
     }
   };
 
@@ -512,7 +512,7 @@ function createWorkflowEnv(overrides = {}) {
       notes: 'Need goggles'
     });
     assert.strictEqual(res.ok, true, res.message + ' | Logs: ' + env.logs.join(' ; '));
-    env.sandbox.drainOutbox();
+    env.sandbox.drainOutbox_();
     assert.strictEqual(env.sheetsData.Queue.length, 2, '1 booking row added to Queue');
     assert.strictEqual(env.sheetsData.Queue[1][11], 'PENDING');
     assert.strictEqual(env.sheetsData.Queue[1][17], 'Dissolve 25g NaCl in 100mL beaker.');
@@ -668,7 +668,7 @@ function createWorkflowEnv(overrides = {}) {
       procedure: 'Test',
       wasteDisposal: 'Sink'
     });
-    env.sandbox.drainOutbox();
+    env.sandbox.drainOutbox_();
     assert.strictEqual(env.sandbox.getAvailableStockForSlot_(D0, 'P6')['Beaker 100mL'], 6);
 
     env.setActor('nattapat.poo@mahidol.ac.th');
@@ -697,7 +697,7 @@ function createWorkflowEnv(overrides = {}) {
     });
     assert.strictEqual(rebook.ok, true, rebook.message);
     env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-    env.sandbox.drainOutbox();
+    env.sandbox.drainOutbox_();
     assert(env.sheetsData.Queue[2][16].endsWith(' (2)'), 'Expected (2) suffix for duplicate date/period tab');
   });
 

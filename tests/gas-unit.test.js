@@ -28,7 +28,8 @@ const suites = [
   'v361b-fixes.test.js',
   'v362-prerelease-fixes.test.js',
   'v370a-ux-shell.test.js',
-  'v370b-ux-surfaces.test.js'
+  'v370b-ux-surfaces.test.js',
+  'v371a-security-hardening.test.js'
 ];
 
 const failures = [];

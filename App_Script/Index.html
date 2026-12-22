@@ -3,41 +3,45 @@
 <head>
   <base target="_top">
   <title>Science Fair Lab Booking — Lab Oops OS</title>
-  <?!= include('Styles'); ?>
+  <?!= include_('Styles'); ?>
 </head>
 <body>
   <div class="container">
-    <?!= include('Header'); ?>
-    <?!= include('WeeklyView'); ?>
-    <?!= include('DailyView'); ?>
-    <?!= include('BookingForm'); ?>
-    <?!= include('MyBookings'); ?>
-    <? if (typeof includeStaffUi === 'undefined' || includeStaffUi) { ?>
-    <?!= include('StaffDashboard'); ?>
-    <?!= include('ApprovalQueue'); ?>
-    <?!= include('ChemicalPrep'); ?>
-    <?!= include('RoomBlocker'); ?>
-    <?!= include('BookingLogs'); ?>
-    <?!= include('ProjectsDirectory'); ?>
-    <?!= include('StatsAndLogs'); ?>
-    <?!= include('AdminTemplates'); ?>
-    <?!= include('AdminCalendar'); ?>
+    <?!= include_('Header'); ?>
+    <?!= include_('WeeklyView'); ?>
+    <?!= include_('DailyView'); ?>
+    <?!= include_('BookingForm'); ?>
+    <?!= include_('MyBookings'); ?>
+    <? if (Boolean(typeof includeStaffUi !== 'undefined' && includeStaffUi)) { ?>
+    <?!= include_('StaffDashboard'); ?>
+    <?!= include_('ApprovalQueue'); ?>
+    <?!= include_('ChemicalPrep'); ?>
+    <?!= include_('RoomBlocker'); ?>
+    <?!= include_('BookingLogs'); ?>
+    <?!= include_('ProjectsDirectory'); ?>
+    <?!= include_('StatsAndLogs'); ?>
     <? } ?>
-    <?!= include('Modals'); ?>
-    <?!= include('Footer'); ?>
+    <? if (Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi)) { ?>
+    <?!= include_('AdminTemplates'); ?>
+    <?!= include_('AdminCalendar'); ?>
+    <? } ?>
+    <?!= include_('Modals', { includeAdminUi: Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi) }); ?>
+    <?!= include_('Footer', { includeAdminUi: Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi) }); ?>
   </div>
 
   <div id="appInitMeta" class="hidden" data-booking-id="<?= typeof initialBookingId !== 'undefined' ? initialBookingId : '' ?>" data-open-doc="<?= typeof initialOpenDoc !== 'undefined' ? initialOpenDoc : '' ?>" data-ack-role="<?= typeof initialAckRole !== 'undefined' ? initialAckRole : '' ?>"></div>
-  <?!= include('Script_State'); ?>
-  <?!= include('Script_CalendarViews'); ?>
-  <?!= include('Script_BookingForm'); ?>
-  <? if (typeof includeStaffUi === 'undefined' || includeStaffUi) { ?>
-  <?!= include('Script_StaffWorkflows'); ?>
-  <?!= include('Script_StaffDashboard'); ?>
-  <?!= include('Script_ProjectsDirectory'); ?>
-  <?!= include('Script_AdminTemplates'); ?>
-  <?!= include('Script_AdminCalendar'); ?>
+  <?!= include_('Script_State'); ?>
+  <?!= include_('Script_CalendarViews'); ?>
+  <?!= include_('Script_BookingForm'); ?>
+  <? if (Boolean(typeof includeStaffUi !== 'undefined' && includeStaffUi)) { ?>
+  <?!= include_('Script_StaffWorkflows'); ?>
+  <?!= include_('Script_StaffDashboard'); ?>
+  <?!= include_('Script_ProjectsDirectory'); ?>
   <? } ?>
-  <?!= include('Script_Tutorial'); ?>
+  <? if (Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi)) { ?>
+  <?!= include_('Script_AdminTemplates'); ?>
+  <?!= include_('Script_AdminCalendar'); ?>
+  <? } ?>
+  <?!= include_('Script_Tutorial'); ?>
 </body>
 </html>

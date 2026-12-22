@@ -481,7 +481,7 @@ function makeV312TestEnv(options = {}) {
       }
     },
     MailApp: { sendEmail: (m) => mailAppSent.push(m) },
-    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' } },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' } },
     ScriptApp: {
       WeekDay: { SATURDAY: 'SATURDAY' },
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_DEV/dev' }),
@@ -519,7 +519,7 @@ function runV312Tests() {
     const env = makeV312TestEnv();
     const cfgObj = vm.runInContext('ECOSYSTEM_CONFIG', env.sandbox);
     assert.match(cfgObj.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
-    env.sandbox.sendDailyTaltDigest();
+    env.sandbox.sendDailyTaltDigest({ force: true });
   });
 
   test('TC-V312-02', 'Multi-row Doc table populates plain-text Pending/Bring own, skips REST chips, and Edit restores deleted table', () => {
@@ -779,7 +779,7 @@ function runV312Tests() {
 
     const clarOk = envStu.sandbox.apiSubmitStudentClarification({ rowNum: 2, bookingId: 't.clar1', clarificationNote: 'Updated to 0.5M HCl (25mL).' });
     assert.strictEqual(clarOk.ok, true, clarOk.message);
-    envStu.sandbox.drainOutbox();
+    envStu.sandbox.drainOutbox_();
 
     // Queue transitioned back to PENDING and appears in Admin pendingQueue!
     assert.strictEqual(envStu.backendSheets.Queue._rows[1][11], 'PENDING');

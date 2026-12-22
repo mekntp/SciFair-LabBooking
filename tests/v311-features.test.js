@@ -343,7 +343,7 @@ function createV311Env(options = {}) {
       }
     },
     MailApp: { sendEmail: (m) => mailAppSent.push(m) },
-    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' } },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' } },
     ScriptApp: {
       WeekDay: { SATURDAY: 'SATURDAY' },
       getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB_SVC/exec' }),
@@ -623,7 +623,7 @@ function runV311Tests() {
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
       chemicals: [], procedure: 'Digest test', wasteDisposal: 'Sink'
     });
-    env.sandbox.sendDailyTaltDigest();
+    env.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(env.gmailSent.length, 2);
     assert.strictEqual(env.gmailSent[1].to, 'talt.muids@mahidol.ac.th', 'Daily Digest must send only to TALT group alias');
     assert(env.gmailSent[1].subject.startsWith('[SciFairBooking] Daily Lab Digest:'));

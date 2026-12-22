@@ -543,7 +543,8 @@ test('TC-V362-06', 'isValidIsoDate_ rejects 2026-19-45; applyAcademicCalendarCha
     mode: 'EXECUTE',
     cutoffDate: '2025-11-15',
     redactPdpa: true,
-    confirmPhrase: 'ARCHIVE_TERM'
+    confirmPhrase: 'ARCHIVE_TERM',
+    adminPin: '9999'
   });
   assert.strictEqual(archRes.ok, true, archRes.message);
   assert.strictEqual(archRes.data.archivedCount, 1, 'Must archive past terminal student booking while keeping BLK- Lab Class');

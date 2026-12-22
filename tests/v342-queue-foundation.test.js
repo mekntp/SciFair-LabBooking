@@ -238,7 +238,7 @@ function createV342Env(opts = {}) {
     HtmlService: {
       createTemplateFromFile: () => ({ evaluate: () => ({ setTitle: () => ({ setXFrameOptionsMode: () => ({ addMetaTag: () => ({}) }) }) }) }),
       createHtmlOutputFromFile: () => ({ getContent: () => '' }),
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' }
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' }
     },
     ScriptApp: {
       getProjectTriggers: () => [],

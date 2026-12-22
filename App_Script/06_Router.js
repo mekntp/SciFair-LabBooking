@@ -1,7 +1,7 @@
 /**
  * @file 06_Router.js
  * @purpose Web App entry point, HTML includer, shared RPC envelope executor, initial payload builder, tutorial status, stock check & internal workbook audit.
- * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, runNightlySelfAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData, apiGetMessageTemplates, apiSaveMessageTemplate, apiGetStaffDashboardSummary
+ * @exports escapeServerHtml_, sanitizeClientError_, executeRpc_, doGet, include_, invalidateAllAppCaches_, apiAdminFlushCache, apiVerifyAdminGatewayPin, apiAdminTestGChatWebhook, apiRunInternalSheetAudit, runNightlySelfAudit, apiGetInitialAppData, apiMarkTutorialStatus, apiGetAvailableStockForSlot, apiAdminExportDataCategory, apiAdminPreviewImportData, apiAdminCommitImportData, apiGetMessageTemplates, apiSaveMessageTemplate, apiGetStaffDashboardSummary
  * @dependencies 00_Config.js, 01_AuthService.js, 02_DatabaseService.js, 03_InventoryService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Projects, Student!Schedule, Student!Supervisors, Student!Lab Inventory, Backend!Config, Backend!Queue, Backend!Logs, Backend!Stats, Backend!TutorialStatus
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -42,16 +42,20 @@ function sanitizeClientError_(err, includeDetailForStaff) {
     raw.startsWith('NOT_FOUND') ||
     raw.startsWith('ASSIGNEE_MISMATCH') ||
     raw.startsWith('PREVIEW_STALE') ||
-    raw.startsWith('SCHEMA_HEADER_MISMATCH') ||
     raw.startsWith('PROJECTS_SHEET_MISSING') ||
     raw.startsWith('PROJECTS_HEADER_MISMATCH') ||
-    raw.startsWith('CONFIG_MISSING_PROP') ||
     raw.startsWith('MAIL_QUOTA_EXCEEDED') ||
     raw.startsWith('OUTBOX_BOOKING_NOT_FOUND') ||
     raw.startsWith('ต้องจอง') ||
     raw.startsWith('สต็อกไม่เพียงพอ') ||
     raw.startsWith('ไม่พบแท็บ') ||
     raw.startsWith('โครงงานนี้ยังไม่มี')
+  ) {
+    return raw;
+  }
+  if (
+    includeDetailForStaff &&
+    (raw.startsWith('CONFIG_MISSING_PROP') || raw.startsWith('SCHEMA_HEADER_MISMATCH'))
   ) {
     return raw;
   }
@@ -142,11 +146,14 @@ function doGet(e) {
   }
 
   let includeStaffUi = false;
+  let includeAdminUi = false;
   try {
     const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
     includeStaffUi = Boolean(roleInfo && (roleInfo.isStaff || roleInfo.isObserver));
+    includeAdminUi = Boolean(roleInfo && roleInfo.isAdmin);
   } catch (roleErr) {
     includeStaffUi = false;
+    includeAdminUi = false;
   }
 
   const template = HtmlService.createTemplateFromFile('Index');
@@ -154,6 +161,7 @@ function doGet(e) {
   template.appVersion = ECOSYSTEM_CONFIG.APP_VERSION;
   template.appName = ECOSYSTEM_CONFIG.APP_NAME;
   template.includeStaffUi = includeStaffUi;
+  template.includeAdminUi = includeAdminUi;
   const rawAckRole = String((e && e.parameter && e.parameter.ackRole) || '').trim().toLowerCase();
   template.initialBookingId = String((e && e.parameter && e.parameter.bookingId) || '').trim();
   template.initialOpenDoc = String((e && e.parameter && e.parameter.openDoc) || '').trim() === '1' ? '1' : '';
@@ -162,26 +170,87 @@ function doGet(e) {
   return template.evaluate()
     .setTitle('Science Fair Lab Booking — Lab Oops OS')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, viewport-fit=cover')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
+const ALLOWED_HTML_PARTIALS_ = Object.freeze([
+  'Styles',
+  'Header',
+  'WeeklyView',
+  'DailyView',
+  'BookingForm',
+  'MyBookings',
+  'StaffDashboard',
+  'ApprovalQueue',
+  'ChemicalPrep',
+  'RoomBlocker',
+  'BookingLogs',
+  'ProjectsDirectory',
+  'StatsAndLogs',
+  'AdminTemplates',
+  'AdminCalendar',
+  'Modals',
+  'Footer',
+  'Script_State',
+  'Script_CalendarViews',
+  'Script_BookingForm',
+  'Script_StaffWorkflows',
+  'Script_StaffDashboard',
+  'Script_ProjectsDirectory',
+  'Script_AdminTemplates',
+  'Script_AdminCalendar',
+  'Script_Tutorial'
+]);
+
 /**
- * HTML Partial Inclusion Helper
- * Evaluates scriptlet templates only for Header/Footer; serves static/script partials directly.
+ * Private HTML Partial Inclusion Helper (not callable via google.script.run).
+ * Enforces an explicit partial allowlist and evaluates scriptlet templates only for Header/Footer/Modals.
  * @param {string} filename
+ * @param {{ includeStaffUi?: boolean, includeAdminUi?: boolean }} [templateVars]
  * @returns {string}
  */
-function include(filename) {
+function include_(filename, templateVars) {
   const name = String(filename || '').trim();
-  const usesScriptlets = name === 'Header' || name === 'Footer';
+  if (!ALLOWED_HTML_PARTIALS_.includes(name)) {
+    throw new Error('AUTH_DENIED: Disallowed HTML partial');
+  }
+  const usesScriptlets = name === 'Header' || name === 'Footer' || name === 'Modals';
   if (!usesScriptlets && typeof HtmlService.createHtmlOutputFromFile === 'function') {
     return HtmlService.createHtmlOutputFromFile(name).getContent();
   }
+  const vars = (templateVars && typeof templateVars === 'object') ? templateVars : {};
   const t = HtmlService.createTemplateFromFile(name);
   t.appVersion = ECOSYSTEM_CONFIG.APP_VERSION;
   t.appName = ECOSYSTEM_CONFIG.APP_NAME;
   t.ECOSYSTEM_CONFIG = ECOSYSTEM_CONFIG;
+  t.includeStaffUi = Boolean(vars.includeStaffUi);
+  t.includeAdminUi = Boolean(vars.includeAdminUi);
   return t.evaluate().getContent();
+}
+
+/**
+ * Shared internal helper to invalidate all ScriptCache and per-execution memoized app caches.
+ */
+function invalidateAllAppCaches_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache && typeof cache.remove === 'function') {
+      cache.remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+      cache.remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+    }
+  } catch (e) {}
+  if (typeof clearProjectsDirectoryCache_ === 'function') {
+    clearProjectsDirectoryCache_();
+  }
+  if (typeof invalidateSupervisorsCache_ === 'function') {
+    invalidateSupervisorsCache_();
+  }
+  if (typeof invalidateLabInventoryCache_ === 'function') {
+    invalidateLabInventoryCache_();
+  }
+  if (typeof invalidateMessageTemplatesCache_ === 'function') {
+    invalidateMessageTemplatesCache_();
+  }
 }
 
 /**
@@ -190,20 +259,7 @@ function include(filename) {
 function apiAdminFlushCache() {
   return executeRpc_(() => {
     const { email, roleInfo } = requireStaffAccess_();
-    CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
-    CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
-    if (typeof clearProjectsDirectoryCache_ === 'function') {
-      clearProjectsDirectoryCache_();
-    }
-    if (typeof invalidateSupervisorsCache_ === 'function') {
-      invalidateSupervisorsCache_();
-    }
-    if (typeof invalidateLabInventoryCache_ === 'function') {
-      invalidateLabInventoryCache_();
-    }
-    if (typeof invalidateMessageTemplatesCache_ === 'function') {
-      invalidateMessageTemplatesCache_();
-    }
+    invalidateAllAppCaches_();
     const refreshed = getConfigMap_(true);
     getTutorialStatusMap_(true);
     recordUsageStat_('FLUSH_CACHE', 'StealthAdminGateway', 'Cache flushed & reloaded', roleInfo.role, email);
@@ -212,14 +268,14 @@ function apiAdminFlushCache() {
 }
 
 /**
- * Universal RPC: Server-side Stealth Admin Gateway PIN verification & dynamic resource link fetch.
- * Requires active Staff role (TA, LabTech, Admin) and validates ADMIN_GATEWAY_PIN from ScriptProperties.
+ * Admin-Only RPC: Server-side Stealth Admin Gateway PIN verification & dynamic resource link fetch.
+ * Requires canonical Admin role and validates ADMIN_GATEWAY_PIN from ScriptProperties.
  * @param {string} pin
  * @returns {Object} Result<T> envelope
  */
 function apiVerifyAdminGatewayPin(pin) {
   return executeRpc_(() => {
-    const { email, roleInfo } = requireStaffAccess_();
+    const { email, roleInfo } = requireAdminAccess_();
     verifyAdminGatewayPin_(pin, email);
     const adminToken = issueAdminSessionToken_(email);
 
@@ -461,6 +517,26 @@ function runInternalSheetAuditCore_() {
       }
     ];
 
+    const supDir = typeof readSupervisorsDirectory_ === 'function' ? readSupervisorsDirectory_(true) : [];
+    const supEmailCounts = {};
+    supDir.forEach(entry => {
+      const em = String(entry && entry.email || '').toLowerCase().trim();
+      if (!em) return;
+      if (!supEmailCounts[em]) supEmailCounts[em] = [];
+      supEmailCounts[em].push(`${entry.displayName || entry.name} (${entry.role || 'Unknown'})`);
+    });
+    const duplicateSupervisorEmails = Object.keys(supEmailCounts)
+      .filter(em => supEmailCounts[em].length > 1)
+      .map(em => `Duplicate supervisor email ${em}: ${supEmailCounts[em].join(', ')}`);
+    checks.push({
+      area: 'Supervisors Directory Uniqueness',
+      status: duplicateSupervisorEmails.length === 0 ? 'OK' : 'WARN',
+      summary: duplicateSupervisorEmails.length === 0
+        ? `${supDir.length} supervisor row(s) with unique emails`
+        : `${duplicateSupervisorEmails.length} duplicate supervisor email(s) found`,
+      details: duplicateSupervisorEmails
+    });
+
     const errorCount = checks.filter(c => c.status === 'ERROR').length;
     const warnCount = checks.filter(c => c.status === 'WARN').length;
     const overallStatus = errorCount > 0 ? 'ISSUES' : (warnCount > 0 ? 'WARNINGS' : 'HEALTHY');
@@ -572,6 +648,7 @@ function runNightlySelfAuditCore_(opts) {
  * @returns {{ ok: boolean, skipped?: boolean, throttled?: boolean, overallStatus?: string, alerted: boolean }}
  */
 function runNightlySelfAudit() {
+  requireTriggerOrStaffCaller_();
   const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
   const props = PropertiesService.getScriptProperties();
   if (String(props.getProperty('LAST_NIGHTLY_AUDIT_DATE') || '').trim() === todayStr) {
@@ -635,7 +712,9 @@ function apiGetInitialAppData(opts) {
     const cfg = getConfigMap_();
     const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
     const hasQueueVisibility = Boolean(roleInfo.isStaff || roleInfo.isObserver);
-    const matchedProjects = getMatchedProjects_(userEmail, hasQueueVisibility);
+    const matchedProjects = (roleInfo.isObserver && !roleInfo.isStaff)
+      ? []
+      : getMatchedProjects_(userEmail, roleInfo.isStaff);
     const projectLookup = buildProjectLookupIndex_(matchedProjects);
 
     const studentSS = getStudentSS_();
@@ -911,7 +990,14 @@ function apiGetInitialAppData(opts) {
       chemicalPrepLogs: chemicalPrepLogs,
       projectTemplates: projectTemplates,
       volumetricFlaskSizes: ECOSYSTEM_CONFIG.VOLUMETRIC_FLASK_SIZES,
-      supervisors: roleInfo.supervisors,
+      supervisors: roleInfo.isStaff
+        ? roleInfo.supervisors
+        : (roleInfo.supervisors || []).map(s => ({
+            name: s.name,
+            title: s.title,
+            displayName: s.displayName,
+            role: s.role
+          })),
       inventory: inventory,
       rooms: roomsList,
       maxProjectsPerRoom: Number(cfg.MAX_PROJECTS_PER_ROOM) || 3,
@@ -938,7 +1024,22 @@ function apiGetInitialAppData(opts) {
  */
 function apiKickOutbox() {
   return executeRpc_(() => {
-    getActiveUserEmailOrThrow_();
+    const userEmail = getActiveUserEmailOrThrow_();
+    try {
+      const cache = CacheService.getScriptCache();
+      if (cache) {
+        const userKey = `KICK_OUTBOX_USER_${userEmail}`;
+        const globalKey = 'KICK_OUTBOX_GLOBAL';
+        if (cache.get(userKey) || cache.get(globalKey)) {
+          return {
+            data: { processed: 0, done: 0, failed: 0, dead: 0, throttled: true },
+            message: 'Outbox drain throttled.'
+          };
+        }
+        cache.put(userKey, '1', 15);
+        cache.put(globalKey, '1', 10);
+      }
+    } catch (e) {}
     const res = drainOutbox_(5);
     return { data: res, message: `Outbox drained (${res.done} done, ${res.failed} failed)` };
   }, false);
@@ -1321,14 +1422,14 @@ function evaluateAdminImportCategory_(category, rawJsonText) {
 }
 
 /**
- * Staff RPC: Exports a single data category as structured JSON (ephemeral Admin session token verified).
+ * Admin-Only RPC: Exports a single data category as structured JSON (Admin RBAC + ephemeral Admin session token verified).
  * @param {string} adminToken
  * @param {string} category
  * @returns {Object} Result<T> envelope
  */
 function apiAdminExportDataCategory(adminToken, category) {
   return executeRpc_(() => {
-    const { email, roleInfo } = requireStaffAccess_();
+    const { email, roleInfo } = requireAdminAccess_();
     verifyAdminSessionToken_(adminToken, email);
     const payload = serializeAdminExportCategory_(category);
     const stamp = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmm');
@@ -1347,7 +1448,7 @@ function apiAdminExportDataCategory(adminToken, category) {
 }
 
 /**
- * Staff RPC: Dry-run validation & duplicate preview for missing-only JSON import (ephemeral Admin session token verified).
+ * Admin-Only RPC: Dry-run validation & duplicate preview for missing-only JSON import (Admin RBAC + ephemeral Admin session token verified).
  * @param {string} adminToken
  * @param {string} category
  * @param {string} jsonText
@@ -1355,7 +1456,7 @@ function apiAdminExportDataCategory(adminToken, category) {
  */
 function apiAdminPreviewImportData(adminToken, category, jsonText) {
   return executeRpc_(() => {
-    const { email } = requireStaffAccess_();
+    const { email } = requireAdminAccess_();
     verifyAdminSessionToken_(adminToken, email);
     const evalRes = evaluateAdminImportCategory_(category, jsonText);
     return {
@@ -1374,7 +1475,7 @@ function apiAdminPreviewImportData(adminToken, category, jsonText) {
 }
 
 /**
- * Staff RPC: Appends missing valid records only from JSON import without overwriting existing rows (ephemeral Admin session token verified + locked).
+ * Admin-Only RPC: Appends missing valid records only from JSON import without overwriting existing rows (Admin RBAC + ephemeral Admin session token verified + locked).
  * @param {string} adminToken
  * @param {string} category
  * @param {string} jsonText
@@ -1382,7 +1483,7 @@ function apiAdminPreviewImportData(adminToken, category, jsonText) {
  */
 function apiAdminCommitImportData(adminToken, category, jsonText) {
   return executeRpc_(() => {
-    const { email, roleInfo } = requireStaffAccess_();
+    const { email, roleInfo } = requireAdminAccess_();
     verifyAdminSessionToken_(adminToken, email);
 
     return withScriptLock_(15000, () => {
@@ -1390,6 +1491,7 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
       const cat = evalRes.category;
       const backendSS = getBackendSS_();
       const studentSS = getStudentSS_();
+      const sanitizeImportRow_ = row => row.map(v => (typeof v === 'string' ? sanitizeFormulaCell_(v) : v));
       let addedCount = 0;
 
       if (evalRes.toAdd.length > 0) {
@@ -1400,34 +1502,35 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
           evalRes.toAdd.forEach(({ record: rec }) => {
             const d = formatCellDateIso_(rec.date);
             const p = String(rec.period || '').trim();
-            qSheet.appendRow(buildQueueRowValues_({
+            const qRow = buildQueueRowValues_({
               bookingId: String(rec.bookingId || '').trim(),
               timestamp: rec.timestamp || new Date(),
               date: d,
               period: p,
-              projectName: sanitizeFormulaCell_(String(rec.projectName || '')),
+              projectName: String(rec.projectName || ''),
               grade: String(rec.grade || (cat === 'lab_classes' ? 'CLASS' : 'G10')).trim(),
-              members: sanitizeFormulaCell_(String(rec.members || '')),
-              memberEmails: sanitizeFormulaCell_(String(rec.memberEmails || '')),
-              teacher: sanitizeFormulaCell_(String(rec.teacher || '')),
+              members: String(rec.members || ''),
+              memberEmails: String(rec.memberEmails || ''),
+              teacher: String(rec.teacher || ''),
               labRoom: String(rec.labRoom || '').trim(),
               supervisor: String(rec.supervisor || '').trim(),
               status: String(rec.status || (cat === 'lab_classes' ? 'UNAVAILABLE (Lab Class)' : 'PENDING')).trim(),
               equipmentJson: JSON.stringify(Array.isArray(rec.equipment) ? rec.equipment : []),
               chemicalsJson: JSON.stringify(Array.isArray(rec.chemicals) ? rec.chemicals : []),
               docUrl: String(rec.docUrl || '').trim(),
-              feedback: sanitizeFormulaCell_(String(rec.feedback || '')),
+              feedback: String(rec.feedback || ''),
               tabTitle: String(rec.tabTitle || '').trim(),
-              procedure: sanitizeFormulaCell_(String(rec.procedure || '')),
-              wasteDisposal: sanitizeFormulaCell_(String(rec.wasteDisposal || '')),
-              notes: sanitizeFormulaCell_(String(rec.notes || '')),
+              procedure: String(rec.procedure || ''),
+              wasteDisposal: String(rec.wasteDisposal || ''),
+              notes: String(rec.notes || ''),
               clarificationLogJson: JSON.stringify(Array.isArray(rec.clarificationLog) ? rec.clarificationLog : []),
-              subject: sanitizeFormulaCell_(String(rec.subject || '')),
+              subject: String(rec.subject || ''),
               riskAssessmentJson: JSON.stringify(Array.isArray(rec.riskAssessment) ? rec.riskAssessment : []),
               sourceBookingId: String(rec.sourceBookingId || '').trim(),
               openSlots: (rec.openSlots !== null && rec.openSlots !== undefined && Number(rec.openSlots) > 0) ? Number(rec.openSlots) : '',
               syncStatus: String(rec.syncStatus || '').trim()
-            }));
+            });
+            qSheet.appendRow(sanitizeImportRow_(qRow));
             addedCount++;
             rebuildPairs.add(`${d}|${p}`);
           });
@@ -1442,18 +1545,18 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
           evalRes.toAdd.forEach(({ record: b }) => {
             const rawStatus = String(b.status || '').trim().toUpperCase();
             const safeStatus = ['PLANNED', 'COMPLETED', 'CANCELLED'].includes(rawStatus) ? rawStatus : 'PLANNED';
-            prepSheet.appendRow([
-              b.batchId, b.preparedAt || '', sanitizeFormulaCell_(b.preparedBy || ''),
-              sanitizeFormulaCell_(b.chemicalName || ''), sanitizeFormulaCell_(b.formula || ''),
-              b.cabinetType || '', b.targetMaxConc || '', Number(b.totalUsageMl) || 0,
-              b.flaskSplit || '', Number(b.totalPreparedMl) || 0,
-              sanitizeFormulaCell_(b.soluteUsedText || ''), Number(b.remainingMl) || 0,
-              sanitizeFormulaCell_(b.prepNote || ''), JSON.stringify(Array.isArray(b.includedRequests) ? b.includedRequests : []),
+            prepSheet.appendRow(sanitizeImportRow_([
+              String(b.batchId || ''), b.preparedAt || '', String(b.preparedBy || ''),
+              String(b.chemicalName || ''), String(b.formula || ''),
+              String(b.cabinetType || ''), String(b.targetMaxConc || ''), Number(b.totalUsageMl) || 0,
+              String(b.flaskSplit || ''), Number(b.totalPreparedMl) || 0,
+              String(b.soluteUsedText || ''), Number(b.remainingMl) || 0,
+              String(b.prepNote || ''), JSON.stringify(Array.isArray(b.includedRequests) ? b.includedRequests : []),
               safeStatus,
-              sanitizeFormulaCell_(b.completedBy || ''),
+              String(b.completedBy || ''),
               b.completedAt || '',
               b.updatedAt || b.preparedAt || ''
-            ]);
+            ]));
             addedCount++;
           });
         } else if (cat === 'audit_logs') {
@@ -1461,26 +1564,26 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
           if (!lSheet) lSheet = backendSS.insertSheet('Logs');
           ensureBackendHeaders_(lSheet, BACKEND_LOGS_HEADERS_);
           evalRes.toAdd.forEach(({ record: l }) => {
-            lSheet.appendRow([
-              l.logTimestamp || new Date(), sanitizeFormulaCell_(l.reviewer || ''), l.bookingId || '',
-              l.date || '', l.period || '', sanitizeFormulaCell_(l.projectName || ''),
-              l.action || '', l.room || '', l.supervisor || '',
-              sanitizeFormulaCell_(l.feedback || ''), l.docUrl || '', l.tabTitle || ''
-            ]);
+            lSheet.appendRow(sanitizeImportRow_([
+              l.logTimestamp || new Date(), String(l.reviewer || ''), String(l.bookingId || ''),
+              String(l.date || ''), String(l.period || ''), String(l.projectName || ''),
+              String(l.action || ''), String(l.room || ''), String(l.supervisor || ''),
+              String(l.feedback || ''), String(l.docUrl || ''), String(l.tabTitle || '')
+            ]));
             addedCount++;
           });
         } else if (cat === 'inventory') {
           const invSheet = studentSS.getSheetByName('Lab Inventory');
           if (!invSheet) throw new Error('Lab Inventory sheet not found');
           evalRes.toAdd.forEach(({ record: it }) => {
-            invSheet.appendRow([
-              it.category || 'Equipment',
-              sanitizeFormulaCell_(it.name || ''),
-              it.type || 'Tool',
+            invSheet.appendRow(sanitizeImportRow_([
+              String(it.category || 'Equipment'),
+              String(it.name || ''),
+              String(it.type || 'Tool'),
               it.isUnlimited ? 'Unlimited' : (it.totalStock != null ? it.totalStock : 0),
-              it.unit || '',
-              sanitizeFormulaCell_(it.notes || '')
-            ]);
+              String(it.unit || ''),
+              String(it.notes || '')
+            ]));
             addedCount++;
           });
         } else if (cat === 'projects') {
@@ -1488,20 +1591,40 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
           if (!pSheet) throw new Error('Projects sheet not found');
           const headers = pSheet.getRange(1, 1, 1, pSheet.getLastColumn()).getValues()[0].map(h => String(h || '').trim());
           evalRes.toAdd.forEach(({ record: p }) => {
-            pSheet.appendRow(headers.map(h => sanitizeFormulaCell_(p[h] !== undefined ? p[h] : '')));
+            pSheet.appendRow(sanitizeImportRow_(headers.map(h => (p[h] !== undefined && p[h] !== null ? String(p[h]) : ''))));
             addedCount++;
           });
         } else if (cat === 'schedule_temp') {
           const tSheet = studentSS.getSheetByName('Temp');
           if (!tSheet) throw new Error('Temp sheet not found');
           evalRes.toAdd.forEach(({ record: t }) => {
-            tSheet.appendRow([formatCellDateIso_(t.date), String(t.dayType || '').trim(), String(t.bellSchedule || 'Regular').trim()]);
+            tSheet.appendRow(sanitizeImportRow_([
+              formatCellDateIso_(t.date),
+              String(t.dayType || '').trim(),
+              String(t.bellSchedule || 'Regular').trim()
+            ]));
             addedCount++;
           });
+          if (addedCount > 0 && typeof rebuildScheduleGridFromTemp_ === 'function') {
+            rebuildScheduleGridFromTemp_();
+            if (typeof replayActiveQueueToSchedule_ === 'function') {
+              replayActiveQueueToSchedule_();
+            }
+          }
         }
         SpreadsheetApp.flush();
       }
 
+      invalidateAllAppCaches_();
+      if (typeof recordStaffActivityAudit_ === 'function') {
+        recordStaffActivityAudit_(backendSS, {
+          actorEmail: email,
+          action: 'ADMIN_IMPORT_DATA',
+          targetId: cat,
+          before: { category: cat },
+          after: { addedCount: addedCount, skippedCount: evalRes.skipped.length, invalidCount: evalRes.invalid.length }
+        });
+      }
       recordUsageStat_('ADMIN_IMPORT', 'StealthAdminGateway', `${cat}: +${addedCount}, skipped ${evalRes.skipped.length}, invalid ${evalRes.invalid.length}`, roleInfo.role, email);
       return {
         data: {
@@ -1956,6 +2079,8 @@ function apiTermRolloverArchive(payload) {
       return { width, eligible, keep };
     };
 
+    const sanitizeRowFormulas_ = row => row.map(v => (typeof v === 'string' ? sanitizeFormulaCell_(v) : v));
+
     const pruneSheetByBookingIds_ = (sheet, idColIdx, archivedIdSet) => {
       if (!sheet || sheet.getLastRow() < 2 || archivedIdSet.size === 0) return 0;
       const lastRow = sheet.getLastRow();
@@ -1968,7 +2093,7 @@ function apiTermRolloverArchive(payload) {
         if (id && archivedIdSet.has(id)) {
           removed++;
         } else {
-          kept.push(rows[i]);
+          kept.push(sanitizeRowFormulas_(rows[i]));
         }
       }
       if (removed === 0) return 0;
@@ -2001,6 +2126,15 @@ function apiTermRolloverArchive(payload) {
     }
     if (String(payload.confirmPhrase || '').trim() !== 'ARCHIVE_TERM') {
       throw new Error('VALIDATION_ERROR: Explicit confirmation phrase "ARCHIVE_TERM" is required');
+    }
+    const submittedToken = String(payload.adminToken || '').trim();
+    const submittedPin = String(payload.adminPin || '').trim();
+    if (submittedToken) {
+      verifyAdminSessionToken_(submittedToken, email);
+    } else if (submittedPin) {
+      verifyAdminGatewayPin_(submittedPin, email);
+    } else {
+      throw new Error('AUTH_DENIED: Admin PIN or session token is required to execute term rollover archive');
     }
 
     return withScriptLock_(15000, () => {
@@ -2050,18 +2184,19 @@ function apiTermRolloverArchive(payload) {
             }
           }
         }
-        return row;
+        return sanitizeRowFormulas_(row);
       });
       archSheet.getRange(2, 1, archRows.length, scanned.width).setValues(archRows);
       // Commit archive sheet first before mutating Queue to eliminate empty-Queue crash window
       SpreadsheetApp.flush();
 
-      // Safely rewrite remaining rows first, then clear only trailing excess rows
+      // Safely rewrite remaining rows first (re-sanitized against formula resurrection), then clear only trailing excess rows
       const oldLastRow = freshQueue.getLastRow();
-      if (scanned.keep.length > 0) {
-        freshQueue.getRange(2, 1, scanned.keep.length, scanned.width).setValues(scanned.keep);
+      const safeKeep = scanned.keep.map(sanitizeRowFormulas_);
+      if (safeKeep.length > 0) {
+        freshQueue.getRange(2, 1, safeKeep.length, scanned.width).setValues(safeKeep);
       }
-      const tailStart = 2 + scanned.keep.length;
+      const tailStart = 2 + safeKeep.length;
       if (tailStart <= oldLastRow) {
         freshQueue.getRange(tailStart, 1, oldLastRow - tailStart + 1, scanned.width).clearContent();
       }

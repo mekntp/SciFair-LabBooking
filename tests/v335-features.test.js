@@ -371,7 +371,7 @@ function runV335Tests() {
       sourceBookingId: 't.prev99'
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
-    env.sandbox.drainOutbox();
+    env.sandbox.drainOutbox_();
     const savedChems = JSON.parse(env.backendSheets.Queue._rows[1][13]);
     assert.strictEqual(savedChems[0].fromLab, 'No, Bring your own', 'Distilled water must be coerced to BRING OWN');
     assert.strictEqual(savedChems[0].approval, 'Bring own');
@@ -930,7 +930,7 @@ function runV335Tests() {
       ]
     });
     digestEnv.sandbox.Utilities.formatDate = (d) => (d instanceof Date ? todayStr : String(d));
-    digestEnv.sandbox.sendDailyTaltDigest();
+    digestEnv.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(digestEnv.sentEmails.length, 1, 'Daily digest email must be dispatched');
     const digestBody = digestEnv.sentEmails[0].body;
     assert(digestBody.includes('G11-01: Approved Acid Lab'), 'Digest must include today APPROVED student booking');
@@ -979,10 +979,10 @@ function runV335Tests() {
         return { evaluate: () => ({ getContent: () => `TPL:${name}` }) };
       }
     };
-    assert.strictEqual(env.sandbox.include('Script_State'), 'RAW:Script_State');
-    assert.strictEqual(env.sandbox.include('Styles'), 'RAW:Styles');
-    assert.strictEqual(env.sandbox.include('Header'), 'TPL:Header');
-    assert.strictEqual(env.sandbox.include('Footer'), 'TPL:Footer');
+    assert.strictEqual(env.sandbox.include_('Script_State'), 'RAW:Script_State');
+    assert.strictEqual(env.sandbox.include_('Styles'), 'RAW:Styles');
+    assert.strictEqual(env.sandbox.include_('Header'), 'TPL:Header');
+    assert.strictEqual(env.sandbox.include_('Footer'), 'TPL:Footer');
     assert.deepStrictEqual(calls.raw, ['Script_State', 'Styles']);
     assert.deepStrictEqual(calls.tpl, ['Header', 'Footer']);
   });

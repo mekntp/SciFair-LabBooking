@@ -1,7 +1,7 @@
 /**
  * @file 02_DatabaseService.js
  * @purpose Spreadsheet operations, ScriptLock wrapper, header mapping, date/row helpers, Schedule sync & sheet triggers.
- * @exports BACKEND_QUEUE_HEADERS_, QUEUE_COL, BACKEND_LOGS_HEADERS_, MANAGED_TRIGGER_HANDLERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, getQueueReadWidth_, getQueueCell_, buildQueueRowValues_, generateBookingId_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, computeBookingRevision_, assertBookingConcurrency_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, validateManualQueueStatusEdit_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
+ * @exports BACKEND_QUEUE_HEADERS_, QUEUE_COL, BACKEND_LOGS_HEADERS_, MANAGED_TRIGGER_HANDLERS_, parseJsonSafe_, ensureBackendHeaders_, sanitizeFormulaCell_, mapHeaderColumns_, mapHeaders_, mapOptionalHeaders_, getValidatedQueueSheet_, getQueueReadWidth_, getQueueCell_, buildQueueRowValues_, generateBookingId_, logAdminPinAudit_, verifyAdminGatewayPin_, issueAdminSessionToken_, verifyAdminSessionToken_, withScriptLock_, formatCellDateIso_, extractScheduleDateMeta_, extractUniqueScheduleDates_, computeBookingRevision_, assertBookingConcurrency_, loadOwnedBookingRow_, parseOpenSlotsValue_, getEffectiveRoomCap_, countApprovedRoomBookings_, findTaltSlotConflicts_, rebuildScheduleGridFromTemp_, replayActiveQueueToSchedule_, populateScheduleFromTemp_, applyDataValidations_, rebuildScheduleSlotRow_, updateSupervisorDropdownForRow_, summarizeItemsList_, parseQueueRow_, appendAuditLogRow_, finalizeBookingStatusChange_, expireStaleClarificationRows_, validateManualQueueStatusEdit_, setupTriggers_, onBackendEdit, hidePastWeekRows, menuPopulateSchedule, menuInstallManagedTriggers, menuApplyValidations, indexToColumnLetter_, setupLabInventoryColumns_, parseCleapssYearToMinGrade_, convertCleapssYearToMinGrade_, restructureSheetsSchema_, menuRestructureSheets
  * @dependencies 00_Config.js, 01_AuthService.js, 04_DocService.js, 05_NotificationService.js
  * @sheets Student!Temp, Student!Schedule, Backend!Queue, Backend!Logs
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -687,12 +687,45 @@ function rebuildScheduleGridFromTemp_() {
 }
 
 /**
+ * 1b. Replays all active (non-REJECTED, non-EXPIRED) Backend!Queue bookings and Lab Class blocks
+ * onto Student!Schedule in a single batch so rebuilding Schedule from Temp never wipes live bookings.
+ * Safe to invoke inside withScriptLock_().
+ * @returns {number} Count of unique (date, period) slots replayed
+ */
+function replayActiveQueueToSchedule_() {
+  const backendSS = getBackendSS_();
+  const queueSheet = backendSS.getSheetByName('Queue');
+  if (!queueSheet || queueSheet.getLastRow() < 2) return 0;
+
+  const width = getQueueReadWidth_(queueSheet);
+  const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, width).getValues();
+  const pairSet = new Set();
+  const pairs = [];
+  for (let i = 0; i < rows.length; i++) {
+    const status = String(rows[i][QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim().toUpperCase();
+    if (status === 'REJECTED' || status === 'EXPIRED') continue;
+    const dateStr = formatCellDateIso_(rows[i][QUEUE_COL.IDX.DATE]);
+    const period = String(rows[i][QUEUE_COL.IDX.PERIOD] || '').trim();
+    if (!dateStr || !period) continue;
+    const key = `${dateStr}|${period}`;
+    if (!pairSet.has(key)) {
+      pairSet.add(key);
+      pairs.push({ dateStr, period });
+    }
+  }
+  if (pairs.length > 0 && typeof rebuildScheduleSlotsBatch_ === 'function') {
+    rebuildScheduleSlotsBatch_(pairs);
+  }
+  return pairs.length;
+}
+
+/**
  * 1. Populates the student-facing Schedule sheet from the Temp staging sheet (4 rows/day)
- * and ensures managed triggers are registered.
+ * and replays active Backend!Queue bookings without touching project triggers.
  */
 function populateScheduleFromTemp_() {
   rebuildScheduleGridFromTemp_();
-  setupTriggers_();
+  replayActiveQueueToSchedule_();
   SpreadsheetApp.flush();
 }
 
@@ -878,6 +911,7 @@ function summarizeItemsList_(items, isChemical) {
 }
 
 const ADMIN_PIN_MAX_FAILS_ = 5;
+const ADMIN_PIN_GLOBAL_MAX_FAILS_ = 15;
 const ADMIN_PIN_LOCKOUT_SECONDS_ = 900; // 15 minutes
 const ADMIN_SESSION_TOKEN_TTL_SECONDS_ = 600; // 10 minutes
 
@@ -908,41 +942,63 @@ function logAdminPinAudit_(actorEmail, outcome, detail) {
 }
 
 /**
- * Centralized Admin / Stealth Gateway PIN verification against ScriptProperties with per-caller
- * CacheService throttling (5 failed attempts -> 15-minute RATE_LIMITED lockout) and structured audit logging.
- * NEVER logs the PIN value.
+ * Centralized Admin / Stealth Gateway PIN verification against ScriptProperties with locked
+ * per-caller (5 fails) and global (15 fails) CacheService throttling (15-minute RATE_LIMITED lockout)
+ * and structured audit logging. Runs CacheService read-modify-write inside withScriptLock_(5000)
+ * to prevent parallel-guess race conditions. NEVER logs the PIN value.
  * @param {string} pin
  * @param {string} [optActorEmail]
  * @returns {boolean}
  */
 function verifyAdminGatewayPin_(pin, optActorEmail) {
   const actorEmail = String(optActorEmail || getActiveUserEmailOrThrow_()).toLowerCase().trim();
-  const cache = CacheService.getScriptCache();
-  const failKey = `ADMIN_PIN_FAILS_${actorEmail}`;
-  const lockKey = `ADMIN_PIN_LOCK_${actorEmail}`;
-
-  if (cache.get(lockKey)) {
-    logAdminPinAudit_(actorEmail, 'RATE_LIMITED', 'Blocked during 15-minute lockout window');
-    throw new Error('RATE_LIMITED: Too many failed Admin PIN attempts. Please wait 15 minutes before trying again.');
-  }
-
   const expectedPin = getScriptProp_('ADMIN_GATEWAY_PIN');
   const submitted = String(pin || '').trim();
-  if (!submitted || submitted !== expectedPin) {
-    const fails = (Number(cache.get(failKey)) || 0) + 1;
-    cache.put(failKey, String(fails), ADMIN_PIN_LOCKOUT_SECONDS_);
-    if (fails >= ADMIN_PIN_MAX_FAILS_) {
-      cache.put(lockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
-      logAdminPinAudit_(actorEmail, 'FAILURE', `Locked out after ${fails} failed attempts`);
-    } else {
-      logAdminPinAudit_(actorEmail, 'FAILURE', `Failed attempt ${fails}/${ADMIN_PIN_MAX_FAILS_}`);
+
+  const checkResult = withScriptLock_(5000, () => {
+    const cache = CacheService.getScriptCache();
+    const failKey = `ADMIN_PIN_FAILS_${actorEmail}`;
+    const lockKey = `ADMIN_PIN_LOCK_${actorEmail}`;
+    const globalFailKey = 'ADMIN_PIN_FAILS_GLOBAL';
+    const globalLockKey = 'ADMIN_PIN_LOCK_GLOBAL';
+
+    if (cache.get(lockKey) || cache.get(globalLockKey)) {
+      const reason = cache.get(globalLockKey)
+        ? 'Blocked during global 15-minute lockout window'
+        : 'Blocked during 15-minute lockout window';
+      return { ok: false, outcome: 'RATE_LIMITED', detail: reason };
+    }
+
+    if (!submitted || submitted !== expectedPin) {
+      const fails = (Number(cache.get(failKey)) || 0) + 1;
+      const globalFails = (Number(cache.get(globalFailKey)) || 0) + 1;
+      cache.put(failKey, String(fails), ADMIN_PIN_LOCKOUT_SECONDS_);
+      cache.put(globalFailKey, String(globalFails), ADMIN_PIN_LOCKOUT_SECONDS_);
+
+      let detail = `Failed attempt ${fails}/${ADMIN_PIN_MAX_FAILS_}`;
+      if (fails >= ADMIN_PIN_MAX_FAILS_) {
+        cache.put(lockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
+        detail = `Locked out after ${fails} failed attempts`;
+      }
+      if (globalFails >= ADMIN_PIN_GLOBAL_MAX_FAILS_) {
+        cache.put(globalLockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
+        detail = `Global lockout triggered after ${globalFails} failed attempts`;
+      }
+      return { ok: false, outcome: 'FAILURE', detail: detail };
+    }
+
+    cache.remove(failKey);
+    cache.remove(lockKey);
+    return { ok: true, outcome: 'SUCCESS', detail: 'Admin PIN verified' };
+  });
+
+  logAdminPinAudit_(actorEmail, checkResult.outcome, checkResult.detail);
+  if (!checkResult.ok) {
+    if (checkResult.outcome === 'RATE_LIMITED') {
+      throw new Error('RATE_LIMITED: Too many failed Admin PIN attempts. Please wait 15 minutes before trying again.');
     }
     throw new Error('AUTH_DENIED: Invalid security PIN');
   }
-
-  cache.remove(failKey);
-  cache.remove(lockKey);
-  logAdminPinAudit_(actorEmail, 'SUCCESS', 'Admin PIN verified');
   return true;
 }
 
@@ -1442,9 +1498,10 @@ function validateManualQueueStatusEdit_(sheet, row, parsedRec, prevStatus) {
 }
 
 /**
- * Backend Spreadsheet On-Edit Trigger (Locked, server-validated & fail-safe)
+ * Backend Spreadsheet On-Edit Trigger (Locked, caller-guarded, server-validated & fail-safe)
  */
 function onBackendEdit(e) {
+  requireTriggerOrStaffCaller_();
   try {
     if (!e || !e.range) return;
     const sheet = e.range.getSheet();
@@ -1538,6 +1595,7 @@ function onBackendEdit(e) {
  * Saturday Schedule Hygiene
  */
 function hidePastWeekRows() {
+  requireTriggerOrStaffCaller_();
   const studentSS = getStudentSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   if (!schedSheet) return;
@@ -1555,8 +1613,27 @@ function hidePastWeekRows() {
 
 function menuPopulateSchedule() {
   requireStaffAccess_();
-  populateScheduleFromTemp_();
-  SpreadsheetApp.getUi().alert('✅ Schedule successfully rebuilt from Temp sheet.');
+  const replayed = withScriptLock_(15000, () => {
+    rebuildScheduleGridFromTemp_();
+    const count = replayActiveQueueToSchedule_();
+    SpreadsheetApp.flush();
+    return count;
+  });
+  try {
+    SpreadsheetApp.getUi().alert(`✅ Schedule successfully rebuilt from Temp sheet and replayed ${replayed} active booking slot(s).`);
+  } catch (uiErr) {}
+}
+
+/**
+ * Admin-only Sheet Menu / Editor entrypoint to intentionally register or refresh managed triggers
+ * under the deploying Admin account (decoupled from menuPopulateSchedule).
+ */
+function menuInstallManagedTriggers() {
+  requireAdminAccess_();
+  setupTriggers_();
+  try {
+    SpreadsheetApp.getUi().alert('✅ Managed triggers installed/refreshed under the current Admin account.');
+  } catch (uiErr) {}
 }
 
 function menuApplyValidations() {
@@ -2576,6 +2653,7 @@ function drainOutbox_(maxJobs) {
  * @returns {{ processed: number, done: number, failed: number, dead: number, throttled?: boolean }}
  */
 function drainOutbox(maxJobs) {
+  requireTriggerOrStaffCaller_();
   const safeMax = (typeof maxJobs === 'number' && Number.isFinite(maxJobs))
     ? Math.max(1, Math.min(10, Math.floor(maxJobs)))
     : 10;
@@ -2592,11 +2670,12 @@ function drainOutbox(maxJobs) {
 
 /**
  * Nightly orphan-tab / failed-sync reconciliation job (registered in setupTriggers_).
- * Ignores untrusted external arguments and enforces a 30s ScriptCache throttle.
+ * Ignores untrusted external arguments, enforces caller guard & 30s ScriptCache throttle.
  * Re-enqueues DOC_CREATE or DOC_SYNC for active bookings stuck in DOC:FAILED / stale DOC:PENDING / missing tab.
  * @returns {{ scanned: number, requeued: number, throttled?: boolean }}
  */
 function reconcileOrphanDocTabs() {
+  requireTriggerOrStaffCaller_();
   try {
     const cache = CacheService.getScriptCache();
     const throttleKey = 'THROTTLE_RECONCILE_ORPHAN_DOCS';

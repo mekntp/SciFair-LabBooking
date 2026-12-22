@@ -102,11 +102,23 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.7.0',
+  APP_VERSION: 'v3.7.1a',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
-  DEFAULT_WEBAPP_EXEC_URL: 'https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec',
+  get DEFAULT_WEBAPP_EXEC_URL() {
+    try {
+      const propUrl = PropertiesService.getScriptProperties().getProperty('WEBAPP_EXEC_URL');
+      if (propUrl && String(propUrl).trim()) return String(propUrl).trim();
+    } catch (e) {}
+    try {
+      if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getService === 'function') {
+        const svcUrl = ScriptApp.getService().getUrl();
+        if (svcUrl && /\/exec(?:\?|$)/i.test(String(svcUrl))) return String(svcUrl).trim();
+      }
+    } catch (e) {}
+    return '';
+  },
   AUTOCLAVE_ITEM_NAME: 'Autoclave',
   AUTOCLAVE_PURPOSES: ['Prep', 'Clean up'],
   DOC_ITEM_APPROVALS: ['Pending', 'Approved', 'Declined', 'Bring own'],
@@ -315,6 +327,10 @@ function getPortalWebAppUrl_(cfg) {
   const execUrl = String(conf.WEBAPP_EXEC_URL || '').trim();
   if (execUrl) return execUrl;
   try {
+    const propExecUrl = PropertiesService.getScriptProperties().getProperty('WEBAPP_EXEC_URL');
+    if (propExecUrl && String(propExecUrl).trim()) return String(propExecUrl).trim();
+  } catch (e) {}
+  try {
     return ECOSYSTEM_CONFIG.WEBAPP_DEV_URL;
   } catch (e) {
     try {
@@ -373,7 +389,7 @@ function getConfigMap_(forceRefresh = false) {
     const key = String(data[i][0] || '').trim();
     const val = String(data[i][1] || '').trim();
     const type = String(data[i][2] || 'STRING').toUpperCase().trim();
-    if (!key || key === 'GCHAT_TALT_WEBHOOK_URL') continue;
+    if (!key || key === 'GCHAT_TALT_WEBHOOK_URL' || key === 'SUPERADMIN_EMAIL') continue;
 
     if (type === 'NUMBER') {
       configMap[key] = Number(val) || 0;
@@ -749,29 +765,34 @@ function resolveMessageTemplate_(templateKey, vars, opts) {
   const shouldEscape = Boolean(opts && opts.escapeHtml);
   const values = vars && typeof vars === 'object' ? vars : {};
 
-  const escapeVal = v => {
-    const s = String(v === undefined || v === null ? '' : v);
-    if (!shouldEscape) return s;
-    return s
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  };
+  const escapeHtmlStr = v => String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-  const renderStr = tpl => String(tpl || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, token) => {
-    if (Object.prototype.hasOwnProperty.call(values, token)) {
-      return escapeVal(values[token]);
+  const renderStr = (tpl, convertNewlines) => {
+    const base = shouldEscape ? escapeHtmlStr(tpl) : String(tpl || '');
+    const substituted = base.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, token) => {
+      if (Object.prototype.hasOwnProperty.call(values, token)) {
+        return shouldEscape
+          ? escapeHtmlStr(values[token])
+          : String(values[token] === undefined || values[token] === null ? '' : values[token]);
+      }
+      return '';
+    });
+    if (shouldEscape && convertNewlines) {
+      return substituted.replace(/\r\n|\r|\n/g, '<br>');
     }
-    return '';
-  });
+    return substituted;
+  };
 
   return {
     templateKey: def.templateKey,
     channel: def.channel,
-    titleOrSubject: renderStr(rawTitle),
-    body: renderStr(rawBody),
+    titleOrSubject: renderStr(rawTitle, false),
+    body: renderStr(rawBody, true),
     isCustomized: isCustomized
   };
 }
@@ -1013,6 +1034,7 @@ function onOpen(e) {
     ui.createMenu('⚙️ Lab Oops OS')
       .addItem('Initialize / Refresh Config & Stats Sheets', 'menuInitializeConfigSheet')
       .addItem('Re-Populate Schedule from Temp', 'menuPopulateSchedule')
+      .addItem('Install / Refresh Managed Triggers (Admin)', 'menuInstallManagedTriggers')
       .addItem('Re-Apply Data Validations', 'menuApplyValidations')
       .addItem('Restructure Sheets & Migrate Headers', 'menuRestructureSheets')
       .addItem('Setup Lab Inventory Columns (CLEAPSS)', 'menuSetupLabInventoryColumns')

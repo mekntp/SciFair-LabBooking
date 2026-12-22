@@ -506,7 +506,7 @@ function loadGasEnv(overrides = {}) {
     },
     HtmlService: {
       createHtmlOutput: (s) => ({ setTitle: () => ({ setXFrameOptionsMode: () => s }) }),
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' }
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' }
     },
     Docs: overrides.Docs || undefined
   };
@@ -707,7 +707,7 @@ function makeClientVm() {
     const authRes = env1.sandbox.authorizeGmailAliasOnce();
     assert(authRes.ok && authRes.aliases.includes('talt.muids@mahidol.ac.th'));
 
-    env1.sandbox.sendDailyTaltDigest();
+    env1.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(env1.sentGmail.length, 1, 'Digest must send 1 email via GmailApp');
     assert.strictEqual(env1.sentGmail[0].to, 'talt.muids@mahidol.ac.th', 'Digest must send ONLY to group alias');
     assert(env1.sentGmail[0].subject.startsWith('[SciFairBooking] Daily Lab Digest:'));
@@ -861,7 +861,7 @@ function makeClientVm() {
       ]
     });
     assert.strictEqual(ansRes.ok, true, ansRes.message);
-    envStu.sandbox.drainOutbox();
+    envStu.sandbox.drainOutbox_();
     assert.strictEqual(envStu.sheetsData.Queue[1][11], 'PENDING', 'Booking returns to PENDING after student clarification');
     assert.strictEqual(envStu.clarifyTable._rows.length, 4, 'Doc Clarification table keeps separate rows per checkbox after student answer');
     assert(envStu.clarifyTable._rows[1][1].text.includes('Yes, 500 mL Pyrex bottle fits.'), 'Row 1 records eq:0 student response');
@@ -1252,7 +1252,7 @@ function makeClientVm() {
     assert(modalsHtml.includes('id="resetTutorialBtn"') && modalsHtml.includes('resetMyTutorialFromStealth()'), 'Stealth Admin Gateway must include tutorial reset button');
     assert(stylesCss.includes('.tutorial-hud-footer') && stylesCss.includes('flex-shrink: 0'), 'HUD footer must be position-locked');
     assert(stylesCss.includes('.tutorial-help-btn') && stylesCss.includes('border-radius: 9999px'), 'Help button must be circular');
-    assert(indexHtml.includes("include('Script_Tutorial')"), 'Index.html must include Script_Tutorial');
+    assert(indexHtml.includes("include_('Script_Tutorial')"), 'Index.html must include Script_Tutorial');
 
     const cvm = makeClientVm();
     ['slotDetailModal', 'reviewBookingModal', 'editBookingModal', 'bookingResultModal', 'stealthAdminModal', 'onboarding-tutorial-overlay'].forEach(id => {

@@ -646,7 +646,7 @@ function runV340HardeningTests() {
     const firstRes = env.sandbox.apiSubmitStudentBooking(payload);
     assert.strictEqual(firstRes.ok, true, firstRes.message);
     assert.strictEqual(env.backendSheets.Queue._rows.length, beforeRows + 1);
-    env.sandbox.drainOutbox();
+    env.sandbox.drainOutbox_();
     assert.strictEqual(env.getDocTabCounter(), 1);
 
     // Retry with identical requestId -> returns original booking without creating a 2nd Queue row or Doc tab

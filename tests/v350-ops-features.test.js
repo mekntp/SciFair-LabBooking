@@ -187,7 +187,7 @@ function createV350Env(opts = {}) {
       }
     },
     HtmlService: {
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
       createTemplateFromFile: (fname) => {
         const tpl = {
           evaluate: () => ({
@@ -411,10 +411,10 @@ test('TC-V350-DASH1', 'Booking Progress Tracker renders stepper/Next Action; Sta
 
   // Role-gated partial checks in Index.html
   const indexSrc = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Index.html'), 'utf8');
-  assert(indexSrc.includes("include('StaffDashboard')"));
-  assert(indexSrc.includes("include('AdminTemplates')"));
-  assert(indexSrc.includes("include('Script_StaffDashboard')"));
-  assert(indexSrc.includes("include('Script_AdminTemplates')"));
+  assert(indexSrc.includes("include_('StaffDashboard')"));
+  assert(indexSrc.includes("include_('AdminTemplates')"));
+  assert(indexSrc.includes("include_('Script_StaffDashboard')"));
+  assert(indexSrc.includes("include_('Script_AdminTemplates')"));
 });
 
 // TC-V350-AUDIT1: Nightly Self-Audit trigger registration, silent on HEALTHY, alerts on WARN/ERROR, daily dedupe

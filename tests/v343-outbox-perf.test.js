@@ -278,7 +278,7 @@ function createV343Env(opts = {}) {
       WeekDay: { SATURDAY: 'SATURDAY' }
     },
     HtmlService: {
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
       createHtmlOutput: (html) => ({
         _html: html,
         setTitle: function () { return this; },
@@ -387,7 +387,7 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
     outboxSheet._rows[1][7] = new Date(Date.now() - 1000).toISOString();
     const beforeMs = Date.now();
     env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-    const sum = env.sandbox.drainOutbox(5);
+    const sum = env.sandbox.drainOutbox_(5);
     assert(sum.processed >= 1, 'Expected at least 1 processed job');
     assert.strictEqual(env.callsWhileLocked.length, 0, 'Outbox execution must run outside ScriptLock');
     if (attempt < 6) {
@@ -410,7 +410,7 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
   outboxSheet._rows.push(['JOB-S1', new Date().toISOString(), sub.data.bookingId, 'DOC_SYNC', '', 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
   outboxSheet._rows.push(['JOB-S2', new Date().toISOString(), sub.data.bookingId, 'DOC_SYNC', '', 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
   env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-  env.sandbox.drainOutbox(10);
+  env.sandbox.drainOutbox_(10);
   assert.strictEqual(outboxSheet._rows[2][9], 'COALESCED', 'Earlier DOC_SYNC row must be marked COALESCED');
   assert.strictEqual(outboxSheet._rows[3][5], 'DONE', 'Latest DOC_SYNC row must be marked DONE');
   assert.strictEqual(env.docCalls.slice(beforeDocCalls).filter(c => c.fn === 'DocumentApp.openById').length, 2, 'Multiple DOC_SYNC jobs for same booking must coalesce into 1 execution');
@@ -419,7 +419,7 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
   env.setRemainingQuota(0);
   outboxSheet._rows.push(['JOB-M1', new Date().toISOString(), sub.data.bookingId, 'NOTIFY_DECISION', `${sub.data.bookingId}|APPROVED|v1`, 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
   env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-  env.sandbox.drainOutbox(10);
+  env.sandbox.drainOutbox_(10);
   const mailRow = outboxSheet._rows[outboxSheet._rows.length - 1];
   assert.strictEqual(mailRow[5], 'FAILED', 'Zero MailApp quota must fail job for retry');
   assert(String(mailRow[9]).includes('MAIL_QUOTA_EXCEEDED'), 'LastError must record MAIL_QUOTA_EXCEEDED');
@@ -429,14 +429,14 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
   env.setRemainingQuota(50);
   mailRow[7] = new Date(Date.now() - 1000).toISOString();
   env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-  env.sandbox.drainOutbox(10);
+  env.sandbox.drainOutbox_(10);
   assert.strictEqual(mailRow[5], 'DONE');
   const sentAfterFirst = env.gmailSent.length;
   assert.strictEqual(sentAfterFirst, 1, 'Email should send once when quota available');
 
   outboxSheet._rows.push(['JOB-M2', new Date().toISOString(), sub.data.bookingId, 'NOTIFY_DECISION', `${sub.data.bookingId}|APPROVED|v1`, 'PENDING', 0, new Date(Date.now() - 1000).toISOString(), '', '', '', '']);
   env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-  env.sandbox.drainOutbox(10);
+  env.sandbox.drainOutbox_(10);
   assert.strictEqual(env.gmailSent.length, sentAfterFirst, 'Sent-marker must enforce at-most-once email delivery');
 });
 
@@ -509,7 +509,7 @@ test('TC-V343-P6P7', 'Tutorial CacheService keys stay < 90 KB and doGet() omits 
   assert.strictEqual(staffHtmlOut._template.includeStaffUi, true, 'doGet() must set includeStaffUi=true for staff');
 
   const indexSrc = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Index.html'), 'utf8');
-  assert(indexSrc.includes('includeStaffUi') && indexSrc.includes("include('Script_StaffWorkflows')"), 'Index.html must gate Script_StaffWorkflows behind includeStaffUi');
+  assert(indexSrc.includes('includeStaffUi') && indexSrc.includes("include_('Script_StaffWorkflows')"), 'Index.html must gate Script_StaffWorkflows behind includeStaffUi');
 });
 
 // TC-V343-M3: Aggregated runner, deleted legacy test/run_tests.js, package.json, read-only CI, HtmlService safety

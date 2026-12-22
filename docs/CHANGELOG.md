@@ -4,6 +4,35 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.7.1a] — 2026-12-22 *(Batch 1 Draft — Security, RBAC, Trigger & Rollover Hardening on `fix/v3.7.1-audit-hardening`; Production `/exec` remains on `v3.7.0`)*
+### Security, RBAC, Trigger Guards, Privacy & Rollover Hardening (`Batch 1`)
+- **Auth, Role Precedence & Config Trust Boundary (`00_Config.js`, `01_AuthService.js`, `06_Router.js`):**
+  - Locked `SUPERADMIN_EMAIL` resolution strictly to `ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL` (`ScriptProperties`) in both `resolveUserRoleAndSupervisors_()` and `getConfigMap_()` so `Backend!Config!SUPERADMIN_EMAIL` can never override SuperAdmin identity.
+  - Applied explicit role precedence (`Admin > LabTech > TA > HoD > Teacher`) on duplicate emails in `Student!Supervisors` and added a `Supervisors Directory Uniqueness` check (`WARN`) to `runInternalSheetAuditCore_()`.
+  - Removed the stale hardcoded `@5` deployment URL from `ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL` (now resolved dynamically from `ScriptProperties` / `Backend!Config!WEBAPP_EXEC_URL` with safe `/exec` `ScriptApp.getService().getUrl()` or empty-string fallback).
+- **Private `include_()`, Fail-Closed UI Gating & `XFrameOptionsMode.DEFAULT` (`06_Router.js`, `Index.html`, `Modals.html`, `Footer.html`):**
+  - Changed `doGet()` from `XFrameOptionsMode.ALLOWALL` to `XFrameOptionsMode.DEFAULT`, renamed public `include()` to private allowlisted `include_()`, made `includeStaffUi` fail closed, and added fail-closed `includeAdminUi` (`Boolean(roleInfo.isAdmin)`) gating `AdminTemplates`, `Script_AdminTemplates`, `AdminCalendar`, `Script_AdminCalendar`, `#stealthAdminModal`, and Stealth Gateway JS strictly to Admin accounts.
+- **Admin-Only Stealth Gateway & Locked PIN Throttle (`06_Router.js`, `02_DatabaseService.js`, `Footer.html`):**
+  - Upgraded `apiVerifyAdminGatewayPin`, `apiAdminExportDataCategory`, `apiAdminPreviewImportData`, and `apiAdminCommitImportData` from `requireStaffAccess_()` to `requireAdminAccess_()`.
+  - Wrapped `verifyAdminGatewayPin_()` failure-counter `CacheService` read-modify-write inside `withScriptLock_(5000)` with both per-email (5) and global (15) lockout caps.
+  - Hardened `apiAdminCommitImportData()` to sanitize every imported string cell via `sanitizeFormulaCell_()`, record `StaffActivityAudit`, invalidate caches via `invalidateAllAppCaches_()`, and rebuild `Student!Schedule` + replay active bookings when `schedule_temp` is imported. Added change listeners in `Footer.html` to clear `#stealthImportCommitBtn` & `#stealthImportPreviewBox` when category or file changes.
+- **Student & Observer Payload Privacy (`06_Router.js`):**
+  - Stripped supervisor `email` (and private contact fields) from `apiGetInitialAppData()` for non-staff callers (`{ name, title, displayName, role }` only) and enforced `ADR-0003` for Observers (`projects: []` while preserving advised-project notifications in `apiGetNotifications()`).
+- **Public Trigger Guards & Throttles (`01_AuthService.js`, `02_DatabaseService.js`, `05_NotificationService.js`, `06_Router.js`):**
+  - Added shared `requireTriggerOrStaffCaller_()` guard to all 6 installed triggers (`drainOutbox`, `reconcileOrphanDocTabs`, `hidePastWeekRows`, `sendDailyTaltDigest`, `runNightlySelfAudit`, `onBackendEdit`), blocking non-staff browser callers (`AUTH_DENIED`) while preserving unattended time/installable triggers.
+  - Added per-user (15s) and global (10s) `ScriptCache` throttling in `apiKickOutbox()`.
+  - Hardened `sendDailyTaltDigest()` with `withScriptLock_()`, Asia/Bangkok morning window check (`06:00–09:59` unless Staff/Admin passes `{ force: true }`), and 30s `ScriptCache` spam throttle.
+- **Template HTML Safety, Webhook Origin, Error & Log Masking (`00_Config.js`, `04_DocService.js`, `05_NotificationService.js`, `06_Router.js`):**
+  - Updated `resolveMessageTemplate_(..., { escapeHtml: true })` to escape literal HTML in template title/body BEFORE placeholder substitution (converting newlines to `<br>` in HTML bodies).
+  - Enforced `^https:\/\/chat\.googleapis\.com\/v1\/spaces\/` prefix check in `sendTaltGoogleChatCard_()`.
+  - Masked `CONFIG_MISSING_PROP:*` and `SCHEMA_HEADER_MISMATCH:*` to generic `INTERNAL_ERROR` for non-staff callers in `sanitizeClientError_()`/`executeRpc_()`, and masked raw email addresses in `Logger.log()` calls in `04_DocService.js` & `05_NotificationService.js` via `maskEmailForLog_()`.
+- **Safe `menuPopulateSchedule()` & Formula-Safe / PIN-Gated Term Rollover (`00_Config.js`, `02_DatabaseService.js`, `06_Router.js`, `AdminCalendar.html`, `Script_AdminCalendar.html`):**
+  - Wrapped `menuPopulateSchedule()` in `withScriptLock_()`, replayed active `Backend!Queue` bookings via `replayActiveQueueToSchedule_()` so live bookings are never wiped, removed `setupTriggers_()` from `menuPopulateSchedule()`, and exposed separate Admin-only `menuInstallManagedTriggers()`.
+  - Required Admin PIN (`adminPin`) or ephemeral `adminToken` on `apiTermRolloverArchive()` (`mode='EXECUTE'`), added `#termRolloverAdminPin` input and **"Term Archive & Member Redaction"** heading in `AdminCalendar.html`, and re-applied `sanitizeFormulaCell_()` to surviving rows across `Queue`, `Outbox`, `BookingOps`, and archive writes (`S-02` formula resurrection fix).
+- **Offline Tests & Version Sync (`00_Config.js`, `Footer.html`, `tests/v371a-security-hardening.test.js`, `tests/gas-unit.test.js`, legacy suites):** Bumped `APP_VERSION` to `'v3.7.1a'`, added `TC-V371A-01..10`, and swept affected legacy fixtures across `tests/*.test.js`.
+
+---
+
 ## [v3.7.0] — Benchmark Release 🚀 *(LIVE on `/exec` — Deployed 2026-12-22)*
 ### Benchmark Release 🚀 *(2026-12-22 — Live Production `/exec` Release; Consolidates `v3.7.0a` + `v3.7.0b` Drafts & Phase D2 Pre-Release Audit Fixes `AUD-01`–`AUD-04`)*
 - **Production `/exec` Go-Live (2026-12-22):** Promoted `v3.7.0` to **LIVE on `/exec`** (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbwGzzeaCBXzcydiIvCFAotMVwQuW2VXzvj8wo8Amk4luneS34f7NkRb7ZOe8jCIxtr61A/exec`), updated `Config!WEBAPP_EXEC_URL`, and cleaned up Dummy Row 34 test data.

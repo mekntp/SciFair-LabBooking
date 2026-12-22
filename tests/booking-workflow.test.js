@@ -317,7 +317,7 @@ function createBookingTestEnv(mockData, options = {}) {
       getFileById: () => ({ addEditor: () => {}, getEditors: () => [], getOwner: () => null })
     },
     MailApp: { sendEmail: () => {} },
-    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' } },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' } },
     ScriptApp: {
       WeekDay: { SATURDAY: 'SATURDAY' },
       getProjectTriggers: () => [],
@@ -416,7 +416,7 @@ function runBookingWorkflowTests() {
       assert(/^BK-\d{8}-[A-Z0-9]{6}$/.test(res.data.bookingId), `Expected canonical BK-yyyyMMdd-xxxxxx bookingId, got ${res.data.bookingId}`);
       assert.strictEqual(res.data.syncStatus, 'DOC:PENDING', 'New booking must return DOC:PENDING before Outbox drain');
       sharedEnv.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
-      sharedEnv.sandbox.drainOutbox();
+      sharedEnv.sandbox.drainOutbox_();
       const qRow = sharedEnv.backendSheets.Queue._rows.find(r => r[0] === res.data.bookingId);
       assert(qRow && String(qRow[14]).includes(mockData.project.docId), 'Deep link must target Dummy Test Doc after Outbox drain');
       assert(qRow && String(qRow[14]).includes('?tab=t.'), 'Deep link must include new tab ID after Outbox drain');

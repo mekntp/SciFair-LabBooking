@@ -133,7 +133,7 @@ function createV330Env(options = {}) {
     DriveApp: { getFileById: () => ({ getOwner: () => null, getEditors: () => [], addEditor: () => {} }) },
     GmailApp: { getAliases: () => ['talt.muids@mahidol.ac.th'], sendEmail: () => {} },
     MailApp: { sendEmail: () => {} },
-    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' } },
+    HtmlService: { XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' } },
     ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/STUB/exec' }) }
   };
 
@@ -366,7 +366,7 @@ function createV330Env(options = {}) {
     const okAudit = staffEnv.sandbox.apiRunInternalSheetAudit();
     assert.strictEqual(okAudit.ok, true, okAudit.message);
     assert.strictEqual(okAudit.data.status, 'HEALTHY');
-    assert.strictEqual(okAudit.data.checks.length, 5);
+    assert.strictEqual(okAudit.data.checks.length, 6);
 
     // Corrupt Inventory negative stock + orphan queue project -> detected cleanly
     const warnEnv = createV330Env({

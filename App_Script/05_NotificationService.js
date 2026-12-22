@@ -18,7 +18,8 @@ function authorizeGmailAliasOnce() {
   const aliases = GmailApp.getAliases();
   const cfg = getConfigMap_(true);
   const want = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim().toLowerCase();
-  Logger.log('[Auth] Gmail aliases visible to script owner: ' + JSON.stringify(aliases));
+  const maskedAliases = (aliases || []).map(a => (typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(a) : '[redacted]'));
+  Logger.log('[Auth] Gmail aliases visible to script owner: ' + JSON.stringify(maskedAliases));
   if (want && !aliases.some(a => String(a || '').trim().toLowerCase() === want)) {
     throw new Error(`Alias "${want}" was NOT found in GmailApp.getAliases() (${aliases.join(', ') || 'none'}). Check Gmail Settings -> Accounts -> Send mail as.`);
   }
@@ -170,7 +171,8 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
       GmailApp.sendEmail(toStr, subject, plainBody, gmailOpts);
       return;
     } catch (aliasErr) {
-      Logger.log('[NotificationService] GmailApp alias send warning (falling back to MailApp): ' + aliasErr.message);
+      const maskedAliasErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(aliasErr.message) : String(aliasErr.message || '');
+      Logger.log('[NotificationService] GmailApp alias send warning (falling back to MailApp): ' + maskedAliasErr);
     }
   }
 
@@ -185,7 +187,8 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
     if (alias) mailOpts.replyTo = alias;
     MailApp.sendEmail(mailOpts);
   } catch (err) {
-    Logger.log('[NotificationService] MailApp delivery failed: ' + err.message);
+    const maskedMailErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(err.message) : String(err.message || '');
+    Logger.log('[NotificationService] MailApp delivery failed: ' + maskedMailErr);
     if (opts && opts.throwOnError) throw err;
   }
 }
@@ -222,6 +225,12 @@ function sendTaltGoogleChatCard_(opts, cfg) {
       throw new Error('CONFIG_MISSING_PROP:GCHAT_TALT_WEBHOOK_URL (Save the webhook in Stealth Admin Gateway or ScriptProperties first)');
     }
     return { ok: false, skipped: true };
+  }
+  if (!/^https:\/\/chat\.googleapis\.com\/v1\/spaces\//i.test(webhookUrl)) {
+    const badOriginMsg = 'VALIDATION_ERROR: Google Chat webhook URL must start with https://chat.googleapis.com/v1/spaces/';
+    Logger.log('[Chat] Blocked Google Chat webhook with disallowed origin.');
+    if (opts && opts.throwOnError) throw new Error(badOriginMsg);
+    return { ok: false, skipped: true, message: badOriginMsg };
   }
   if (typeof UrlFetchApp === 'undefined' || typeof UrlFetchApp.fetch !== 'function') {
     Logger.log('[Chat] UrlFetchApp unavailable in this runtime.');
@@ -298,7 +307,8 @@ function sendTaltGoogleChatCard_(opts, cfg) {
     }
     return { ok: true, code: code };
   } catch (err) {
-    Logger.log('[Chat] Webhook delivery warning: ' + err.message);
+    const maskedChatErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(err.message) : String(err.message || '');
+    Logger.log('[Chat] Webhook delivery warning: ' + maskedChatErr);
     if (opts && opts.throwOnError) throw err;
     return { ok: false, message: err.message };
   }
@@ -1034,11 +1044,28 @@ function dispatchCalendarImpactEmail_(info) {
 }
 
 /**
+ * Resolves the current hour (0-23) in Asia/Bangkok timezone safely across GAS and Node test mocks.
+ * @returns {number}
+ */
+function getBangkokHourNow_() {
+  try {
+    const hh = String(Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'HH') || '').trim();
+    if (/^\d{1,2}$/.test(hh)) return Number(hh);
+    const hm = /\b(\d{2}):\d{2}/.exec(hh);
+    if (hm) return Number(hm[1]);
+  } catch (e) {}
+  return (new Date().getUTCHours() + 7) % 24;
+}
+
+/**
  * Daily 6:45 AM Morning Digest (Time-Driven Trigger Entry Point)
  * Sends strictly to Config!SENDER_ALIAS_EMAIL (talt.muids@mahidol.ac.th) on school days (Day A–E).
- * Includes only APPROVED (today), PENDING, and NEEDS CLARIFICATION student bookings (no Lab Classes).
+ * Enforces caller guard, Asia/Bangkok 06:00-09:59 window (unless Staff/Admin passes { force: true }),
+ * ScriptCache spam throttle, once-per-day DIGEST_LAST_SENT_DATE dedupe, and ScriptLock concurrency protection.
+ * @param {{ force?: boolean }} [opts]
  */
-function sendDailyTaltDigest() {
+function sendDailyTaltDigest(opts) {
+  const caller = requireTriggerOrStaffCaller_();
   const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
   const cache = CacheService.getScriptCache();
   const props = PropertiesService.getScriptProperties();
@@ -1047,147 +1074,167 @@ function sendDailyTaltDigest() {
     return { ok: true, skipped: true, reason: 'ALREADY_SENT_TODAY' };
   }
 
-  const cfg = getConfigMap_();
-  if (cfg.DAILY_DIGEST_ENABLED === false) {
-    Logger.log('[Digest] Daily digest disabled in Config.');
-    return;
+  const forceWindow = Boolean(opts && typeof opts === 'object' && opts.force === true && caller && caller.isStaff);
+  const bkkHour = getBangkokHourNow_();
+  if (!forceWindow && (bkkHour < 6 || bkkHour > 9)) {
+    Logger.log(`[Digest] Outside Asia/Bangkok morning window (06:00-09:59, hour=${bkkHour}). Skipped.`);
+    return { ok: true, skipped: true, reason: 'OUTSIDE_MORNING_WINDOW' };
   }
 
-  try {
-    expireStaleClarificationRows_(getBackendSS_(), todayStr);
-  } catch (expErr) {
-    Logger.log('[Digest] Auto-expire warning: ' + expErr.message);
+  if (cache.get('THROTTLE_DAILY_DIGEST')) {
+    return { ok: true, skipped: true, throttled: true, reason: 'THROTTLED' };
   }
+  try { cache.put('THROTTLE_DAILY_DIGEST', '1', 30); } catch (e) {}
 
-  const studentSS = getStudentSS_();
-  const schedSheet = studentSS.getSheetByName('Schedule');
-  if (!schedSheet) return;
+  return withScriptLock_(15000, () => {
+    if (cache.get('DIGEST_LAST_SENT_DATE') === todayStr || props.getProperty('DIGEST_LAST_SENT_DATE') === todayStr) {
+      Logger.log(`[Digest] Daily digest already sent for ${todayStr}. Duplicate execution skipped.`);
+      return { ok: true, skipped: true, reason: 'ALREADY_SENT_TODAY' };
+    }
 
-  const todayDisplay = formatBookingDisplayDate_(todayStr);
-  const schedData = schedSheet.getDataRange().getValues().slice(1);
+    const cfg = getConfigMap_();
+    if (cfg.DAILY_DIGEST_ENABLED === false) {
+      Logger.log('[Digest] Daily digest disabled in Config.');
+      return;
+    }
 
-  const todayRows = schedData.filter(r => {
-    const d = r[0] instanceof Date ? Utilities.formatDate(r[0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[0] || '').trim();
-    return d === todayStr;
-  });
+    try {
+      expireStaleClarificationRows_(getBackendSS_(), todayStr);
+    } catch (expErr) {
+      Logger.log('[Digest] Auto-expire warning: ' + expErr.message);
+    }
 
-  if (todayRows.length === 0) {
-    Logger.log(`[Digest] ${todayStr} is not found in Schedule. Digest skipped.`);
-    return;
-  }
+    const studentSS = getStudentSS_();
+    const schedSheet = studentSS.getSheetByName('Schedule');
+    if (!schedSheet) return;
 
-  const dayType = String(todayRows[0][1] || '').toUpperCase().trim();
-  const validDayTypes = ['A', 'B', 'C', 'D', 'E'];
+    const todayDisplay = formatBookingDisplayDate_(todayStr);
+    const schedData = schedSheet.getDataRange().getValues().slice(1);
 
-  if (!validDayTypes.includes(dayType)) {
-    Logger.log(`[Digest] ${todayStr} is Day Type "${dayType}" (Not Day A–E). Digest skipped.`);
-    return;
-  }
+    const todayRows = schedData.filter(r => {
+      const d = r[0] instanceof Date ? Utilities.formatDate(r[0], ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(r[0] || '').trim();
+      return d === todayStr;
+    });
 
-  const directory = readSupervisorsDirectory_();
-  const aliasEmail = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim();
-  const recipients = aliasEmail ? [aliasEmail] : [];
-  if (recipients.length === 0) {
-    directory.forEach(entry => {
-      if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm) && entry.email && !recipients.includes(entry.email)) {
-        recipients.push(entry.email);
+    if (todayRows.length === 0) {
+      Logger.log(`[Digest] ${todayStr} is not found in Schedule. Digest skipped.`);
+      return;
+    }
+
+    const dayType = String(todayRows[0][1] || '').toUpperCase().trim();
+    const validDayTypes = ['A', 'B', 'C', 'D', 'E'];
+
+    if (!validDayTypes.includes(dayType)) {
+      Logger.log(`[Digest] ${todayStr} is Day Type "${dayType}" (Not Day A–E). Digest skipped.`);
+      return;
+    }
+
+    const directory = readSupervisorsDirectory_();
+    const aliasEmail = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim();
+    const recipients = aliasEmail ? [aliasEmail] : [];
+    if (recipients.length === 0) {
+      directory.forEach(entry => {
+        if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(entry.roleNorm) && entry.email && !recipients.includes(entry.email)) {
+          recipients.push(entry.email);
+        }
+      });
+    }
+    if (recipients.length === 0) return;
+
+    const backendSS = getBackendSS_();
+    const queueSheet = backendSS.getSheetByName('Queue');
+    const queueData = queueSheet ? queueSheet.getDataRange().getValues().slice(1) : [];
+
+    const todayBookings = [];
+    const pendingOtherDays = [];
+
+    queueData.forEach(r => {
+      const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+      const rawDate = r[QUEUE_COL.IDX.DATE];
+      const rDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawDate || '').trim();
+      const status = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
+      if (bId.startsWith('BLK-') || status === 'UNAVAILABLE (Lab Class)') return;
+
+      if (rDate === todayStr && status === 'APPROVED') {
+        todayBookings.push(r);
+      } else if (status === 'PENDING' || status === 'NEEDS CLARIFICATION') {
+        pendingOtherDays.push(r);
       }
     });
-  }
-  if (recipients.length === 0) return;
 
-  const backendSS = getBackendSS_();
-  const queueSheet = backendSS.getSheetByName('Queue');
-  const queueData = queueSheet ? queueSheet.getDataRange().getValues().slice(1) : [];
+    if (todayBookings.length === 0 && pendingOtherDays.length === 0) return;
 
-  const todayBookings = [];
-  const pendingOtherDays = [];
+    const portalUrl = getPortalWebAppUrl_(cfg);
+    const sig = buildPortalSignature_(portalUrl);
 
-  queueData.forEach(r => {
-    const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
-    const rawDate = r[QUEUE_COL.IDX.DATE];
-    const rDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawDate || '').trim();
-    const status = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
-    if (bId.startsWith('BLK-') || status === 'UNAVAILABLE (Lab Class)') return;
+    let plainBody = `Hi us,\n\nToday's Science Fair Lab(s) ${todayDisplay} (Day ${dayType}):\n\n`;
+    let htmlBody = `<p>Hi us,</p><p><strong>Today's Science Fair Lab(s) ${escapeEmailHtml_(todayDisplay)} (Day ${escapeEmailHtml_(dayType)}):</strong></p>`;
 
-    if (rDate === todayStr && status === 'APPROVED') {
-      todayBookings.push(r);
-    } else if (status === 'PENDING' || status === 'NEEDS CLARIFICATION') {
-      pendingOtherDays.push(r);
+    plainBody += `=== TODAY'S SCHEDULED SESSIONS (${todayBookings.length}) ===\n`;
+    htmlBody += `<p style="margin-bottom:6px;font-weight:700;color:#0f3d68;">=== TODAY'S SCHEDULED SESSIONS (${todayBookings.length}) ===</p>`;
+
+    if (todayBookings.length === 0) {
+      plainBody += `• No approved sessions scheduled today.\n`;
+      htmlBody += `<p style="margin:4px 0 12px 12px;color:#64748b;">• No approved sessions scheduled today.</p>`;
+    } else {
+      todayBookings.forEach(b => {
+        let eq = 'None';
+        let ch = 'None';
+        try { eq = JSON.parse(b[QUEUE_COL.IDX.EQUIPMENT_JSON] || '[]').map(e => `${e.name} (${e.qty})`).join(', ') || 'None'; } catch (e) {}
+        try { ch = JSON.parse(b[QUEUE_COL.IDX.CHEMICALS_JSON] || '[]').map(c => `${c.name} (${c.qty}${c.unit || ''})`).join(', ') || 'None'; } catch (e) {}
+        const supRaw = b[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR];
+        const supMatch = findSupervisorDirectoryEntry_(supRaw, directory);
+        const supLabel = supMatch ? supMatch.displayName : (supRaw || 'TBD');
+        const lineText = `• [${b[QUEUE_COL.IDX.PERIOD]}] ${b[QUEUE_COL.IDX.PROJECT_NAME]} | Room: ${b[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'} | Supervisor: ${supLabel}`;
+        const subText = `Equipment: ${eq} | Chemicals: ${ch}`;
+
+        plainBody += `${lineText}\n  ${subText}\n`;
+        const cardLink = buildPortalBookingLink_(portalUrl, b[QUEUE_COL.IDX.BOOKING_ID]) || b[QUEUE_COL.IDX.BOOKING_TAB_URL];
+        htmlBody += `<div style="margin:6px 0 10px 8px;">` +
+          `<div>${wrapHtmlLink_(cardLink, lineText)}</div>` +
+          `<div style="margin-left:14px;color:#475569;font-size:13px;">${escapeEmailHtml_(subText)}</div>` +
+          `</div>`;
+      });
     }
+
+    plainBody += `\n=== PENDING / AWAITING REVIEW (${pendingOtherDays.length}) ===\n`;
+    htmlBody += `<p style="margin:14px 0 6px 0;font-weight:700;color:#9a3412;">=== PENDING / AWAITING REVIEW (${pendingOtherDays.length}) ===</p>`;
+
+    if (pendingOtherDays.length === 0) {
+      plainBody += `• All booking requests are up to date!\n`;
+      htmlBody += `<p style="margin:4px 0 12px 12px;color:#64748b;">• All booking requests are up to date!</p>`;
+    } else {
+      pendingOtherDays.forEach(p => {
+        const rawPDate = p[QUEUE_COL.IDX.DATE];
+        const pDate = rawPDate instanceof Date ? Utilities.formatDate(rawPDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawPDate || '').trim();
+        const pendingLine = `• ${formatBookingDisplayDate_(pDate)} [${p[QUEUE_COL.IDX.PERIOD]}] — ${p[QUEUE_COL.IDX.PROJECT_NAME]} (${p[QUEUE_COL.IDX.APPROVAL_STATUS]})`;
+        plainBody += `${pendingLine}\n`;
+        const pendingCardLink = buildPortalBookingLink_(portalUrl, p[QUEUE_COL.IDX.BOOKING_ID]) || p[QUEUE_COL.IDX.BOOKING_TAB_URL];
+        htmlBody += `<div style="margin:4px 0 6px 8px;">${wrapHtmlLink_(pendingCardLink, pendingLine)}</div>`;
+      });
+    }
+
+    plainBody += `\n${sig.text}`;
+    htmlBody += sig.html;
+
+    sendEmailWithAliasFallback_(
+      recipients,
+      `[SciFairBooking] Daily Lab Digest: ${todayDisplay} (Day ${dayType}) — ${todayBookings.length} Today, ${pendingOtherDays.length} Pending`,
+      plainBody,
+      cfg,
+      wrapEmailContainerHtml_(htmlBody)
+    );
+
+    try {
+      cache.put('DIGEST_LAST_SENT_DATE', todayStr, 21600);
+    } catch (e) {}
+    try {
+      if (typeof props.setProperty === 'function') {
+        props.setProperty('DIGEST_LAST_SENT_DATE', todayStr);
+      } else if (typeof props.setProperties === 'function') {
+        props.setProperties({ DIGEST_LAST_SENT_DATE: todayStr }, false);
+      }
+    } catch (e) {}
+    return { ok: true, sent: true };
   });
-
-  if (todayBookings.length === 0 && pendingOtherDays.length === 0) return;
-
-  const portalUrl = getPortalWebAppUrl_(cfg);
-  const sig = buildPortalSignature_(portalUrl);
-
-  let plainBody = `Hi us,\n\nToday's Science Fair Lab(s) ${todayDisplay} (Day ${dayType}):\n\n`;
-  let htmlBody = `<p>Hi us,</p><p><strong>Today's Science Fair Lab(s) ${escapeEmailHtml_(todayDisplay)} (Day ${escapeEmailHtml_(dayType)}):</strong></p>`;
-
-  plainBody += `=== TODAY'S SCHEDULED SESSIONS (${todayBookings.length}) ===\n`;
-  htmlBody += `<p style="margin-bottom:6px;font-weight:700;color:#0f3d68;">=== TODAY'S SCHEDULED SESSIONS (${todayBookings.length}) ===</p>`;
-
-  if (todayBookings.length === 0) {
-    plainBody += `• No approved sessions scheduled today.\n`;
-    htmlBody += `<p style="margin:4px 0 12px 12px;color:#64748b;">• No approved sessions scheduled today.</p>`;
-  } else {
-    todayBookings.forEach(b => {
-      let eq = 'None';
-      let ch = 'None';
-      try { eq = JSON.parse(b[QUEUE_COL.IDX.EQUIPMENT_JSON] || '[]').map(e => `${e.name} (${e.qty})`).join(', ') || 'None'; } catch (e) {}
-      try { ch = JSON.parse(b[QUEUE_COL.IDX.CHEMICALS_JSON] || '[]').map(c => `${c.name} (${c.qty}${c.unit || ''})`).join(', ') || 'None'; } catch (e) {}
-      const supRaw = b[QUEUE_COL.IDX.ASSIGNED_SUPERVISOR];
-      const supMatch = findSupervisorDirectoryEntry_(supRaw, directory);
-      const supLabel = supMatch ? supMatch.displayName : (supRaw || 'TBD');
-      const lineText = `• [${b[QUEUE_COL.IDX.PERIOD]}] ${b[QUEUE_COL.IDX.PROJECT_NAME]} | Room: ${b[QUEUE_COL.IDX.LAB_ROOM] || 'TBD'} | Supervisor: ${supLabel}`;
-      const subText = `Equipment: ${eq} | Chemicals: ${ch}`;
-
-      plainBody += `${lineText}\n  ${subText}\n`;
-      const cardLink = buildPortalBookingLink_(portalUrl, b[QUEUE_COL.IDX.BOOKING_ID]) || b[QUEUE_COL.IDX.BOOKING_TAB_URL];
-      htmlBody += `<div style="margin:6px 0 10px 8px;">` +
-        `<div>${wrapHtmlLink_(cardLink, lineText)}</div>` +
-        `<div style="margin-left:14px;color:#475569;font-size:13px;">${escapeEmailHtml_(subText)}</div>` +
-        `</div>`;
-    });
-  }
-
-  plainBody += `\n=== PENDING / AWAITING REVIEW (${pendingOtherDays.length}) ===\n`;
-  htmlBody += `<p style="margin:14px 0 6px 0;font-weight:700;color:#9a3412;">=== PENDING / AWAITING REVIEW (${pendingOtherDays.length}) ===</p>`;
-
-  if (pendingOtherDays.length === 0) {
-    plainBody += `• All booking requests are up to date!\n`;
-    htmlBody += `<p style="margin:4px 0 12px 12px;color:#64748b;">• All booking requests are up to date!</p>`;
-  } else {
-    pendingOtherDays.forEach(p => {
-      const rawPDate = p[QUEUE_COL.IDX.DATE];
-      const pDate = rawPDate instanceof Date ? Utilities.formatDate(rawPDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd') : String(rawPDate || '').trim();
-      const pendingLine = `• ${formatBookingDisplayDate_(pDate)} [${p[QUEUE_COL.IDX.PERIOD]}] — ${p[QUEUE_COL.IDX.PROJECT_NAME]} (${p[QUEUE_COL.IDX.APPROVAL_STATUS]})`;
-      plainBody += `${pendingLine}\n`;
-      const pendingCardLink = buildPortalBookingLink_(portalUrl, p[QUEUE_COL.IDX.BOOKING_ID]) || p[QUEUE_COL.IDX.BOOKING_TAB_URL];
-      htmlBody += `<div style="margin:4px 0 6px 8px;">${wrapHtmlLink_(pendingCardLink, pendingLine)}</div>`;
-    });
-  }
-
-  plainBody += `\n${sig.text}`;
-  htmlBody += sig.html;
-
-  sendEmailWithAliasFallback_(
-    recipients,
-    `[SciFairBooking] Daily Lab Digest: ${todayDisplay} (Day ${dayType}) — ${todayBookings.length} Today, ${pendingOtherDays.length} Pending`,
-    plainBody,
-    cfg,
-    wrapEmailContainerHtml_(htmlBody)
-  );
-
-  try {
-    cache.put('DIGEST_LAST_SENT_DATE', todayStr, 21600);
-  } catch (e) {}
-  try {
-    if (typeof props.setProperty === 'function') {
-      props.setProperty('DIGEST_LAST_SENT_DATE', todayStr);
-    } else if (typeof props.setProperties === 'function') {
-      props.setProperties({ DIGEST_LAST_SENT_DATE: todayStr }, false);
-    }
-  } catch (e) {}
 }

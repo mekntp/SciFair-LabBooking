@@ -1,11 +1,11 @@
-<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Staff-Isolated Stealth Gateway Hook (v3.7.0) -->
+<!-- Footer.html: Universal Lab Oops OS 2-Column Split Footer & Admin-Isolated Stealth Gateway Hook (v3.7.1a) -->
 <footer class="brand-footer">
   <div class="footer-flex">
     <!-- Left Column: Application Metadata & Ecosystem Credit -->
     <div>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
         <span style="color:#047857; font-weight:800; font-size:12.5px;">Science Fair Lab Booking System</span>
-        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= typeof appVersion !== 'undefined' ? appVersion : 'v3.7.0' ?></span>
+        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= typeof appVersion !== 'undefined' ? appVersion : 'v3.7.1a' ?></span>
       </div>
       <div>
         <span style="font-weight:600; color:#475569;">Lab Oops OS Ecosystem</span> • 
@@ -17,7 +17,11 @@
     <div style="text-align:right;">
       <div>
         <span>Vibe Coded by </span>
+        <? if (Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi)) { ?>
         <span class="signature-link" id="devSignature" onclick="handleSignatureClick()" title="">Nattapat Poolyam</span>, 2026
+        <? } else { ?>
+        <span class="signature-link" id="devSignature" title="">Nattapat Poolyam</span>, 2026
+        <? } ?>
       </div>
       <div style="font-size:10px; color:#94a3b8; margin-top:3px;">
         Science <strong style="color:#10b981;">Lab</strong>oratory 
@@ -32,6 +36,7 @@
   </div>
 </footer>
 
+<? if (Boolean(typeof includeAdminUi !== 'undefined' && includeAdminUi)) { ?>
 <script>
   function notifyGatewayMessage(msg, title, tone) {
     if (tone === 'toast' && typeof showToast === 'function') {
@@ -47,16 +52,16 @@
 
   function canAccessStealthGateway() {
     const data = window.APP_DATA || (typeof APP_DATA !== 'undefined' ? APP_DATA : {});
-    return Boolean(data.isStaff || data.isTalt);
+    return Boolean(data.isAdmin);
   }
 
-  // Stealth Admin Gateway Shortcut (Ctrl + Shift + Q — restricted to verified Staff accounts)
+  // Stealth Admin Gateway Shortcut (Ctrl + Shift + Q — restricted to verified Admin accounts)
   document.addEventListener('keydown', function(e) {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'Q' || e.key === 'q')) {
       e.preventDefault();
       if (!canAccessStealthGateway()) {
         if (typeof showToast === 'function') {
-          showToast('Stealth Admin Gateway is restricted to Staff administrators (TA / LabTech / Admin).', 'warn', 8000);
+          showToast('Stealth Admin Gateway is restricted to Admin accounts.', 'warn', 8000);
         }
         return;
       }
@@ -318,6 +323,25 @@
     reader.readAsText(fileInp.files[0]);
   }
 
+  function resetStealthImportPreview() {
+    STEALTH_IMPORT_JSON_TEXT = '';
+    STEALTH_IMPORT_CATEGORY = '';
+    const commitBtn = document.getElementById('stealthImportCommitBtn');
+    const previewBox = document.getElementById('stealthImportPreviewBox');
+    if (commitBtn) commitBtn.classList.add('hidden');
+    if (previewBox) {
+      previewBox.innerHTML = '';
+      previewBox.classList.add('hidden');
+    }
+  }
+
+  document.addEventListener('change', function(ev) {
+    const id = ev && ev.target ? ev.target.id : '';
+    if (id === 'stealthImportCategory' || id === 'stealthImportFile') {
+      resetStealthImportPreview();
+    }
+  });
+
   function commitStealthJsonImport() {
     if (!STEALTH_IMPORT_JSON_TEXT || !STEALTH_IMPORT_CATEGORY) return;
     const commitBtn = document.getElementById('stealthImportCommitBtn');
@@ -326,7 +350,7 @@
         notifyGatewayMessage((res && res.message) || 'Import commit failed', 'Import Error', 'error');
         return;
       }
-      if (commitBtn) commitBtn.classList.add('hidden');
+      resetStealthImportPreview();
       notifyGatewayMessage(res.message || 'Missing records imported.', 'Import Complete', 'toast');
       if (typeof loadInitialData === 'function') loadInitialData();
     }).catch(function(err) {
@@ -334,3 +358,4 @@
     });
   }
 </script>
+<? } ?>
