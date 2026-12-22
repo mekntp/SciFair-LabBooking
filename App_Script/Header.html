@@ -1,4 +1,4 @@
-<!-- Header.html: Universal Lab Oops OS Header, Student Simulator Banner, Navigation Bar & Interactive Project Pill (v3.3.7a) -->
+<!-- Header.html: Universal Lab Oops OS Header, Student Simulator Banner, Navigation Bar & Interactive Project Pill (v3.7.0) -->
 <div class="brand-header">
   <div class="brand-supertick">
     <span class="brand-tag">LAB OOPS OS</span>
@@ -38,10 +38,10 @@
           🔔
           <span id="notifUnreadBadge" class="hidden" style="position:absolute; top:-4px; right:-4px; background:#dc2626; color:#ffffff; border-radius:999px; font-size:10px; font-weight:800; padding:1px 5px; line-height:1.2;">0</span>
         </button>
-        <div id="notificationCenterPopover" class="hidden" role="region" aria-label="In-App Notifications" style="position:absolute; right:0; top:48px; width:320px; max-height:360px; overflow-y:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 25px rgba(15,23,42,0.18); z-index:1200; padding:10px;">
+        <div id="notificationCenterPopover" class="hidden" role="region" aria-label="In-App Notifications" style="position:absolute; right:0; top:48px; width:320px; max-height:360px; overflow-y:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 25px rgba(15,23,42,0.18); z-index:900; padding:10px;">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:6px; margin-bottom:8px;">
             <strong style="font-size:13px; color:#0f3d68;">🔔 Notifications</strong>
-            <button type="button" class="btn btn-secondary btn-compact" onclick="refreshNotificationCenter()" style="min-height:32px; font-size:11px;">Refresh</button>
+            <button type="button" class="btn btn-secondary btn-compact" onclick="refreshNotificationCenter()" style="font-size:11px;">Refresh</button>
           </div>
           <div id="notificationCenterList" style="font-size:12px; color:#334155;">No notifications.</div>
         </div>
@@ -62,25 +62,63 @@
 <!-- Navigation Tabs Row + Interactive Project Selector Pill (Student / Simulator only) -->
 <div class="nav-bar-row">
   <div class="tabs" role="tablist" aria-label="Portal Navigation" style="margin-bottom:0;">
-    <button class="tab-btn active" id="navWeekBtn" role="tab" aria-selected="true" onclick="switchTab('weekTab', this)">Weekly View</button>
-    <button class="tab-btn" id="navCalBtn" role="tab" aria-selected="false" onclick="switchTab('calTab', this)">Daily View</button>
-    <button class="tab-btn" id="navBookBtn" role="tab" aria-selected="false" onclick="switchTab('studentTab', this)">Lab Booking Form</button>
-    <button class="tab-btn nav-btn-logs" id="navMyBookingsBtn" role="tab" aria-selected="false" onclick="switchTab('myBookingsTab', this)">
+    <button type="button" class="tab-btn hidden" id="navDashboardBtn" role="tab" aria-selected="false" onclick="switchTab('staffDashboardTab', this)">Dashboard</button>
+
+    <div id="navGroupCalendar" class="nav-group nav-group-flat">
+      <button type="button" class="tab-btn nav-group-trigger hidden" id="navGroupCalendarBtn" aria-haspopup="true" aria-expanded="false" aria-controls="navGroupCalendarMenu" onclick="toggleNavGroupDropdown('navGroupCalendar', event)">
+        <span>Calendar</span>
+        <span class="nav-group-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      <div id="navGroupCalendarMenu" class="nav-group-menu">
+        <button type="button" class="tab-btn active" id="navWeekBtn" role="tab" aria-selected="true" onclick="switchTab('weekTab', this)">Weekly View</button>
+        <button type="button" class="tab-btn" id="navCalBtn" role="tab" aria-selected="false" onclick="switchTab('calTab', this)">Daily View</button>
+      </div>
+    </div>
+
+    <button type="button" class="tab-btn" id="navBookBtn" role="tab" aria-selected="false" onclick="switchTab('studentTab', this)">Lab Booking Form</button>
+    <button type="button" class="tab-btn nav-btn-logs" id="navMyBookingsBtn" role="tab" aria-selected="false" onclick="switchTab('myBookingsTab', this)">
       <span>My Bookings</span>
       <span id="myClarifyBadgePill" class="tab-clarify-pill hidden">0 Clarify</span>
     </button>
-    <button class="tab-btn hidden" id="navDashboardBtn" role="tab" aria-selected="false" onclick="switchTab('staffDashboardTab', this)">Dashboard</button>
-    <button class="tab-btn hidden" id="navApproveBtn" role="tab" aria-selected="false" onclick="switchTab('approveTab', this)">Approval Queue (<span id="pendingCountBadge">0</span>)</button>
-    <button class="tab-btn hidden" id="navChemPrepBtn" role="tab" aria-selected="false" onclick="switchTab('chemPrepTab', this)">Chemical Prep (<span id="chemPrepCountBadge">0</span>)</button>
-    <button class="tab-btn hidden" id="navBlockBtn" role="tab" aria-selected="false" onclick="switchTab('taltTab', this)">Block Out Lab Class</button>
-    <button class="tab-btn hidden nav-btn-logs" id="navLogsBtn" role="tab" aria-selected="false" onclick="switchTab('logsTab', this)">
-      <span>Booking Logs</span>
-      <span id="clarifyBadgePill" class="tab-clarify-pill hidden">0 Clarify</span>
-    </button>
-    <button class="tab-btn hidden" id="navStatsBtn" role="tab" aria-selected="false" onclick="switchTab('statsTab', this)">Stats</button>
-    <button class="tab-btn hidden" id="navProjectsBtn" role="tab" aria-selected="false" onclick="switchTab('projectsTab', this)">All Projects</button>
-    <button class="tab-btn hidden" id="navTemplatesBtn" role="tab" aria-selected="false" onclick="switchTab('adminTemplatesTab', this)">Message Templates</button>
-    <button class="tab-btn hidden" id="navCalendarBtn" role="tab" aria-selected="false" onclick="switchTab('adminCalendarTab', this)">Calendar &amp; Audit</button>
+    <button type="button" class="tab-btn hidden" id="navApproveBtn" role="tab" aria-selected="false" onclick="switchTab('approveTab', this)">Approval Queue (<span id="pendingCountBadge">0</span>)</button>
+    <button type="button" class="tab-btn hidden" id="navChemPrepBtn" role="tab" aria-selected="false" onclick="switchTab('chemPrepTab', this)">Chemical Prep (<span id="chemPrepCountBadge">0</span>)</button>
+
+    <div id="navGroupLogs" class="nav-group hidden">
+      <button type="button" class="tab-btn nav-group-trigger hidden" id="navGroupLogsBtn" aria-haspopup="true" aria-expanded="false" aria-controls="navGroupLogsMenu" onclick="toggleNavGroupDropdown('navGroupLogs', event)">
+        <span>Logs &amp; Blocks</span>
+        <span id="navGroupLogsClarifyDot" class="tab-clarify-pill hidden" aria-hidden="true">0</span>
+        <span class="nav-group-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      <div id="navGroupLogsMenu" class="nav-group-menu hidden">
+        <button type="button" class="tab-btn hidden nav-btn-logs" id="navLogsBtn" role="tab" aria-selected="false" onclick="switchTab('logsTab', this)">
+          <span>Booking Logs</span>
+          <span id="clarifyBadgePill" class="tab-clarify-pill hidden">0 Clarify</span>
+        </button>
+        <button type="button" class="tab-btn hidden" id="navBlockBtn" role="tab" aria-selected="false" onclick="switchTab('taltTab', this)">Block Out Lab Class</button>
+      </div>
+    </div>
+
+    <div id="navGroupDirectory" class="nav-group hidden">
+      <button type="button" class="tab-btn nav-group-trigger hidden" id="navGroupDirectoryBtn" aria-haspopup="true" aria-expanded="false" aria-controls="navGroupDirectoryMenu" onclick="toggleNavGroupDropdown('navGroupDirectory', event)">
+        <span>Directory &amp; Stats</span>
+        <span class="nav-group-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      <div id="navGroupDirectoryMenu" class="nav-group-menu hidden">
+        <button type="button" class="tab-btn hidden" id="navProjectsBtn" role="tab" aria-selected="false" onclick="switchTab('projectsTab', this)">All Projects</button>
+        <button type="button" class="tab-btn hidden" id="navStatsBtn" role="tab" aria-selected="false" onclick="switchTab('statsTab', this)">Stats &amp; Health</button>
+      </div>
+    </div>
+
+    <div id="navGroupAdmin" class="nav-group hidden">
+      <button type="button" class="tab-btn nav-group-trigger hidden" id="navGroupAdminBtn" aria-haspopup="true" aria-expanded="false" aria-controls="navGroupAdminMenu" onclick="toggleNavGroupDropdown('navGroupAdmin', event)">
+        <span>Admin</span>
+        <span class="nav-group-caret" aria-hidden="true">&#9662;</span>
+      </button>
+      <div id="navGroupAdminMenu" class="nav-group-menu hidden">
+        <button type="button" class="tab-btn hidden" id="navTemplatesBtn" role="tab" aria-selected="false" onclick="switchTab('adminTemplatesTab', this)">Message Templates</button>
+        <button type="button" class="tab-btn hidden" id="navCalendarBtn" role="tab" aria-selected="false" onclick="switchTab('adminCalendarTab', this)">Calendar &amp; Audit</button>
+      </div>
+    </div>
   </div>
 
   <div id="activeProjectPillWrap" class="project-pill-wrap hidden">

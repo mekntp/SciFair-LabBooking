@@ -2,7 +2,7 @@
 /**
  * @file Script_AdminCalendar.html
  * @purpose Admin-Only Academic Calendar Manager, Impact Preview, Bulk/Per-Row Resolution,
- *          Term Rollover/PDPA Archive & Staff Activity Audit UI (v3.6.0).
+ *          Term Rollover/PDPA Archive & Staff Activity Audit UI (v3.7.0).
  *          Strictly 0 backticks and 0 raw closing tags inside <script> (HtmlService safety).
  */
 var adminCalendarEntries = [];
@@ -10,10 +10,23 @@ var adminCalendarImpactPreview = null;
 
 function loadAdminCalendarView() {
   if (typeof APP_DATA === 'undefined' || !APP_DATA || !APP_DATA.isAdmin) return;
+  var calTbody = document.getElementById('adminCalendarTableBody');
+  var auditBox = document.getElementById('adminStaffAuditList');
+  var skelHtml = (typeof buildSkeletonRowsHtml === 'function') ? buildSkeletonRowsHtml(2) : '';
+  if (calTbody && skelHtml) {
+    calTbody.innerHTML = '<tr><td colspan="4">' + skelHtml + '<\/td><\/tr>';
+  }
+  if (auditBox && skelHtml) {
+    auditBox.innerHTML = skelHtml;
+  }
   google.script.run
     .withSuccessHandler(function(res) {
       if (!res || !res.ok) {
-        showToast((res && res.message) || 'Failed to load academic calendar', 'error');
+        var msg = (res && res.message) || 'Failed to load academic calendar';
+        if (calTbody) {
+          calTbody.innerHTML = '<tr><td colspan="4"><div class="empty-state-cta"><span>' + (typeof escapeHtml === 'function' ? escapeHtml(msg) : msg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadAdminCalendarView()">\u21bb Retry<\/button><\/div><\/td><\/tr>';
+        }
+        showToast(msg, 'error');
         return;
       }
       var data = res.data || {};
@@ -25,7 +38,11 @@ function loadAdminCalendarView() {
       renderStaffAuditTrail(Array.isArray(data.recentAudit) ? data.recentAudit : []);
     })
     .withFailureHandler(function(err) {
-      showToast('Calendar load failed: ' + (err && err.message ? err.message : err), 'error');
+      var errMsg = 'Calendar load failed: ' + (err && err.message ? err.message : err);
+      if (calTbody) {
+        calTbody.innerHTML = '<tr><td colspan="4"><div class="empty-state-cta"><span>' + (typeof escapeHtml === 'function' ? escapeHtml(errMsg) : errMsg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadAdminCalendarView()">\u21bb Retry<\/button><\/div><\/td><\/tr>';
+      }
+      showToast(errMsg, 'error');
     })
     .apiGetAcademicCalendar();
 }

@@ -611,6 +611,7 @@ function runV312Tests() {
       if (!elements[id]) {
         elements[id] = {
           id, value: '', innerText: '', innerHTML: '', children: [], options: [], disabled: false, focused: false, pickerOpened: false,
+          style: {},
           classList: {
             _set: new Set(),
             add: function (c) { this._set.add(c); },

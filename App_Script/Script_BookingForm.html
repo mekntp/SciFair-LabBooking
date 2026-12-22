@@ -126,7 +126,7 @@
     const itemVal = prefill && prefill.item ? prefill.item : '';
     const treatVal = prefill && prefill.treatment ? prefill.treatment : '';
     const dispVal = prefill && prefill.disposal ? prefill.disposal : '';
-    tr.innerHTML = ("\n      <td><input type=\"text\" class=\"waste-item-inp\" value=\"" + (escapeHtml(itemVal)) + "\" placeholder=\"e.g., 1M HCl solution, Agar plates\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td><input type=\"text\" class=\"waste-treat-inp\" value=\"" + (escapeHtml(treatVal)) + "\" placeholder=\"e.g., Neutralize with NaHCO3 (or 'None')\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td><input type=\"text\" class=\"waste-disp-inp\" list=\"wasteDisposalPresets\" value=\"" + (escapeHtml(dispVal)) + "\" placeholder=\"e.g., Sink with excess water / Yellow bin\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td style=\"text-align:center;\"><button type=\"button\" class=\"btn btn-danger\" style=\"padding:4px 8px; min-height:32px;\" onclick=\"removeWasteRow(this)\" title=\"Remove row\">X<\/button><\/td>\n    ");
+    tr.innerHTML = ("\n      <td><input type=\"text\" class=\"waste-item-inp\" value=\"" + (escapeHtml(itemVal)) + "\" placeholder=\"e.g., 1M HCl solution, Agar plates\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td><input type=\"text\" class=\"waste-treat-inp\" value=\"" + (escapeHtml(treatVal)) + "\" placeholder=\"e.g., Neutralize with NaHCO3 (or 'None')\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td><input type=\"text\" class=\"waste-disp-inp\" list=\"wasteDisposalPresets\" value=\"" + (escapeHtml(dispVal)) + "\" placeholder=\"e.g., Sink with excess water / Yellow bin\" oninput=\"this.classList.remove('input-invalid'); scheduleFormDraftSave()\"><\/td>\n      <td style=\"text-align:center;\"><button type=\"button\" class=\"btn btn-danger btn-compact\" onclick=\"removeWasteRow(this)\" title=\"Remove row\">X<\/button><\/td>\n    ");
     tbody.appendChild(tr);
   }
 
@@ -205,25 +205,37 @@
     if (!key) return;
     const procEl = document.getElementById('procedureField');
     const notesEl = document.getElementById('notesField');
+    const sessionGroupEl = document.getElementById('sessionGroupField');
+    const overnightEl = document.getElementById('overnightHoldCheck');
     const equipment = collectEquipRows('#equipBody', false);
     const chemicals = collectChemRows('#chemBody');
     const wasteRows = collectWasteRows('#wasteBody')
       .map(r => ({ item: r.item, treatment: r.treatment, disposal: r.disposal }))
       .filter(r => r.item || r.treatment || r.disposal);
+    const riskAssessment = collectRiskAssessmentRows('#riskAssessmentBody');
+    const hasRiskText = (riskAssessment || []).some(r => String((r && r.risk) || '').trim() || String((r && r.measure) || '').trim());
+    const sessionGroup = sessionGroupEl ? String(sessionGroupEl.value || '') : '';
+    const overnightHold = Boolean(overnightEl && overnightEl.checked);
     const payload = {
       savedAt: new Date().toISOString(),
       procedure: procEl ? procEl.value : '',
       wasteDisposal: wasteRows.length > 0 ? JSON.stringify(wasteRows) : '',
       notes: notesEl ? notesEl.value : '',
       equipment: equipment || [],
-      chemicals: chemicals || []
+      chemicals: chemicals || [],
+      riskAssessment: riskAssessment || [],
+      sessionGroup: sessionGroup,
+      overnightHold: overnightHold
     };
     const hasContent = Boolean(
       payload.procedure.trim() ||
       wasteRows.length > 0 ||
       payload.notes.trim() ||
       payload.equipment.length > 0 ||
-      payload.chemicals.length > 0
+      payload.chemicals.length > 0 ||
+      hasRiskText ||
+      sessionGroup.trim() ||
+      overnightHold
     );
     try {
       if (typeof localStorage !== 'undefined') {
@@ -232,7 +244,7 @@
           updateDraftBanner(false);
         } else {
           localStorage.setItem(key, JSON.stringify(payload));
-          updateDraftBanner(true, '\ud83d\udcbe Draft auto-saved locally (equipment, chemicals & procedure)');
+          updateDraftBanner(true, '\ud83d\udcbe Draft auto-saved locally (equipment, chemicals, procedure, risk & session hold)');
         }
       }
     } catch (e) {}
@@ -259,15 +271,21 @@
     if (!silent) {
       const procEl = document.getElementById('procedureField');
       const notesEl = document.getElementById('notesField');
+      const sessionGroupEl = document.getElementById('sessionGroupField');
+      const overnightEl = document.getElementById('overnightHoldCheck');
       const eqBody = document.getElementById('equipBody');
       const chBody = document.getElementById('chemBody');
       if (procEl) procEl.value = '';
       renderWasteTableRows([]);
       if (notesEl) notesEl.value = '';
+      if (sessionGroupEl) sessionGroupEl.value = '';
+      if (overnightEl) overnightEl.checked = false;
+      if (typeof renderClientRiskAssessmentTable === 'function') renderClientRiskAssessmentTable('riskAssessmentBody', []);
       if (eqBody) { eqBody.innerHTML = ''; addEquipRow(); }
       if (chBody) { chBody.innerHTML = ''; addChemRow(); }
       validateAllChemRowsInForm();
-      showToast('Saved booking draft cleared.', 'info', 7500);
+      refreshChemHazcardSuggestBanner();
+      showToast('Saved booking draft cleared.', 'info');
     }
   }
 
@@ -286,17 +304,28 @@
       if (!draft || typeof draft !== 'object') return;
       const procEl = document.getElementById('procedureField');
       const notesEl = document.getElementById('notesField');
+      const sessionGroupEl = document.getElementById('sessionGroupField');
+      const overnightEl = document.getElementById('overnightHoldCheck');
       const existingWaste = collectWasteRows('#wasteBody').some(r => r.item || r.treatment || r.disposal);
+      const existingRisk = collectRiskAssessmentRows('#riskAssessmentBody').some(r => String((r && r.risk) || '').trim() || String((r && r.measure) || '').trim());
       const formHasText = Boolean(
         (procEl && procEl.value.trim()) ||
         existingWaste ||
-        (notesEl && notesEl.value.trim())
+        (notesEl && notesEl.value.trim()) ||
+        existingRisk ||
+        (sessionGroupEl && sessionGroupEl.value.trim()) ||
+        (overnightEl && overnightEl.checked)
       );
       if (formHasText) return;
 
       if (procEl) procEl.value = draft.procedure || '';
       if (draft.wasteDisposal) renderWasteTableRows(draft.wasteDisposal);
       if (notesEl) notesEl.value = draft.notes || '';
+      if (sessionGroupEl && typeof draft.sessionGroup === 'string') sessionGroupEl.value = draft.sessionGroup;
+      if (overnightEl) overnightEl.checked = Boolean(draft.overnightHold);
+      if (Array.isArray(draft.riskAssessment) && draft.riskAssessment.length > 0 && typeof renderClientRiskAssessmentTable === 'function') {
+        renderClientRiskAssessmentTable('riskAssessmentBody', draft.riskAssessment);
+      }
       const eqBody = document.getElementById('equipBody');
       const chBody = document.getElementById('chemBody');
       if (eqBody && Array.isArray(draft.equipment) && draft.equipment.length > 0) {
@@ -307,8 +336,42 @@
         chBody.innerHTML = '';
         draft.chemicals.forEach(item => addChemRow(item));
       }
+      refreshChemHazcardSuggestBanner();
       updateDraftBanner(true, '\ud83d\udcbe Restored saved draft for this project (Date & Period ready to pick)');
     } catch (e) {}
+  }
+
+  function clearBookingSectionErrors() {
+    document.querySelectorAll('.form-section-card.section-has-error, .section-jump-pill.section-has-error').forEach(function(el) {
+      if (el && el.classList) el.classList.remove('section-has-error');
+    });
+  }
+
+  function jumpToBookingSection(sectionId) {
+    var target = document.getElementById(sectionId);
+    document.querySelectorAll('#bookingSectionJumper .section-jump-pill').forEach(function(pill) {
+      if (!pill || !pill.classList) return;
+      var matches = pill.getAttribute && pill.getAttribute('data-section-target') === sectionId;
+      pill.classList.toggle('active', Boolean(matches));
+    });
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  function highlightInvalidBookingSection(sectionId) {
+    clearBookingSectionErrors();
+    var target = document.getElementById(sectionId);
+    if (target && target.classList) target.classList.add('section-has-error');
+    document.querySelectorAll('#bookingSectionJumper .section-jump-pill').forEach(function(pill) {
+      if (!pill || !pill.classList) return;
+      var matches = pill.getAttribute && pill.getAttribute('data-section-target') === sectionId;
+      pill.classList.toggle('section-has-error', Boolean(matches));
+      pill.classList.toggle('active', Boolean(matches));
+    });
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   function initBookingDraftListeners() {
@@ -316,8 +379,14 @@
     const form = document.getElementById('bookingForm');
     if (!form || typeof form.addEventListener !== 'function') return;
     DRAFT_LISTENERS_ATTACHED = true;
-    form.addEventListener('input', scheduleFormDraftSave);
-    form.addEventListener('change', scheduleFormDraftSave);
+    form.addEventListener('input', function() {
+      clearBookingSectionErrors();
+      scheduleFormDraftSave();
+    });
+    form.addEventListener('change', function() {
+      clearBookingSectionErrors();
+      scheduleFormDraftSave();
+    });
   }
 
   function populateBookingDateDropdown(startEmpty) {
@@ -390,6 +459,7 @@
     if (tEl) tEl.value = proj.teacher;
     updateProjectBanner();
     refreshChemicalPickerCatalogForProject();
+    if (typeof refreshProjectTemplatesDropdown === 'function') refreshProjectTemplatesDropdown();
     onBookingDateChange();
     restoreFormDraftIfAvailable();
     if (typeof renderWeekCalendar === 'function') renderWeekCalendar();
@@ -716,7 +786,7 @@
     tr.dataset.origName = (item && item.name) ? String(item.name).trim() : '';
     tr.dataset.origFromLab = (item && isClientLabRequest(item.fromLab)) ? 'Yes' : 'No, Bring your own';
 
-    tr.innerHTML = ("\n      <td>\n        <select class=\"ch-from\" onchange=\"toggleChemInput(this)\">\n          <option value=\"No, Bring your own\" selected>No, Bring your own<\/option>\n          <option value=\"Yes\">Ask the lab<\/option>\n        <\/select>\n      <\/td>\n      <td>\n        <select class=\"ch-quick-pick inv-quick-pick hidden\" onchange=\"onQuickPickChem(this)\">" + (buildInventoryPickerOptions('Chemical')) + "<\/select>\n        <input type=\"text\" class=\"ch-name\" placeholder=\"Chemical name\" oninput=\"autoDetectChemState(this)\">\n      <\/td>\n      <td>\n        <select class=\"ch-state\" onchange=\"onChemStateChange(this)\">\n          <option value=\"Solid\">Solid<\/option>\n          <option value=\"Liquid\">Liquid<\/option>\n        <\/select>\n        <div class=\"chem-conc-wrap ch-conc-struct-wrap hidden\">\n          <input type=\"number\" class=\"ch-conc-num\" min=\"0.0001\" step=\"any\" placeholder=\"Desired conc.\" oninput=\"validateChemRowUI(this)\">\n          <select class=\"ch-conc-unit\" onchange=\"validateChemRowUI(this)\">\n            <option value=\"M\">M<\/option>\n            <option value=\"% w/v\">% w/v<\/option>\n          <\/select>\n        <\/div>\n        <input type=\"text\" class=\"ch-conc hidden\" placeholder=\"Concentration (e.g., 1M)\" style=\"margin-top:4px;\" oninput=\"validateChemRowUI(this)\">\n        <div class=\"chem-conc-note ch-conc-note hidden\"><\/div>\n        <div class=\"chem-conc-error ch-conc-error hidden\"><\/div>\n      <\/td>\n      <td><input type=\"number\" class=\"ch-qty\" min=\"0.1\" step=\"any\" oninput=\"validateChemRowUI(this)\"><\/td>\n      <td><input type=\"text\" class=\"ch-unit\" value=\"g\" readonly><select class=\"ch-unit-sel hidden\" onchange=\"onChemUnitSelectChange(this)\"><\/select><\/td>\n      <td><button type=\"button\" class=\"btn btn-danger\" onclick=\"this.closest('tr').remove(); validateAllChemRowsInForm(); scheduleFormDraftSave();\">X<\/button><\/td>\n    ");
+    tr.innerHTML = ("\n      <td>\n        <select class=\"ch-from\" onchange=\"toggleChemInput(this)\">\n          <option value=\"No, Bring your own\" selected>No, Bring your own<\/option>\n          <option value=\"Yes\">Ask the lab<\/option>\n        <\/select>\n      <\/td>\n      <td>\n        <select class=\"ch-quick-pick inv-quick-pick hidden\" onchange=\"onQuickPickChem(this)\">" + (buildInventoryPickerOptions('Chemical')) + "<\/select>\n        <input type=\"text\" class=\"ch-name\" placeholder=\"Chemical name\" oninput=\"autoDetectChemState(this)\">\n      <\/td>\n      <td>\n        <select class=\"ch-state\" onchange=\"onChemStateChange(this)\">\n          <option value=\"Solid\">Solid<\/option>\n          <option value=\"Liquid\">Liquid<\/option>\n        <\/select>\n        <div class=\"chem-conc-wrap ch-conc-struct-wrap hidden\">\n          <input type=\"number\" class=\"ch-conc-num\" min=\"0.0001\" step=\"any\" placeholder=\"Desired conc.\" oninput=\"validateChemRowUI(this)\">\n          <select class=\"ch-conc-unit\" onchange=\"validateChemRowUI(this)\">\n            <option value=\"M\">M<\/option>\n            <option value=\"% w/v\">% w/v<\/option>\n          <\/select>\n        <\/div>\n        <input type=\"text\" class=\"ch-conc hidden\" placeholder=\"Concentration (e.g., 1M)\" style=\"margin-top:4px;\" oninput=\"validateChemRowUI(this)\">\n        <div class=\"chem-conc-note ch-conc-note hidden\"><\/div>\n        <div class=\"chem-conc-error ch-conc-error hidden\"><\/div>\n      <\/td>\n      <td><input type=\"number\" class=\"ch-qty\" min=\"0.1\" step=\"any\" oninput=\"validateChemRowUI(this)\"><\/td>\n      <td><input type=\"text\" class=\"ch-unit\" value=\"g\" readonly><select class=\"ch-unit-sel hidden\" onchange=\"onChemUnitSelectChange(this)\"><\/select><\/td>\n      <td><button type=\"button\" class=\"btn btn-danger\" onclick=\"this.closest('tr').remove(); validateAllChemRowsInForm(); refreshChemHazcardSuggestBanner(); scheduleFormDraftSave();\">X<\/button><\/td>\n    ");
     if (item && typeof item === 'object' && tr.querySelector) {
       const fromSel = tr.querySelector('.ch-from');
       if (fromSel) {
@@ -774,6 +844,7 @@
   function addChemRow(item) {
     const body = document.getElementById('chemBody');
     if (body) body.appendChild(createChemRowElement(item));
+    refreshChemHazcardSuggestBanner();
   }
 
   function addEditChemRow(item) {
@@ -830,8 +901,8 @@
       if (unit) unit.value = 'g';
     }
     validateChemRowUI(tr);
-    if (meta && tr.closest && tr.closest('#chemBody')) {
-      applyHazcardRiskAutoSuggest(meta);
+    if (tr.closest && tr.closest('#chemBody')) {
+      refreshChemHazcardSuggestBanner();
     }
   }
 
@@ -937,8 +1008,8 @@
       }
     }
     validateChemRowUI(tr);
-    if (meta && tr.closest && tr.closest('#chemBody')) {
-      applyHazcardRiskAutoSuggest(meta);
+    if (tr.closest && tr.closest('#chemBody')) {
+      refreshChemHazcardSuggestBanner();
     }
   }
 
@@ -1158,6 +1229,7 @@
     if (srcEl) srcEl.value = source.bookingId || '';
     renderClientRiskAssessmentTable('riskAssessmentBody', source.riskAssessment || []);
     syncAutoclaveIncubatorFernBanner();
+    refreshChemHazcardSuggestBanner();
 
     populateBookingDateDropdown(true);
     saveFormDraftNow();
@@ -1283,9 +1355,13 @@
     const trs = Array.from(document.querySelectorAll(("" + (tbodySelector) + " tr")));
     const out = [];
     for (const tr of trs) {
-      const fromLab = tr.querySelector('.ch-from').value;
-      const name = tr.querySelector('.ch-name').value.trim();
-      const qty = tr.querySelector('.ch-qty').value.trim();
+      if (!tr || !tr.querySelector) continue;
+      const fromEl = tr.querySelector('.ch-from');
+      const nameEl = tr.querySelector('.ch-name');
+      const qtyEl = tr.querySelector('.ch-qty');
+      const fromLab = fromEl ? fromEl.value : 'No, Bring your own';
+      const name = nameEl ? String(nameEl.value || '').trim() : '';
+      const qty = qtyEl ? String(qtyEl.value || '').trim() : '';
       if (!name || !qty || Number(qty) <= 0) continue;
 
       const meta = findClientChemMeta(name);
@@ -1448,25 +1524,42 @@
     const projSel = document.getElementById('projectSelect');
     const proj = projSel && APP_DATA.projects ? APP_DATA.projects[projSel.value] : null;
     if (!proj) {
+      highlightInvalidBookingSection('sessionSectionCard');
       showAlertModal('No Project Selected', 'Your account is not linked to an active Science Fair project.', 'error');
       return;
     }
     const reqDate = document.getElementById('dateSelect').value;
     const reqPeriod = document.getElementById('periodSelect').value;
     if (!window.STUDENT_EDIT_ROW_NUM && (!reqDate || !reqPeriod)) {
+      highlightInvalidBookingSection('sessionSectionCard');
       showAlertModal('Select Date & Period', 'Please choose a new Date and Period before submitting your booking.', 'warn');
       return;
     }
     const equipment = collectEquipRows('#equipBody', true, reqPeriod);
-    if (equipment === null) return;
+    if (equipment === null) {
+      highlightInvalidBookingSection('equipSectionWrap');
+      return;
+    }
     const chemicals = collectChemRows('#chemBody', true);
-    if (chemicals === null) return;
+    if (chemicals === null) {
+      highlightInvalidBookingSection('chemSectionWrap');
+      return;
+    }
+
+    const procEl = document.getElementById('procedureField');
+    if (!procEl || !String(procEl.value || '').trim()) {
+      highlightInvalidBookingSection('procedureSectionCard');
+      showAlertModal('Procedure Required', 'Please describe your step-by-step experimental procedure before submitting.', 'warn');
+      return;
+    }
 
     const wasteCheck = validateWasteRowsInForm();
     if (!wasteCheck.ok) {
+      highlightInvalidBookingSection('wasteSectionWrap');
       showAlertModal('Waste Disposal Plan Incomplete', wasteCheck.message, 'warn');
       return;
     }
+    clearBookingSectionErrors();
 
     const payload = {
       projectId: proj.projectId,
@@ -1614,30 +1707,99 @@
   }
 
   /**
-   * P4-4 (v3.6.0): Auto-populates Hazcard code, hazard flags, and Risk Assessment
-   * Chemical Hazards suggestions immediately upon selecting a chemical from Lab Inventory.
+   * Collects unique inventory chemical metadata rows with Hazcard/CLEAPSS safety info from #chemBody.
+   * @returns {Object[]}
    */
-  function applyHazcardRiskAutoSuggest(meta) {
-    if (!meta || !meta.name) return;
+  function collectActiveChemHazcardMetas() {
+    var rows = Array.from(document.querySelectorAll('#chemBody tr'));
+    var seen = {};
+    var matched = [];
+    for (var i = 0; i < rows.length; i++) {
+      var tr = rows[i];
+      var nameInp = tr && tr.querySelector ? tr.querySelector('.ch-name') : null;
+      var rawName = nameInp ? String(nameInp.value || '').trim() : '';
+      if (!rawName) continue;
+      var meta = findClientChemMeta(rawName);
+      if (!meta || !meta.name) continue;
+      var key = String(meta.name).trim().toLowerCase();
+      if (seen[key]) continue;
+      var hazCode = String(meta.hazcardCode || '').trim();
+      var defHaz = String(meta.defaultHazards || '').trim();
+      var defCtrl = String(meta.defaultControlMeasures || '').trim();
+      var defDisp = String(meta.defaultDisposal || '').trim();
+      if (hazCode || defHaz || defCtrl || defDisp || meta.isHazardous) {
+        seen[key] = true;
+        matched.push(meta);
+      }
+    }
+    return matched;
+  }
+
+  function formatHazcardSummaryLine(meta) {
     var hazCode = String(meta.hazcardCode || '').trim();
     var defHaz = String(meta.defaultHazards || '').trim();
     var defCtrl = String(meta.defaultControlMeasures || '').trim();
     var defDisp = String(meta.defaultDisposal || '').trim();
-    var hasAny = Boolean(hazCode || defHaz || defCtrl || defDisp || meta.isHazardous);
-    if (!hasAny) return;
-
-    var banner = document.getElementById('chemHazcardSuggestBanner');
-    if (banner) {
-      var parts = ['CLEAPSS / Hazcard Auto-Suggest for ' + meta.name + (hazCode ? (' [' + hazCode + ']') : '') + ':'];
-      if (defHaz) parts.push('Hazards: ' + defHaz);
-      if (defCtrl) parts.push('Controls: ' + defCtrl);
-      if (defDisp) parts.push('Disposal: ' + defDisp);
-      if (!defHaz && meta.maxConcValue && meta.maxConcUnit) {
-        parts.push('Max allowed conc: ' + meta.maxConcValue + ' ' + meta.maxConcUnit);
-      }
-      banner.textContent = parts.join(' | ');
-      banner.classList.remove('hidden');
+    var parts = ['CLEAPSS / Hazcard for ' + meta.name + (hazCode ? (' [' + hazCode + ']') : '') + ':'];
+    if (defHaz) parts.push('Hazards: ' + defHaz);
+    if (defCtrl) parts.push('Controls: ' + defCtrl);
+    if (defDisp) parts.push('Disposal: ' + defDisp);
+    if (!defHaz && meta.maxConcValue && meta.maxConcUnit) {
+      parts.push('Max allowed conc: ' + meta.maxConcValue + ' ' + meta.maxConcUnit);
     }
+    return parts.join(' | ');
+  }
+
+  function renderHazcardSuggestBannerContent(banner, metas) {
+    if (!banner) return;
+    if (!Array.isArray(metas) || metas.length === 0) {
+      banner.textContent = '';
+      if (banner.classList) banner.classList.add('hidden');
+      return;
+    }
+    var summaryLines = metas.map(formatHazcardSummaryLine);
+    if (typeof banner.appendChild === 'function' && typeof document.createElement === 'function') {
+      banner.textContent = '';
+      var textWrap = document.createElement('div');
+      textWrap.className = 'hazcard-suggest-text';
+      for (var i = 0; i < summaryLines.length; i++) {
+        var lineDiv = document.createElement('div');
+        lineDiv.textContent = summaryLines[i];
+        textWrap.appendChild(lineDiv);
+      }
+      var applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.id = 'btnApplyHazcardSuggest';
+      applyBtn.className = 'btn btn-secondary btn-compact';
+      applyBtn.textContent = '\u2728 Apply Suggestions';
+      if (typeof applyBtn.addEventListener === 'function') {
+        applyBtn.addEventListener('click', function() { applyAllChemHazcardSuggestions(); });
+      }
+      banner.appendChild(textWrap);
+      banner.appendChild(applyBtn);
+    } else {
+      banner.textContent = summaryLines.join(' \u2022 ');
+    }
+    if (banner.classList) banner.classList.remove('hidden');
+  }
+
+  /**
+   * Recomputes #chemHazcardSuggestBanner reactively whenever chemical rows are added, edited, or removed.
+   */
+  function refreshChemHazcardSuggestBanner() {
+    var banner = document.getElementById('chemHazcardSuggestBanner');
+    if (!banner) return;
+    var metas = collectActiveChemHazcardMetas();
+    renderHazcardSuggestBannerContent(banner, metas);
+  }
+
+  function prefillRiskAndWasteForMeta(meta, includeWaste) {
+    if (!meta || !meta.name) return false;
+    var hazCode = String(meta.hazcardCode || '').trim();
+    var defHaz = String(meta.defaultHazards || '').trim();
+    var defCtrl = String(meta.defaultControlMeasures || '').trim();
+    var defDisp = String(meta.defaultDisposal || '').trim();
+    var updated = false;
 
     var riskRows = document.querySelectorAll('#riskAssessmentBody tr');
     for (var i = 0; i < riskRows.length; i++) {
@@ -1651,18 +1813,99 @@
         var riskTag = meta.name + (hazCode ? (' (' + hazCode + ')') : '') + ': ' + (defHaz || 'Follow CLEAPSS Hazcard precautions');
         if (rField && rField.value.indexOf(meta.name) === -1) {
           rField.value = rField.value.trim() ? (rField.value.trim() + '; ' + riskTag) : riskTag;
+          updated = true;
         }
         if (mField && defCtrl && mField.value.indexOf(defCtrl) === -1) {
           var ctrlTag = meta.name + ': ' + defCtrl;
           mField.value = mField.value.trim() ? (mField.value.trim() + '; ' + ctrlTag) : ctrlTag;
+          updated = true;
         }
         break;
       }
     }
+
+    if (includeWaste && defDisp) {
+      var existingWaste = collectWasteRows('#wasteBody');
+      var alreadyPresent = existingWaste.some(function(w) {
+        return String(w.item || '').toLowerCase().indexOf(String(meta.name).toLowerCase()) >= 0;
+      });
+      if (!alreadyPresent) {
+        var treatText = 'Follow CLEAPSS Hazcard';
+        var dispText = defDisp;
+        var semiIdx = defDisp.indexOf(';');
+        if (semiIdx > 0) {
+          treatText = defDisp.slice(0, semiIdx).trim() || treatText;
+          dispText = defDisp.slice(semiIdx + 1).trim() || defDisp;
+        }
+        var blankRow = existingWaste.find(function(w) {
+          return !w.item && !w.treatment && !w.disposal && w.tr;
+        });
+        if (blankRow && blankRow.tr) {
+          var itemInp = blankRow.tr.querySelector('.waste-item-inp');
+          var treatInp = blankRow.tr.querySelector('.waste-treat-inp');
+          var dispInp = blankRow.tr.querySelector('.waste-disp-inp');
+          if (itemInp) itemInp.value = meta.name + ' waste';
+          if (treatInp) treatInp.value = treatText;
+          if (dispInp) dispInp.value = dispText;
+        } else {
+          addWasteRow({ item: meta.name + ' waste', treatment: treatText, disposal: dispText });
+        }
+        updated = true;
+      }
+    }
+    return updated;
   }
 
   /**
-   * P4-3 (v3.6.0): Populates Reusable Project Templates selector for the active project.
+   * Explicit UI QoL button handler: prefills Chemical Hazards Risk/Measure row AND Waste Disposal row
+   * for every Hazcard-matched chemical currently listed in #chemBody.
+   */
+  function applyAllChemHazcardSuggestions() {
+    var metas = collectActiveChemHazcardMetas();
+    if (metas.length === 0) {
+      showToast('No CLEAPSS Hazcard suggestions available for the current chemicals.', 'info');
+      return;
+    }
+    for (var i = 0; i < metas.length; i++) {
+      prefillRiskAndWasteForMeta(metas[i], true);
+    }
+    scheduleFormDraftSave();
+    showToast('Applied Hazcard risk & waste suggestions for ' + metas.length + ' chemical(s).', 'success');
+  }
+
+  /**
+   * P4-4 (v3.6.0) + v3.7.0b: Populates Hazcard banner & Chemical Hazards suggestions for a single chemical meta.
+   */
+  function applyHazcardRiskAutoSuggest(meta) {
+    if (!meta || !meta.name) return;
+    var hazCode = String(meta.hazcardCode || '').trim();
+    var defHaz = String(meta.defaultHazards || '').trim();
+    var defCtrl = String(meta.defaultControlMeasures || '').trim();
+    var defDisp = String(meta.defaultDisposal || '').trim();
+    var hasAny = Boolean(hazCode || defHaz || defCtrl || defDisp || meta.isHazardous);
+    if (!hasAny) return;
+
+    var banner = document.getElementById('chemHazcardSuggestBanner');
+    if (banner) {
+      renderHazcardSuggestBannerContent(banner, [meta]);
+    }
+    prefillRiskAndWasteForMeta(meta, false);
+  }
+
+  function toggleProjectTemplateBar(forceOpen) {
+    var body = document.getElementById('projectTemplateBody');
+    var btn = document.getElementById('projectTemplateToggleBtn');
+    var caret = document.getElementById('projectTemplateToggleCaret');
+    if (!body) return;
+    var nextOpen = (typeof forceOpen === 'boolean') ? forceOpen : body.classList.contains('hidden');
+    if (body.classList) body.classList.toggle('hidden', !nextOpen);
+    if (btn && btn.setAttribute) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    if (caret) caret.innerHTML = nextOpen ? '&#9652;' : '&#9662;';
+  }
+
+  /**
+   * P4-3 (v3.6.0) + v3.7.0b: Populates Reusable Project Templates selector for the active project
+   * and auto-collapses #projectTemplateBar into a compact toggle when the team has 0 saved templates.
    */
   function refreshProjectTemplatesDropdown() {
     var sel = document.getElementById('projectTemplateSelect');
@@ -1676,20 +1919,34 @@
     var activeKey = (activeProj && activeProj.projectId) ? String(activeProj.projectId).trim() : '';
     var isStaffView = (typeof effectiveIsTalt === 'function') ? Boolean(effectiveIsTalt()) : false;
 
-    sel.textContent = '';
-    var defOpt = document.createElement('option');
-    defOpt.value = '';
-    defOpt.textContent = templates.length ? '-- Choose saved template (' + templates.length + ') --' : '-- No saved templates yet --';
-    sel.appendChild(defOpt);
-
+    var visible = [];
     for (var i = 0; i < templates.length; i++) {
       var t = templates[i];
       if (activeKey && t.projectKey && t.projectKey !== activeKey && !isStaffView) continue;
+      visible.push(t);
+    }
+
+    sel.textContent = '';
+    var defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = visible.length ? '-- Choose saved template (' + visible.length + ') --' : '-- No saved templates yet --';
+    sel.appendChild(defOpt);
+
+    for (var v = 0; v < visible.length; v++) {
+      var vt = visible[v];
       var opt = document.createElement('option');
-      opt.value = t.templateId;
-      opt.textContent = t.templateName + (t.projectKey ? (' [' + t.projectKey + ']') : '');
+      opt.value = vt.templateId;
+      opt.textContent = vt.templateName + (vt.projectKey ? (' [' + vt.projectKey + ']') : '');
       sel.appendChild(opt);
     }
+
+    var toggleLabel = document.getElementById('projectTemplateToggleLabel');
+    if (toggleLabel) {
+      toggleLabel.textContent = visible.length > 0
+        ? ('\ud83d\udccb Reusable Project Templates (' + visible.length + ')')
+        : '\ud83d\udccb Reusable Project Templates (0) \u2014 Click to save one';
+    }
+    toggleProjectTemplateBar(visible.length > 0);
   }
 
   function applySelectedProjectTemplate() {

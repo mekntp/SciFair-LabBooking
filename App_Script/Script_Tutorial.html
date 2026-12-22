@@ -4,7 +4,7 @@
    * @purpose Role-aware interactive Spotlight Onboarding Engine (Pattern A HUD + Backend!TutorialStatus sync, 3 tracks: student, teacher, staff) plus non-persisting section ? help triggers on Booking Form.
    * @exports getTutorialTrackKey, getTutorialLocalStorageKey, hasCompletedTutorial, markTutorialDone, resolveTutorialSteps, handleTutorialKeydown, updateTutorialSpotlightPosition, renderTutorialStep, maybeAutoStartTutorial, startGuidedTutorial, startBookingSectionHelp, nextTutorialStep, prevTutorialStep, closeGuidedTutorial, resetMyTutorialFromStealth
    * @dependencies Script_State.html, Modals.html (#onboarding-tutorial-overlay)
-   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.3.7a)
+   * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.7.0)
    */
 
   const TUTORIAL_STEPS_BY_TRACK = {
@@ -409,9 +409,17 @@
     const hudCard = document.getElementById('tutorial-hud-card');
     if (!step || !spotlightRect) return;
 
-    const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+    let targetEl = (step.targetSelector && typeof document.querySelector === 'function')
       ? document.querySelector(step.targetSelector)
       : null;
+    if (targetEl && typeof targetEl.closest === 'function') {
+      const hiddenMenu = targetEl.closest('.nav-group-menu.hidden');
+      if (hiddenMenu) {
+        const grp = targetEl.closest('.nav-group');
+        const trig = grp ? grp.querySelector('.nav-group-trigger') : null;
+        if (trig) targetEl = trig;
+      }
+    }
     if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
       const rect = targetEl.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -491,9 +499,17 @@
     }
 
     const alignSpotlight = function() {
-      const targetEl = (step.targetSelector && typeof document.querySelector === 'function')
+      let targetEl = (step.targetSelector && typeof document.querySelector === 'function')
       ? document.querySelector(step.targetSelector)
       : null;
+    if (targetEl && typeof targetEl.closest === 'function') {
+      const hiddenMenu = targetEl.closest('.nav-group-menu.hidden');
+      if (hiddenMenu) {
+        const grp = targetEl.closest('.nav-group');
+        const trig = grp ? grp.querySelector('.nav-group-trigger') : null;
+        if (trig) targetEl = trig;
+      }
+    }
       if (targetEl && typeof targetEl.scrollIntoView === 'function') {
         try {
           targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -1,4 +1,4 @@
-# Error Codes & Client UI Handling Reference
+# Error Codes & Client UI Handling Reference (`v3.7.0`)
 
 All browser-callable `api*` functions return a universal `Result<T>` envelope:
 - Success: `{ ok: true, success: true, data: ..., message: "..." }`
@@ -34,11 +34,11 @@ All browser-callable `api*` functions return a universal `Result<T>` envelope:
 
 ---
 
-## Client UX Presentation Matrix (`v3.3.0b`–`v3.4.0`)
+## Client UX Presentation Matrix (`v3.3.0b`–`v3.7.0`)
 
 - **Native OS `alert()` / `confirm()`:** **Zero allowed** anywhere in `App_Script/*.html`.
 - **In-App Modal (`#appDialogModal` via `showAlertModal` / `showConfirmModal`):** Validation errors, server errors, Cancel Booking confirmation, Room Soft-Cap override (`needsConfirm`), and Stealth PIN errors.
-- **Long-Dwell Toast (`#toastContainer` via `showToast(msg, type, durationMs)`):** Booking saved/edited/cancelled, clarification submitted, status approved/updated, draft cleared, cache flushed, internal health audit completed (`>= 7500ms`, default `9000ms`, pause-on-hover, tap-hold, close button `✕`).
+- **Tiered Toast (`#toastContainer` via `showToast(msg, type, durationMs)`):** Booking saved/edited/cancelled, clarification submitted, status approved/updated, draft cleared, cache flushed, internal health audit completed (`4500ms` info/success, `8000–8500ms` warn/error, pause-on-hover, tap-hold, close button `✕`).
 - **Phase 4 (`v3.6.0`) & `v3.6.2` Contract Note:** All Phase 4 RPCs (`apiGetAcademicCalendar`, `apiPreviewAcademicCalendarChanges`, `apiApplyAcademicCalendarChanges`, `apiUpdateBookingDayOfOps`, `apiSaveBookingTemplate`, `apiUpdateEquipmentCondition`, `apiGetWeeklyReport`, `apiTermRolloverArchive`, `apiGetSystemHealth`, `apiGetNotifications`) reuse canonical `AUTH_DENIED`, `VALIDATION_ERROR`, `LOCK_TIMEOUT`, `CONFLICT_RELOAD`, `CONFLICT`, `NOT_FOUND`, `ASSIGNEE_MISMATCH`, and `OUTBOX_BOOKING_NOT_FOUND` codes — `executeRpc_()` (`06_Router.js`) maps each prefix cleanly without collapsing `CONFLICT_RELOAD` into `CONFLICT`.
 
 ## v3.6.1a / v3.6.2 Additions
