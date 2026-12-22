@@ -2,7 +2,7 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Branch Release:** `v3.7.0b` (`feat/v3.7-ux-overhaul` — Phase C Draft: UX Overhaul Pass 2 — Dense Work Surfaces, Perceived Speed, Notification Bell Deep-Links & Button/Checkbox Normalization)  
+**Active Benchmark Release:** `v3.7.0` (Benchmark Release 🚀 — Phases A–D Complete: Pre-Release Hardening, Full UX Overhaul & `AUD-01`–`AUD-04` Audit Fixes; UX overhaul branch `feat/v3.7-ux-overhaul` ready for `main` merge)  
 **Production Baseline (`/exec`, `@5`):** `v3.2.5` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`)
 
 ---
@@ -34,7 +34,7 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 
 ---
 
-## 3. Core Functional Rules (`v3.6.0`)
+## 3. Core Functional Rules (`v3.7.0`)
 
 - **UI Feedback Policy (`0` Native OS Dialogs):** Native `alert()` / `confirm()` boxes are forbidden across `.html` modules. Critical validations, errors, booking cancellation, soft-cap overrides, apparatus warnings, and PIN errors use styled **`#appDialogModal`**; routine confirmations use tiered **`showToast()`** (`4500ms` info/success, `8000–8500ms` warn/error, hover-pause, tap-hold, word-wrap, dismiss button).
 - **CLEAPSS Chemical Limits & Privacy Boundary:** Student `Lab Inventory` keeps numeric `Max Conc. Value` / `Stock Conc. Value` separate from `M` / `% w/v` / `% v/v` units. `%` is defined universally as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$). Cabinet `stockConcValue`/`stockConcUnit` are stripped for non-staff; Google Docs (`04_DocService.js`) and student views never display TALT stock-prep math. Deterministic equipment completeness warns (non-blocking) if prep or dilution glassware (`Digital Balance`, `Spatula`, `Weighing Paper` or `Pipette/Cylinder`, `Volumetric Flask`, `Beaker`, `Dropper`) is omitted.
@@ -42,4 +42,4 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 - **Notification Routing:** All `[SciFairBooking]` emails send via `GmailApp` from `talt.muids@mahidol.ac.th` (`https://mail.google.com/` + `https://www.googleapis.com/auth/script.send_mail` with `MailApp` fallback); real-time submission/clarification/block events post `cardsV2` Google Chat cards while `talt.muids@mahidol.ac.th` email receives only the 6:45 AM Daily Digest (`APPROVED`, `PENDING`, `NEEDS CLARIFICATION` only — Lab Classes excluded; also auto-expires past-date `NEEDS CLARIFICATION` rows to `EXPIRED`).
 - **Self-Contained Health Audit:** Staff run **`apiRunInternalSheetAudit()`** from Stealth Gateway checking schema (10 expected core tabs), Projects↔Queue, Schedule↔Queue, Room capacity, and Inventory stock values strictly within Student + Backend Workbooks.
 
-- **Latest Release (`v3.6.2` — Phase A Pre-Release Hardening):** Closed P0 security/privacy/RBAC gaps (`apiGetNotifications` `S2` isolation & Observer filtering, `apiGetInitialAppData` `BookingOps` `S2` separation + 5 Prep/Ack fields, `apiSaveBookingTemplate` ownership check, `Admin`/`SUPERADMIN_EMAIL` normalization, public trigger argument/throttle guards), repaired broken client flows (Admin Calendar, Reusable Templates, Admin Message Templates `.modal-backdrop`, Auto-Suggest `taltRadioOrder`, Waste Rollup `it.item` + local dates), right-appended 12th column `PayloadJson` to `Backend!Outbox` with safe Doc sync/retry/stale-worker/sent-marker guarantees, hardened Academic Calendar (`previewHash`, no `setupTriggers_()` under lock) & Term Rollover (`cutoffDate < todayStr`, Col U `answeredBy` PDPA redaction, Schedule rebuild & `Outbox`/`BookingOps` cleanup), added equipment maintenance `conflictingBookings[]` alerts & non-staff Teacher ack button suppression, and hardened F15 UTF-8 cache chunking & `"No Doc"` links.
+- **Latest Benchmark Release (`v3.7.0` — Phases A–D Complete):** Combines Phase A (`v3.6.2` P0 security/privacy/RBAC hardening, 12-col `Outbox`, Calendar/Rollover/Domain guards), Phase B (`v3.7.0a` `:root` CSS design system, grouped Staff/Admin nav dropdowns, sticky modals, focus-restore/`Escape`, iPad `44×44px` touch targets, `👌` acknowledged TALT pills), Phase C (`v3.7.0b` Booking Form Hazcard Apply + Section Jumper + full draft save/restore, Chemical Prep 2-view split + `<details>` print expand, `<768px` mobile cards, synchronous week nav, bell auto-fetch/deep-links, `.skeleton` shimmer, uniform `.btn` & 18×18px checkboxes), and Phase D2 (`AUD-01`–`AUD-04` pre-release audit fixes, `package.json` `3.7.0` + single-source `v3.7.0` sync, and full 6-Pillar documentation parity).

@@ -1,4 +1,4 @@
-# Operational Runbook — Setup, Deployment, Audits & Rollback
+# Operational Runbook — Setup, Deployment, Audits & Rollback (`v3.7.0`)
 
 Applies to **Science Fair Lab Booking Portal** (Project 13, Lab Oops OS).  
 Never commit `App_Script/.clasp.json`, real Google IDs, Stealth PINs, or webhook URLs into Git or `docs/`.
@@ -79,10 +79,10 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
   1. Ensure **Setup Lab Inventory Columns (CLEAPSS)** (`menuSetupLabInventoryColumns()`) and **Convert CLEAPSS Year (Col N) → Min Grade (Col M)** (`menuConvertCleapssYearToMinGrade()`) have been run in **⚙️ Lab Oops OS** after completing CLEAPSS chemical metadata (`Formula`, `Molar Mass`, `Max Conc. Value/Unit`, `Stock Conc. Value/Unit`, `Min Grade`), Hazcard links, and Digital Balance / Volumetric Flask items in `Student!Lab Inventory`.
   2. Open `/dev` across Staff Admin, Viewing-as-Student Simulator, Teacher/HoD Read-Only Observer, and Student accounts (including testing `Booked Lab Class Slots` edit/release in Tab 5 and `Chemical Prep`).
   3. Open Stealth Admin Gateway (`Ctrl + Shift + Q`) -> run **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
-  4. Complete [UAT_Checklist.md](UAT_Checklist.md) (`UAT-01..UAT-60`).
+  4. Complete [UAT_Checklist.md](UAT_Checklist.md) (`UAT-01..UAT-94`, using ONLY Workbook A → `Projects` Row 34 `Dummy` / `Test`).
   5. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2` and `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true` for live cutover.
 - **Production Promotion:**
-  1. Merge `feat/v3.3` -> `main` (`git merge --no-ff feat/v3.3`) and stamp release tag.
+  1. Merge `feat/v3.7-ux-overhaul` -> `main` (`git merge --no-ff feat/v3.7-ux-overhaul`) and stamp release tag `v3.7.0`.
   2. Apps Script Editor -> **Deploy -> Manage deployments -> Edit `@5` -> New version** (`Execute as: Me`; `Access: Anyone within Mahidol University` matching `appsscript.json`).
 
 ---

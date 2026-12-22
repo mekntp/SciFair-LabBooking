@@ -1,4 +1,4 @@
-# Schema Contract — Google Sheets & Master Doc Template
+# Schema Contract — Google Sheets & Master Doc Template (`v3.7.0`)
 
 Canonical database schema across Workbook A (**Student View**) and Workbook B (**TALT Backend**). Columns mapped via `mapHeaders_()` tolerate capitalization/suffix changes; fixed-index columns MUST stay in exact position.
 
@@ -102,7 +102,7 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
-- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.6.0`) so all returning users restart major tutorial updates cleanly.
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.7.0`) so all returning users restart major tutorial updates cleanly.
 
 ---
 

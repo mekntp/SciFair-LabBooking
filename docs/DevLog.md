@@ -1,6 +1,12 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.0b`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.0`.
+
+---
+
+## 2026-12-22 — `v3.7.0`: Benchmark Release Promotion (Phase D2 — `AUD-01`–`AUD-04` Fixes & Full 6-Pillar Sync)
+- **Pre-Release Audit Resolution (`AUD-01`–`AUD-04`):** Removed the duplicate inline `onclick` attribute from `#btnApplyHazcardSuggest` in `Script_BookingForm.html` so Hazcard suggestion application fires strictly once via `addEventListener('click', ...)` (`AUD-01`); consolidated the two top-level `.rev-legend-chip` CSS rules in `Styles.html` into a single rule preserving `border-radius`, `font-size: 11.5px`, padding, and flex alignment (`AUD-03`); promoted single-source version strings to `v3.7.0` across `00_Config.js`, `Footer.html`, and `package.json` (`"3.7.0"`, `AUD-02`); and normalized 10 stale top-of-file version stamps across `App_Script/*.html` (`AUD-04`).
+- **6-Pillar Documentation & Offline Test Sync:** Promoted `v3.7.0a` and `v3.7.0b` drafts into the `v3.7.0` Benchmark Release across `README.md` and all `docs/` files (preserving historical UAT notes while marking obsolete 21-col / 7 AM labels), and updated `tests/v370b-ux-surfaces.test.js` with `AUD-01`, `AUD-03`, `package.json`, and `v3.7.0` regression guards across the 22-suite offline harness.
 
 ---
 

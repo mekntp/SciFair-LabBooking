@@ -1,10 +1,10 @@
 /**
  * @file tests/v370b-ux-surfaces.test.js
- * @purpose Offline Verification Suite for Phase C (v3.7.0b — UX Overhaul Pass 2:
- *          Dense Work Surfaces, Perceived Speed, Notification Bell Deep-Links & Button/Checkbox Normalization):
- *   - TC-V370B-01: Booking Form Overhaul (relocated #chemHazcardSuggestBanner inside #chemSectionWrap + Apply Suggestions,
- *                  sticky Section Jumper + invalid highlight, compact #projectTemplateBar collapse, zero <br><br>,
- *                  and draft save/restore for riskAssessment, sessionGroup, overnightHold)
+ * @purpose Offline Verification Suite for Phase C / D2 (v3.7.0 — UX Overhaul Pass 2 & Benchmark Promotion:
+ *          Dense Work Surfaces, Perceived Speed, Notification Bell Deep-Links, Button/Checkbox Normalization & AUD-01–AUD-04):
+ *   - TC-V370B-01: Booking Form Overhaul (relocated #chemHazcardSuggestBanner inside #chemSectionWrap + Apply Suggestions
+ *                  firing strictly once via click listener with no inline onclick [AUD-01], sticky Section Jumper + invalid highlight,
+ *                  compact #projectTemplateBar collapse, zero <br><br>, and draft save/restore for riskAssessment, sessionGroup, overnightHold)
  *   - TC-V370B-02: Chemical Prep 2-View Split (Prep Batches vs. Day-of Operations + <details> split accordions + @media print expand),
  *                  <768px mobile card layouts for Approval Queue & Booking Logs, and My Bookings tracker sub-row (colspan="6")
  *   - TC-V370B-03: Perceived Speed & Bell QoL (synchronous changeWeek/jumpToCurrentWeek, TAB_SCROLL_POS, tiered showToast dwell,
@@ -13,7 +13,8 @@
  *   - TC-V370B-04: Uniform Button Height Normalization (.btn box-sizing: border-box, inline-flex, min-height: 44px, line-height: 1.2,
  *                  no stray inline padding/min-height overrides breaking a.btn vs. button.btn height)
  *   - TC-V370B-05: Global Checkbox Uniform Size & Alignment (18x18px rule excluding .stealth-pill hidden inputs,
- *                  no stretching by global input rule, touch label containers >= 44px, APP_VERSION synced to v3.7.0b)
+ *                  no stretching by global input rule, touch label containers >= 44px, single .rev-legend-chip rule [AUD-03],
+ *                  APP_VERSION synced to v3.7.0 & package.json version 3.7.0 [AUD-02])
  */
 const fs = require('fs');
 const path = require('path');
@@ -127,11 +128,32 @@ test('TC-V370B-01', 'Booking Form: Hazcard banner inside #chemSectionWrap with A
     return [];
   };
 
+  const origCreateEl = h.clientCtx.document.createElement;
+  const clickListeners = [];
+  h.clientCtx.document.createElement = (tag) => {
+    const el = origCreateEl(tag);
+    el.addEventListener = (ev, fn) => {
+      if (ev === 'click') clickListeners.push({ el, fn });
+    };
+    return el;
+  };
+
   h.clientCtx.refreshChemHazcardSuggestBanner();
   assert.strictEqual(h.elements['chemHazcardSuggestBanner'].classList.contains('hidden'), false, 'Hazcard banner must appear when hazardous chemical is listed');
-  assert(h.elements['chemHazcardSuggestBanner'].children.some(c => c.id === 'btnApplyHazcardSuggest'), 'Hazcard banner must include #btnApplyHazcardSuggest button');
+  const applyBtn = h.elements['chemHazcardSuggestBanner'].children.find(c => c.id === 'btnApplyHazcardSuggest');
+  assert(applyBtn, 'Hazcard banner must include #btnApplyHazcardSuggest button');
+  assert.strictEqual(applyBtn.getAttribute('onclick'), null, 'AUD-01: #btnApplyHazcardSuggest must NOT set an inline onclick attribute');
+  const btnClickHooks = clickListeners.filter(item => item.el === applyBtn);
+  assert.strictEqual(btnClickHooks.length, 1, 'AUD-01: #btnApplyHazcardSuggest must attach strictly one click listener');
 
-  h.clientCtx.applyAllChemHazcardSuggestions();
+  let applyCount = 0;
+  const origApply = h.clientCtx.applyAllChemHazcardSuggestions;
+  h.clientCtx.applyAllChemHazcardSuggestions = function () {
+    applyCount++;
+    return origApply.apply(this, arguments);
+  };
+  btnClickHooks[0].fn();
+  assert.strictEqual(applyCount, 1, 'AUD-01: clicking #btnApplyHazcardSuggest must invoke applyAllChemHazcardSuggestions() strictly once');
   assert(riskInp.value.includes('Corrosive acid'), 'Apply Suggestions must prefill Chemical Hazards risk');
   assert(measureInp.value.includes('goggles'), 'Apply Suggestions must prefill Chemical Hazards measure');
   assert(wasteItemInp.value.includes('Hydrochloric acid'), 'Apply Suggestions must prefill Waste Item');
@@ -378,11 +400,12 @@ test('TC-V370B-04', 'Button height normalization: .btn enforces box-sizing: bord
   });
 });
 
-test('TC-V370B-05', 'Global checkbox uniform 18x18px rule excludes visually hidden pill inputs & APP_VERSION is v3.7.0b', () => {
+test('TC-V370B-05', 'Global checkbox uniform 18x18px rule, single .rev-legend-chip rule (AUD-03), & v3.7.0 / package.json 3.7.0 sync (AUD-02)', () => {
   const stylesHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Styles.html'), 'utf8');
   const modalsHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Modals.html'), 'utf8');
   const configJs = fs.readFileSync(path.join(APP_SCRIPT_DIR, '00_Config.js'), 'utf8');
   const footerHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'Footer.html'), 'utf8');
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(APP_SCRIPT_DIR, '..', 'package.json'), 'utf8'));
 
   assert(stylesHtml.includes('input:not([type="checkbox"]):not([type="radio"]), select, textarea'), 'Global full-width input rule must exclude checkboxes and radios');
   const chkBlockMatch = stylesHtml.match(/input\[type="checkbox"\]\s*\{[\s\S]*?\}/);
@@ -408,15 +431,20 @@ test('TC-V370B-05', 'Global checkbox uniform 18x18px rule excludes visually hidd
   // No stray inline checkbox sizing override on editSendDiffEmailChk
   assert.strictEqual(modalsHtml.includes('id="editSendDiffEmailChk" checked style="width:auto'), false, 'Modals.html #editSendDiffEmailChk must rely on global 18px checkbox rule');
 
-  // Version sync check
-  assert(configJs.includes("APP_VERSION: 'v3.7.0b'"), '00_Config.js APP_VERSION must be v3.7.0b');
-  assert(footerHtml.includes("'v3.7.0b'"), 'Footer.html fallback version must be v3.7.0b');
+  // AUD-03: strictly one .rev-legend-chip selector in Styles.html
+  const revLegendMatches = stylesHtml.match(/\.rev-legend-chip\s*\{/g) || [];
+  assert.strictEqual(revLegendMatches.length, 1, `AUD-03: Styles.html must define .rev-legend-chip strictly once, found ${revLegendMatches.length}`);
+
+  // AUD-02 & Pillar 1: Version sync check
+  assert(configJs.includes("APP_VERSION: 'v3.7.0'"), '00_Config.js APP_VERSION must be v3.7.0');
+  assert(footerHtml.includes("'v3.7.0'"), 'Footer.html fallback version must be v3.7.0');
+  assert.strictEqual(pkgJson.version, '3.7.0', 'package.json version must be 3.7.0');
 });
 
 async function run() {
   let passed = 0;
   let failed = 0;
-  console.log('\n=== Phase C (v3.7.0b) UX Surfaces, Speed, Bell & Normalization Verification ===\n');
+  console.log('\n=== Phase C / D2 (v3.7.0) UX Surfaces, Speed, Bell, Normalization & Audit Verification ===\n');
   for (const t of tests) {
     try {
       await t.fn();
