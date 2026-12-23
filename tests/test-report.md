@@ -1,3 +1,5 @@
+> **HISTORICAL REPORT (`v3.3.6d`):** The metrics table below is an archived `v3.3.6d` snapshot kept for historical reference. For current **`v3.7.1`** verification across all **24 offline suites** (23 unit/integration suites + `TC-OAUTH-009` manifest check), run `node tests/gas-unit.test.js` (or `npm test`) and `npm run lint`.
+
 # QA Report — Science Fair Lab Booking Portal (`v3.3.6d`, Half-Online QA + Audit Mode A) — 2026-12-15
 
 **Mode:** Half-Online QA (Offline + Live `/dev` Read-Only Browser Inspection) + Audit Mode A (`v3.3.6d`) · **Target:** Branch `chore/v3.3.5-optimize`  

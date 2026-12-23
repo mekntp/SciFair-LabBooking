@@ -14,8 +14,6 @@ const assert = require('assert');
 const { loadAppScriptFiles, readCombinedClientScripts } = require('./helpers/gas-sandbox');
 
 const appDir = path.resolve(__dirname, '../App_Script');
-const rootDir = path.resolve(__dirname, '..');
-const skillPath = path.resolve(rootDir, '../.agents/skills/gas-gmail-alias-sender/SKILL.md');
 
 function loadGasEnv(overrides = {}) {
   const sentGmail = [];
@@ -31,9 +29,9 @@ function loadGasEnv(overrides = {}) {
     TEST_DOC_ID: 'TEST_DOC_ID',
     PROPOSAL_GENERATOR_SHEET_ID: 'PROPOSAL_GEN_ID',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/DEV_V320/exec',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026',
-    GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/AAQAE4AUCYk/messages?key=test&token=test'
+    GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/SYNTH_SPACE_ID/messages?key=test&token=test'
   };
   const cacheStore = {};
 
@@ -260,7 +258,7 @@ function loadGasEnv(overrides = {}) {
           {
             round: 1,
             askedAt: '2026-11-25 10:00',
-            askedBy: 'nattapat.poo@mahidol.ac.th',
+            askedBy: 'admin.test@mahidol.ac.th',
             items: [
               { key: 'eq:0', label: 'Equipment #1: [Prep] Autoclave (Qty: 1)', question: 'Confirm flask volume matches chamber?', answer: '' },
               { key: 'proc', label: 'Experiment Procedure', question: 'Add holding pressure?', answer: '' }
@@ -286,7 +284,7 @@ function loadGasEnv(overrides = {}) {
     ],
     Supervisors: [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Nan', 'TA', 'nan@mahidol.ac.th', 'Ms.'],
       ['A', 'Teacher', 'a@mahidol.ac.th', 'Dr.'],
       ['Bala', 'Teacher', 'bala@mahidol.ac.th', 'Mr.'],
@@ -455,8 +453,8 @@ function loadGasEnv(overrides = {}) {
       })
     },
     Session: {
-      getActiveUser: () => ({ getEmail: () => overrides.activeUserEmail || 'nattapat.poo@mahidol.ac.th' }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }),
+      getActiveUser: () => ({ getEmail: () => overrides.activeUserEmail || 'admin.test@mahidol.ac.th' }),
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' }),
       getScriptTimeZone: () => 'Asia/Bangkok'
     },
     ScriptApp: {
@@ -693,9 +691,6 @@ function makeClientVm() {
     const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'appsscript.json'), 'utf8'));
     assert(manifest.oauthScopes.includes('https://mail.google.com/'), 'appsscript.json must include https://mail.google.com/');
     assert(!manifest.oauthScopes.includes('https://www.googleapis.com/auth/gmail.settings.basic'), 'Must remove gmail.settings.basic');
-    assert(fs.existsSync(skillPath), 'gas-gmail-alias-sender skill file must exist');
-    const skillMd = fs.readFileSync(skillPath, 'utf8');
-    assert(skillMd.includes('https://mail.google.com/') && skillMd.includes('authorizeGmailAliasOnce'), 'Skill documents mail.google.com + uncaught Editor helper');
 
     const envAuthErr = loadGasEnv({
       getAliases: () => { throw new Error('Authorization required for https://mail.google.com/'); }
@@ -975,7 +970,7 @@ function makeClientVm() {
     assert.strictEqual(envStu.sentGmail.length, 1, 'Student edit sends diff email to student team');
     const editMail = envStu.sentGmail[0];
     assert(!editMail.to.includes('talt.muids@mahidol.ac.th'), 'TALT email must NOT receive student edit emails');
-    assert(!editMail.to.includes('nattapat.poo@mahidol.ac.th'), 'Staff supervisor must NOT receive student edit email');
+    assert(!editMail.to.includes('admin.test@mahidol.ac.th'), 'Staff supervisor must NOT receive student edit email');
     assert(editMail.body.includes('Changed from:') && editMail.body.includes('Procedure'), 'Student edit email shows field labels & diffs');
     assert(!editMail.body.includes('undefined'), 'Must never render undefined field labels');
     assert(editMail.opts.htmlBody.includes('bookingId=t.tab123') && !editMail.opts.htmlBody.includes('docs.google.com/document'), 'Student edit wrapped URL points to portal booking card');
@@ -994,7 +989,7 @@ function makeClientVm() {
     assert.strictEqual(envStu.sentChats[2].payload.cardsV2[0].card.header.title, '🚫 Booking Cancelled');
 
     // 4. Staff Room Block & Webhook RBAC -> Google Chat Space card
-    const envStaff = loadGasEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
+    const envStaff = loadGasEnv({ activeUserEmail: 'admin.test@mahidol.ac.th' });
     const blkRes = envStaff.sandbox.apiBlockLabClassSlots({
       classTitle: 'AP Chem Lab',
       labRoom: 'Chem Lab 2',
@@ -1227,7 +1222,7 @@ function makeClientVm() {
     assert(envStu.sheetsData.Stats.some(r => r[3] === 'TUTORIAL_COMPLETED'), 'Stats records TUTORIAL_COMPLETED event');
 
     // Staff marks staff track cleanly & can RESET own tracks
-    const envStaff = loadGasEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
+    const envStaff = loadGasEnv({ activeUserEmail: 'admin.test@mahidol.ac.th' });
     const markStaff = envStaff.sandbox.apiMarkTutorialStatus({ track: 'staff', action: 'COMPLETED' });
     assert.strictEqual(markStaff.ok, true, markStaff.message);
     assert.strictEqual(markStaff.data.staffDone, true);

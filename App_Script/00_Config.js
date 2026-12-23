@@ -1,7 +1,7 @@
 /**
  * @file 00_Config.js
  * @purpose Master configuration engine, ScriptProperties loader, 2-tier cache, Config/Stats/TutorialStatus initializers & Sheets menu.
- * @exports ECOSYSTEM_CONFIG, DEFAULT_MESSAGE_TEMPLATES_, getRiskTopics_, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, ensureMessageTemplatesSheet_, getMessageTemplateOverrides_, invalidateMessageTemplatesCache_, extractTemplatePlaceholders_, resolveMessageTemplate_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
+ * @exports ECOSYSTEM_CONFIG, DEFAULT_MESSAGE_TEMPLATES_, getRiskTopics_, openSpreadsheetCached_, getStudentSS_, getBackendSS_, getScriptProp_, setupScriptProperties_, getTaltChatWebhookUrl_, getPortalWebAppUrl_, getConfigMap_, getActiveLabRooms_, getActiveLabClassSubjects_, createConfigSheetIfMissing_, createStatsSheetIfMissing_, ensureChemicalPrepLogSheet_, ensureMessageTemplatesSheet_, getMessageTemplateOverrides_, invalidateMessageTemplatesCache_, extractTemplatePlaceholders_, resolveMessageTemplate_, recordUsageStat_, ensureTutorialStatusSheet_, getTutorialStatusMap_, getUserTutorialStatus_, setUserTutorialStatus_, onOpen, menuInitializeConfigSheet, menuSetupLabInventoryColumns, menuConvertCleapssYearToMinGrade, menuFlushAndSync
  * @dependencies 02_DatabaseService.js (sanitizeFormulaCell_, setupLabInventoryColumns_, convertCleapssYearToMinGrade_)
  * @sheets Backend!Config, Backend!Stats, Backend!TutorialStatus, Backend!ChemicalPrepLog, Backend!MessageTemplates
  * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System
@@ -102,7 +102,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.7.1a',
+  APP_VERSION: 'v3.7.1',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -415,6 +415,32 @@ function getConfigMap_(forceRefresh = false) {
     Logger.log('[Config] Cache write warning (degrading gracefully): ' + (cachePutErr && cachePutErr.message ? cachePutErr.message : cachePutErr));
   }
   return configMap;
+}
+
+/**
+ * Returns the active list of science lab rooms from Backend!Config (falling back to ECOSYSTEM_CONFIG.LAB_ROOMS).
+ * @param {Object} [cfg]
+ * @returns {Array<string>}
+ */
+function getActiveLabRooms_(cfg) {
+  const conf = cfg || (typeof getConfigMap_ === 'function' ? getConfigMap_() : null);
+  if (conf && Array.isArray(conf.LAB_ROOMS) && conf.LAB_ROOMS.length > 0) {
+    return conf.LAB_ROOMS.slice();
+  }
+  return ECOSYSTEM_CONFIG.LAB_ROOMS.slice();
+}
+
+/**
+ * Returns the active list of Lab Class subjects from Backend!Config (falling back to ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS).
+ * @param {Object} [cfg]
+ * @returns {Array<string>}
+ */
+function getActiveLabClassSubjects_(cfg) {
+  const conf = cfg || (typeof getConfigMap_ === 'function' ? getConfigMap_() : null);
+  if (conf && Array.isArray(conf.LAB_CLASS_SUBJECTS) && conf.LAB_CLASS_SUBJECTS.length > 0) {
+    return conf.LAB_CLASS_SUBJECTS.slice();
+  }
+  return ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.slice();
 }
 
 /**

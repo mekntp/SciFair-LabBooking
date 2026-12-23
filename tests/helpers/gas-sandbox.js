@@ -9,6 +9,15 @@ const vm = require('vm');
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
 
+const SYNTH_ADMIN_EMAIL = 'admin.test@mahidol.ac.th';
+const SYNTH_STAFF_EMAIL = 'staff.test@mahidol.ac.th';
+const SYNTH_TEACHER_EMAIL = 'teacher.test@mahidol.ac.th';
+const SYNTH_STUDENT_EMAIL = 'student.test@student.mahidol.ac.th';
+const SYNTH_TEST_DOC_ID = 'SYNTH_TEST_DOC_ID_00000000000001';
+const SYNTH_TEST_DOC_ID_2 = 'SYNTH_TEST_DOC_ID_00000000000002';
+const SYNTH_TEST_DOC_ID_3 = 'SYNTH_TEST_DOC_ID_00000000000003';
+const SYNTH_TEST_DOC_URL = `https://docs.google.com/document/d/${SYNTH_TEST_DOC_ID}/edit`;
+
 function getServerFiles(appScriptDir = APP_SCRIPT_DIR) {
   return fs.readdirSync(appScriptDir)
     .filter(f => f.endsWith('.js'))
@@ -24,32 +33,71 @@ function loadAppScriptFiles(sandbox, appScriptDir = APP_SCRIPT_DIR) {
   return files;
 }
 
-function getClientScriptFiles(appScriptDir = APP_SCRIPT_DIR, includeFooter = false) {
+function normalizeClientScriptOpts_(appScriptDirOrOpts, includeFooter = false) {
+  if (appScriptDirOrOpts && typeof appScriptDirOrOpts === 'object') {
+    const roleMode = String(appScriptDirOrOpts.roleMode || 'admin').toLowerCase();
+    return {
+      appScriptDir: appScriptDirOrOpts.appScriptDir || APP_SCRIPT_DIR,
+      includeFooter: Boolean(appScriptDirOrOpts.includeFooter),
+      roleMode: (roleMode === 'student' || roleMode === 'staff' || roleMode === 'admin') ? roleMode : 'admin'
+    };
+  }
+  return {
+    appScriptDir: appScriptDirOrOpts || APP_SCRIPT_DIR,
+    includeFooter: Boolean(includeFooter),
+    roleMode: 'admin'
+  };
+}
+
+function getClientScriptFiles(appScriptDirOrOpts = APP_SCRIPT_DIR, includeFooter = false) {
+  const opts = normalizeClientScriptOpts_(appScriptDirOrOpts, includeFooter);
+  const { appScriptDir, roleMode } = opts;
+  const includeStaffUi = roleMode === 'staff' || roleMode === 'admin';
+  const includeAdminUi = roleMode === 'admin';
+
   const indexPath = path.join(appScriptDir, 'Index.html');
-  let ordered = ['Script_State.html', 'Script_CalendarViews.html', 'Script_BookingForm.html', 'Script_StaffWorkflows.html', 'Script_Tutorial.html'];
+  let ordered = ['Script_State.html', 'Script_CalendarViews.html', 'Script_BookingForm.html'];
+  if (includeStaffUi) {
+    ordered.push('Script_StaffWorkflows.html', 'Script_StaffDashboard.html', 'Script_ProjectsDirectory.html');
+  }
+  if (includeAdminUi) {
+    ordered.push('Script_AdminTemplates.html', 'Script_AdminCalendar.html');
+  }
+  ordered.push('Script_Tutorial.html');
+
   if (fs.existsSync(indexPath)) {
-    const indexHtml = fs.readFileSync(indexPath, 'utf8');
+    let indexHtml = fs.readFileSync(indexPath, 'utf8');
+    if (!includeStaffUi) {
+      indexHtml = indexHtml.replace(/<\?\s*if\s*\(Boolean\(typeof includeStaffUi[\s\S]*?<\?\s*\}\s*\?>/g, '');
+    }
+    if (!includeAdminUi) {
+      indexHtml = indexHtml.replace(/<\?\s*if\s*\(Boolean\(typeof includeAdminUi[\s\S]*?<\?\s*\}\s*\?>/g, '');
+    }
     const includes = [...indexHtml.matchAll(/include_?\('([^']+)'/g)].map(m => m[1] + '.html');
     const scriptsOnly = includes.filter(f => f.startsWith('Script_') && fs.existsSync(path.join(appScriptDir, f)));
     if (scriptsOnly.length > 0) ordered = scriptsOnly;
   }
-  if (includeFooter && fs.existsSync(path.join(appScriptDir, 'Footer.html'))) {
+  if (opts.includeFooter && fs.existsSync(path.join(appScriptDir, 'Footer.html'))) {
     ordered.push('Footer.html');
   }
   return ordered.filter(f => fs.existsSync(path.join(appScriptDir, f)));
 }
 
-function readCombinedClientScripts(appScriptDir = APP_SCRIPT_DIR, includeFooter = false) {
-  const files = getClientScriptFiles(appScriptDir, includeFooter);
-  const rawHtml = files.map(f => fs.readFileSync(path.join(appScriptDir, f), 'utf8')).join('\n');
+function readCombinedClientScripts(appScriptDirOrOpts = APP_SCRIPT_DIR, includeFooter = false) {
+  const opts = normalizeClientScriptOpts_(appScriptDirOrOpts, includeFooter);
+  const files = getClientScriptFiles(opts);
+  const rawHtml = files.map(f => fs.readFileSync(path.join(opts.appScriptDir, f), 'utf8')).join('\n');
   const scriptMatches = [...rawHtml.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
   const jsCode = scriptMatches.map(m => m[1]).join('\n');
   return { files, rawHtml, jsCode };
 }
 
 function loadClientScripts(sandbox, opts = {}) {
-  const { appScriptDir = APP_SCRIPT_DIR, includeFooter = false } = opts;
-  const bundle = readCombinedClientScripts(appScriptDir, includeFooter);
+  const bundle = readCombinedClientScripts({
+    appScriptDir: opts.appScriptDir || APP_SCRIPT_DIR,
+    includeFooter: Boolean(opts.includeFooter),
+    roleMode: opts.roleMode || 'admin'
+  });
   vm.runInContext(bundle.jsCode, sandbox, { filename: 'ClientBundle.html' });
   return bundle;
 }
@@ -334,7 +382,11 @@ function createClientDomHarness(opts = {}) {
   clientCtx.window.document = docObj;
 
   vm.createContext(clientCtx);
-  loadClientScripts(clientCtx, { includeFooter: Boolean(opts.includeFooter) });
+  const resolvedRoleMode = opts.roleMode || (opts.includeStaff === false ? 'student' : 'admin');
+  const loadedBundle = loadClientScripts(clientCtx, {
+    includeFooter: Boolean(opts.includeFooter),
+    roleMode: resolvedRoleMode
+  });
 
   return {
     clientCtx,
@@ -343,6 +395,7 @@ function createClientDomHarness(opts = {}) {
     storageMap,
     rpcCalls,
     docListeners,
+    loadedFiles: loadedBundle.files,
     setAppData: (d) => {
       clientCtx.__NEXT_APP_DATA__ = d;
       vm.runInContext('APP_DATA = __NEXT_APP_DATA__; window.APP_DATA = __NEXT_APP_DATA__;', clientCtx);
@@ -358,7 +411,7 @@ function makeScriptPropertiesMock(initialProps = {}) {
     TEST_DOC_ID: 'TEST_DOC_ID',
     PROPOSAL_GENERATOR_SHEET_ID: 'PROP_SHEET_ID',
     WEBAPP_DEV_URL: 'https://script.google.com/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: SYNTH_ADMIN_EMAIL,
     ADMIN_GATEWAY_PIN: '2026',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th',
     GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
@@ -423,6 +476,14 @@ function makeLockServiceMock(opts = {}) {
 module.exports = {
   ROOT_DIR,
   APP_SCRIPT_DIR,
+  SYNTH_ADMIN_EMAIL,
+  SYNTH_STAFF_EMAIL,
+  SYNTH_TEACHER_EMAIL,
+  SYNTH_STUDENT_EMAIL,
+  SYNTH_TEST_DOC_ID,
+  SYNTH_TEST_DOC_ID_2,
+  SYNTH_TEST_DOC_ID_3,
+  SYNTH_TEST_DOC_URL,
   getServerFiles,
   loadAppScriptFiles,
   getClientScriptFiles,

@@ -1,6 +1,7 @@
 # Clasp credentials & local project binding
 App_Script/.clasp.json
 .clasp.json
+.clasprc.json
 
 # Legacy baseline & local snapshots
 Input/
@@ -9,6 +10,7 @@ Archive/
 # Node & Playwright artifacts
 node_modules/
 .env
+.env.*
 playwright-report/
 test-results/
 

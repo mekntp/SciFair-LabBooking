@@ -44,13 +44,13 @@ const D1 = '2026-12-21';
 const D2 = '2026-12-22';
 
 function createV350Env(opts = {}) {
-  const activeEmail = opts.activeEmail || 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = opts.activeEmail || 'admin.test@mahidol.ac.th';
   const lockService = makeLockServiceMock();
   const scriptProps = makeScriptPropertiesMock(Object.assign({
     STUDENT_SHEET_ID: 'SYNTH_STU_V350_000001',
     BACKEND_SHEET_ID: 'SYNTH_BCK_V350_000002',
     TEMPLATE_DOC_ID: 'SYNTH_TPL_V350_000003',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
   }, opts.props || {}));
   const scriptCache = makeScriptCacheMock(opts.cache || {});
@@ -63,7 +63,7 @@ function createV350Env(opts = {}) {
   const studentSheets = {
     Projects: makeSheet('Projects', opts.projectRows || [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Student Emails', 'Science Teacher', 'Subject', 'Approval', 'Google Doc URL'],
-      ['Dummy', 'Test', 'Mek Tester', '10-1', 'nattapat.poo@mahidol.ac.th, student1@student.mahidol.ac.th', 'Ms.Fay', 'Biology', 'Approved', 'https://docs.google.com/document/d/DUMMY_DOC_V350_00001/edit'],
+      ['Dummy', 'Test', 'Mek Tester', '10-1', 'admin.test@mahidol.ac.th, student1@student.mahidol.ac.th', 'Ms.Fay', 'Biology', 'Approved', 'https://docs.google.com/document/d/DUMMY_DOC_V350_00001/edit'],
       ['G10-02', 'Pending Project', 'Student Two', '10-2', 'student2@student.mahidol.ac.th', 'Ms.Fay', 'Chemistry', 'Pending', 'https://docs.google.com/document/d/DUMMY_DOC_V350_00002/edit'],
       ['G10-03', 'Rejected Project', 'Student Three', '10-3', 'student3@student.mahidol.ac.th', 'Ms.Fay', 'Biology', 'Rejected', 'https://docs.google.com/document/d/DUMMY_DOC_V350_00003/edit']
     ]),
@@ -74,7 +74,7 @@ function createV350Env(opts = {}) {
     ]),
     Supervisors: makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Mai', 'TA', 'mai.ta@mahidol.ac.th', 'Ms.'],
       ['Bom', 'LabTech', 'bom.lt@mahidol.ac.th', 'Mr.'],
       ['Fay', 'Teacher', 'fay@mahidol.ac.th', 'Ms.'],
@@ -96,7 +96,7 @@ function createV350Env(opts = {}) {
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Cap', '2026-12-18 20:00:00'],
       ['SENDER_ALIAS_EMAIL', 'talt.muids@mahidol.ac.th', 'STRING', 'Alias', '2026-12-18 20:00:00'],
       ['WEBAPP_EXEC_URL', 'https://script.google.com/macros/s/EXEC/exec', 'STRING', 'URL', '2026-12-18 20:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'Admin', '2026-12-18 20:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'Admin', '2026-12-18 20:00:00']
     ]),
     Queue: makeSheet('Queue', opts.queueRows || [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON', 'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots', 'SyncStatus']
@@ -121,7 +121,7 @@ function createV350Env(opts = {}) {
     Logger: { log: () => {} },
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     PropertiesService: { getScriptProperties: () => scriptProps.getScriptProperties() },
     CacheService: { getScriptCache: () => scriptCache.getScriptCache() },
@@ -214,7 +214,7 @@ console.log('\n--- Running Phase 3 (v3.5.0) Ops Features & Admin Message Templat
 // TC-V350-CHEM1: Chemical Prep lifecycle (COMPLETE, EDIT, CANCEL) + optimistic concurrency + non-destructive schema + Queue unlock
 test('TC-V350-CHEM1', 'Chemical Prep lifecycle RPC enforces lock, optimistic concurrency, unlocks Queue on CANCEL, and appends 4 cols non-destructively', () => {
   const lockedChems = JSON.stringify([
-    { fromLab: 'Yes', name: 'Hydrochloric Acid', qty: 50, unit: 'mL', desiredConcValue: 0.1, desiredConcUnit: 'M', approval: 'Approved', prepBatchId: 'PREP-20261221-TEST', preparedBy: 'nattapat.poo@mahidol.ac.th', preparedAt: '2026-12-21 08:00', calcMaxEqVolMl: 50 }
+    { fromLab: 'Yes', name: 'Hydrochloric Acid', qty: 50, unit: 'mL', desiredConcValue: 0.1, desiredConcUnit: 'M', approval: 'Approved', prepBatchId: 'PREP-20261221-TEST', preparedBy: 'admin.test@mahidol.ac.th', preparedAt: '2026-12-21 08:00', calcMaxEqVolMl: 50 }
   ]);
   const legacy14Headers = [
     'Prep Batch ID', 'Prepared Timestamp', 'Prepared By', 'Chemical Name', 'Formula',
@@ -223,14 +223,14 @@ test('TC-V350-CHEM1', 'Chemical Prep lifecycle RPC enforces lock, optimistic con
     'Prep Recipe Note', 'Included Requests JSON'
   ];
   const env = createV350Env({
-    activeEmail: 'nattapat.poo@mahidol.ac.th',
+    activeEmail: 'admin.test@mahidol.ac.th',
     queueRows: [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON', 'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots', 'SyncStatus'],
       ['BK-20261221-000001', '2026-12-21 07:30', D1, 'P6', 'Dummy: Test', '10', 'Mek Tester', 'student1@student.mahidol.ac.th', 'Ms.Fay', 'Chem Lab 2', 'Mr.Mek', 'APPROVED', '[]', lockedChems, '', '', '', 'Mix', '[]', '', '[]', '', '[]', '', '', 'DOC:SYNCED']
     ],
     prepLogRows: [
       legacy14Headers,
-      ['PREP-20261221-TEST', '2026-12-21 08:00', 'nattapat.poo@mahidol.ac.th', 'Hydrochloric Acid', 'HCl', 'Liquid', '0.1M', 50, '100mL', 100, '0.83 mL of 12M HCl', 50, 'Initial note', JSON.stringify([{ bookingId: 'BK-20261221-000001', rowNum: 2, chemIdx: 0, projectId: 'Dummy', projectName: 'Dummy: Test', labRoom: 'Chem Lab 2', reqVolMl: 50, reqConc: 0.1, reqUnit: 'M', maxEqVolMl: 50 }])]
+      ['PREP-20261221-TEST', '2026-12-21 08:00', 'admin.test@mahidol.ac.th', 'Hydrochloric Acid', 'HCl', 'Liquid', '0.1M', 50, '100mL', 100, '0.83 mL of 12M HCl', 50, 'Initial note', JSON.stringify([{ bookingId: 'BK-20261221-000001', rowNum: 2, chemIdx: 0, projectId: 'Dummy', projectName: 'Dummy: Test', labRoom: 'Chem Lab 2', reqVolMl: 50, reqConc: 0.1, reqUnit: 'M', maxEqVolMl: 50 }])]
     ]
   });
 
@@ -264,7 +264,7 @@ test('TC-V350-CHEM1', 'Chemical Prep lifecycle RPC enforces lock, optimistic con
   });
   assert.strictEqual(compRes.ok, true, compRes.message);
   assert.strictEqual(compRes.data.status, 'COMPLETED');
-  assert.strictEqual(compRes.data.completedBy, 'nattapat.poo@mahidol.ac.th');
+  assert.strictEqual(compRes.data.completedBy, 'admin.test@mahidol.ac.th');
 
   // CANCEL marks CANCELLED and cleanly unlocks Queue!Chemicals prepBatchId
   const cancelRes = env.sandbox.apiUpdateChemicalPrepBatch({
@@ -311,7 +311,7 @@ test('TC-V350-CHEM2', 'buildChemSplitBreakdownHtml & buildChemBatchPrintHtml ren
 
 // TC-V350-TMPL1: MessageTemplates auto-create, fallback, cache, HTML escaping, and alias preservation
 test('TC-V350-TMPL1', 'resolveMessageTemplate_() falls back safely to defaults, caches <90KB, escapes HTML, and preserves alias sender', () => {
-  const env = createV350Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const env = createV350Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const defRes = env.sandbox.resolveMessageTemplate_('EMAIL_BOOKING_DECISION', {
     status: 'APPROVED',
     projectName: 'Dummy <script>',
@@ -343,7 +343,7 @@ test('TC-V350-TMPL2', 'MessageTemplates RPCs allow Admin only, reject unknown pl
   }
 
   // Admin succeeds
-  const env = createV350Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const env = createV350Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const listRes = env.sandbox.apiGetMessageTemplates();
   assert.strictEqual(listRes.ok, true);
   assert(listRes.data.templates.length >= 6);
@@ -420,7 +420,7 @@ test('TC-V350-DASH1', 'Booking Progress Tracker renders stepper/Next Action; Sta
 // TC-V350-AUDIT1: Nightly Self-Audit trigger registration, silent on HEALTHY, alerts on WARN/ERROR, daily dedupe
 test('TC-V350-AUDIT1', 'runNightlySelfAudit() is registered in setupTriggers_(), silent on HEALTHY, posts Chat alert on WARN/ERROR, and deduplicates daily', () => {
   // Healthy workbook -> silent (0 Chat posts)
-  const healthyEnv = createV350Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const healthyEnv = createV350Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   healthyEnv.sandbox.setupTriggers_();
   assert(healthyEnv.createdTriggers.includes('runNightlySelfAudit'), 'setupTriggers_() must register runNightlySelfAudit');
 
@@ -436,10 +436,10 @@ test('TC-V350-AUDIT1', 'runNightlySelfAudit() is registered in setupTriggers_(),
 
   // Workbook with missing project Doc URL -> WARN -> posts Google Chat cardsV2 alert
   const warnEnv = createV350Env({
-    activeEmail: 'nattapat.poo@mahidol.ac.th',
+    activeEmail: 'admin.test@mahidol.ac.th',
     projectRows: [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Student Emails', 'Science Teacher', 'Subject', 'Approval', 'Google Doc URL'],
-      ['Dummy', 'Test Missing Doc', 'Mek Tester', '10-1', 'nattapat.poo@mahidol.ac.th', 'Ms.Fay', 'Biology', 'Approved', '']
+      ['Dummy', 'Test Missing Doc', 'Mek Tester', '10-1', 'admin.test@mahidol.ac.th', 'Ms.Fay', 'Biology', 'Approved', '']
     ]
   });
   const wRes = warnEnv.sandbox.runNightlySelfAudit();

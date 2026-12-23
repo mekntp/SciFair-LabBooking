@@ -1,4 +1,4 @@
-# Error Codes & Client UI Handling Reference (`v3.7.0`)
+# Error Codes & Client UI Handling Reference (`v3.7.1b`)
 
 All browser-callable `api*` functions return a universal `Result<T>` envelope:
 - Success: `{ ok: true, success: true, data: ..., message: "..." }`
@@ -28,6 +28,8 @@ All browser-callable `api*` functions return a universal `Result<T>` envelope:
 | **`CONFIG_MISSING_PROP:<key>`** | `00_Config` (`getScriptProp_`, `openSpreadsheetCached_`) | Required `ScriptProperties` entry unset or empty Spreadsheet ID. | Fails closed cleanly; administrator populates property via `setupScriptProperties_()`. |
 | **`MAIL_QUOTA_EXCEEDED`** | `05_NotificationService` (`checkMailAppQuota_`), `02_DatabaseService` (`executeOutboxJob_`) | `MailApp.getRemainingDailyQuota()` returned `< 1` before dispatching an email notification. | Outbox marks the job `FAILED` and retries automatically with backoff (`1/5/15/60` min) until daily quota resets; never silently drops emails. |
 | **`OUTBOX_BOOKING_NOT_FOUND`** | `02_DatabaseService` (`executeOutboxJob_`), `06_Router` (`apiRetryBookingSync`) | Target `BookingId` referenced by an Outbox job or manual Retry Sync no longer exists in `Backend!Queue`. | Outbox marks job failed/dead on retry; staff Retry Sync displays `#appDialogModal` error. |
+| **`DOC_URL_INVALID`** *(added `v3.7.1b`)* | `04_DocService` (`syncBookingDocTab_`, `appendBookingTabToProjectDoc_`) | Project or booking Google Doc URL is missing or does not contain a valid Google Doc ID. | Outbox marks `DOC_SYNC` / `DOC_CREATE` as `FAILED` and sets `SyncStatus` to `DOC:FAILED` (never falsely records `DOC:OK` or `DONE`). |
+| **`DOC_TAB_NOT_FOUND`** *(added `v3.7.1b`)* | `04_DocService` (`syncBookingDocTab_`) | Booking Doc URL lacks a valid `?tab=` ID or the referenced tab no longer exists in the Google Doc (refuses to fall back to Tab 1). | Outbox marks `DOC_SYNC` as `FAILED` and sets `SyncStatus` to `DOC:FAILED`; staff can repair or retry sync without risking Tab 1 corruption. |
 | **Thai Business Messages** (`ต้องจองล่วงหน้า...`, `สต็อกไม่เพียงพอ...`, `ไม่พบแท็บ...`, `โครงงานนี้ยังไม่มี...`) | `07_BookingMutations`, `03_InventoryService`, `04_DocService` | Lead-time lock breach, insufficient live slot stock, missing `Queue` sheet, or missing project Doc link. | Passed verbatim through `sanitizeClientError_()` into `#appDialogModal`. |
 | **`REQUEST_TIMEOUT`** | Client `Script_State.html` (`callServer`) | Client waited > `35,000 ms` without response from `google.script.run`. | `#appDialogModal` error + `withButtonLock()` watchdog unlocks trigger button. |
 | **`RPC_UNAVAILABLE`** | Client `Script_State.html` (`callServer`) | Called outside Apps Script container (`google.script.run` missing target method). | Fails safely in console / modal without throwing uncaught unhandled exceptions. |

@@ -73,7 +73,7 @@ test('TC-V370B-01', 'Booking Form: Hazcard banner inside #chemSectionWrap with A
 
   vm.runInContext(`
     APP_DATA = {
-      userEmail: 'nattapat.poo@mahidol.ac.th',
+      userEmail: 'admin.test@mahidol.ac.th',
       isStaff: false,
       isTalt: false,
       isObserver: false,
@@ -340,7 +340,7 @@ test('TC-V370B-03', 'Speed, Scroll, Tiered Toasts, Notification Bell auto-fetch 
   let reviewedRow = null;
   h.clientCtx.openReviewBookingModal = (rNum) => { reviewedRow = rNum; };
   h.clientCtx.initForm({
-    userEmail: 'nattapat.poo@mahidol.ac.th',
+    userEmail: 'admin.test@mahidol.ac.th',
     userRoleLabel: 'Admin',
     isStaff: true,
     isTalt: true,
@@ -457,7 +457,15 @@ async function run() {
     }
   }
   console.log(`\nSummary: ${passed} passed, ${failed} failed (total ${tests.length})\n`);
-  if (failed > 0) process.exit(1);
+  if (failed > 0) {
+    throw new Error(`v370b-ux-surfaces.test.js: ${failed} test(s) failed`);
+  }
 }
 
-run();
+module.exports = { run };
+if (require.main === module) {
+  run().catch(err => {
+    console.error(err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
+}

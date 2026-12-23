@@ -18,7 +18,7 @@ const {
 
 function createGasEnv(options = {}) {
   const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'student1@student.mahidol.ac.th';
-  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'admin.test@mahidol.ac.th';
   const tryLockSucceeds = options.tryLockSucceeds !== undefined ? options.tryLockSucceeds : true;
 
   const logs = [];
@@ -34,7 +34,7 @@ function createGasEnv(options = {}) {
     TEST_DOC_ID: 'SYNTH_TEST_SANDBOX_DOC_0000004',
     PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PROPOSAL_SHEET_000000005',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   }, options.scriptProps || {});
@@ -63,7 +63,7 @@ function createGasEnv(options = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th'],
       ['Mai', 'TA', 'ta1@mahidol.ac.th'],
       ['Mr. TeacherA', 'Teacher', 'teacher1@mahidol.ac.th'],
       ['Dr. HoD', 'HoD', 'hod1@mahidol.ac.th'],
@@ -85,7 +85,7 @@ function createGasEnv(options = {}) {
     ['WHITELIST_EMAILS', 'qa.whitelist.placeholder@example.org', 'COMMA_LIST', 'Whitelist', '2026-11-20 10:00:00'],
     ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-11-20 10:00:00'],
     ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-11-20 10:00:00'],
-    ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-20 10:00:00']
+    ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-20 10:00:00']
   ];
 
   const queueRows = options.initialQueueRows || [
@@ -262,7 +262,7 @@ function runCoreSecurityTests() {
 
   // 2. Fail-closed Auth & No EffectiveUser Escalation
   test('Empty active user fails closed (does not escalate to effectiveUser SuperAdmin)', () => {
-    const env = createGasEnv({ activeEmail: '', effectiveEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createGasEnv({ activeEmail: '', effectiveEmail: 'admin.test@mahidol.ac.th' });
     const appVer = vm.runInContext('ECOSYSTEM_CONFIG.APP_VERSION', env.sandbox);
     const res = env.sandbox.apiGetInitialAppData();
     assert.strictEqual(res.ok, false);
@@ -299,8 +299,8 @@ function runCoreSecurityTests() {
   });
 
   test('SuperAdmin email maps to canonical Admin role (never SuperAdmin string)', () => {
-    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
-    const info = env.sandbox.resolveUserRoleAndSupervisors_('nattapat.poo@mahidol.ac.th');
+    const env = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
+    const info = env.sandbox.resolveUserRoleAndSupervisors_('admin.test@mahidol.ac.th');
     assert.strictEqual(info.isStaff, true);
     assert.strictEqual(info.role, 'Admin');
   });
@@ -364,7 +364,7 @@ function runCoreSecurityTests() {
 
   // 5. LockService & Flush on Mutations
   test('withScriptLock_ wraps apiProcessTaltDecision, fails on tryLock timeout, and calls flush', () => {
-    const busyEnv = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', tryLockSucceeds: false });
+    const busyEnv = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th', tryLockSucceeds: false });
     busyEnv.sandbox.getConfigMap_(true);
     busyEnv.flushCalls.length = 0;
     const busyRes = busyEnv.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mai' });
@@ -372,7 +372,7 @@ function runCoreSecurityTests() {
     assert(busyRes.message.includes('LOCK_TIMEOUT') || busyRes.message.includes('busy'));
     assert.strictEqual(busyEnv.flushCalls.length, 0, 'Must not flush when lock failed');
 
-    const okEnv = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', tryLockSucceeds: true });
+    const okEnv = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th', tryLockSucceeds: true });
     const okRes = okEnv.sandbox.apiProcessTaltDecision({
       rowNum: 2,
       bookingId: 'SF-SEED-001',
@@ -392,7 +392,7 @@ function runCoreSecurityTests() {
 
   // 6. NEEDS CLARIFICATION Inventory & Conflict Retention + Unique BLK IDs + Queue Status Validation
   test('NEEDS CLARIFICATION keeps stock deducted & supervisor conflicted; batch BLK IDs are unique', () => {
-    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     const stock = env.sandbox.getAvailableStockForSlot_('2026-12-01', 'P6');
     assert.strictEqual(stock.Hotplate, 2, '3 of 5 Hotplates held by NEEDS CLARIFICATION must stay deducted');
 
@@ -576,7 +576,7 @@ function runCoreSecurityTests() {
     const stuRes = envStudent.sandbox.apiVerifyAdminGatewayPin('9999');
     assert.strictEqual(stuRes.ok, false);
 
-    const envAdmin = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const envAdmin = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     const badPin = envAdmin.sandbox.apiVerifyAdminGatewayPin('0000');
     assert.strictEqual(badPin.ok, false);
 
@@ -694,7 +694,7 @@ function runCoreSecurityTests() {
   });
 
   test('TC-V338-S1G: apiProcessTaltDecision rejects APPROVED when any item is still Pending', () => {
-    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     const res = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
       bookingId: 'SF-SEED-001',
@@ -735,7 +735,7 @@ function runCoreSecurityTests() {
 
   test('TC-V338-S3: 6th wrong PIN returns RATE_LIMITED without logging PIN; expired or wrong-user admin token is rejected', () => {
     const sharedCache = {};
-    const envAdmin = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', cacheStore: sharedCache });
+    const envAdmin = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th', cacheStore: sharedCache });
     for (let i = 0; i < 5; i++) {
       const failRes = envAdmin.sandbox.apiVerifyAdminGatewayPin('wrong-pin-777');
       assert.strictEqual(failRes.ok, false);
@@ -753,7 +753,7 @@ function runCoreSecurityTests() {
 
     // Token issuance + wrong-user & expired rejection
     const tokenCache = {};
-    const adminTokenEnv = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', cacheStore: tokenCache });
+    const adminTokenEnv = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th', cacheStore: tokenCache });
     const unlockRes = adminTokenEnv.sandbox.apiVerifyAdminGatewayPin('9999');
     assert.strictEqual(unlockRes.ok, true, unlockRes.message);
     const token = unlockRes.data.adminToken;
@@ -782,21 +782,21 @@ function runCoreSecurityTests() {
   test('TC-V338-S7B: blank active user calling resetProductionDatabase() fails closed', () => {
     const env = createGasEnv({
       activeEmail: '',
-      effectiveEmail: 'nattapat.poo@mahidol.ac.th',
+      effectiveEmail: 'admin.test@mahidol.ac.th',
       scriptProps: { ENABLE_DESTRUCTIVE_OPS: 'true' }
     });
     assert.throws(() => env.sandbox.resetProductionDatabase(), /AUTH_DENIED/);
   });
 
   test('TC-V338-S7C: apiCleanupDummyTestData() is denied when ENABLE_DESTRUCTIVE_OPS is unset', () => {
-    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     const res = env.sandbox.apiCleanupDummyTestData();
     assert.strictEqual(res.ok, false);
     assert(res.message.includes('AUTH_DENIED') && res.message.includes('ENABLE_DESTRUCTIVE_OPS'));
   });
 
   test('TC-V338-S7D: sendDailyTaltDigest() skips duplicate execution on the same day', () => {
-    const env = createGasEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     env.studentSheets.Schedule._rows.push(['2026-11-25', 'A', 'Regular', 'P6', '', 'OPEN', '', '', '']);
     env.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(env.sentEmails.length, 1, 'First digest run should send 1 email');

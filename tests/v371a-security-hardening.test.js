@@ -48,8 +48,8 @@ const BOOKING_OPS_HEADERS = [
 ];
 
 function createV371aEnv(opts = {}) {
-  const activeEmail = opts.activeEmail !== undefined ? opts.activeEmail : 'nattapat.poo@mahidol.ac.th';
-  const effectiveEmail = opts.effectiveEmail !== undefined ? opts.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = opts.activeEmail !== undefined ? opts.activeEmail : 'admin.test@mahidol.ac.th';
+  const effectiveEmail = opts.effectiveEmail !== undefined ? opts.effectiveEmail : 'admin.test@mahidol.ac.th';
   const logs = [];
   const sentEmails = [];
   const chatCalls = [];
@@ -77,7 +77,7 @@ function createV371aEnv(opts = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', opts.supervisorRows || [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Mai', 'TA', 'ta1@mahidol.ac.th', 'Ms.'],
       ['Bom', 'LabTech', 'labtech1@mahidol.ac.th', 'Mr.'],
       ['Fay', 'Teacher', 'fay@mahidol.ac.th', 'Ms.'],
@@ -99,7 +99,7 @@ function createV371aEnv(opts = {}) {
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-12-22 08:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-12-22 08:00:00'],
       ['SENDER_ALIAS_EMAIL', 'talt.muids@mahidol.ac.th', 'STRING', 'Alias', '2026-12-22 08:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-22 08:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-22 08:00:00']
     ]),
     'Queue': makeSheet('Queue', opts.queueRows || [QUEUE_HEADERS]),
     'Logs': makeSheet('Logs', opts.logRows || [
@@ -121,7 +121,7 @@ function createV371aEnv(opts = {}) {
     STUDENT_SHEET_ID: 'SYNTH_STU_V371A',
     BACKEND_SHEET_ID: 'SYNTH_BCK_V371A',
     ADMIN_GATEWAY_PIN: '9999',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th'
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th'
   }, opts.scriptProps || {}));
   const cacheMock = makeScriptCacheMock(opts.cacheStore || {});
   const lockMock = makeLockServiceMock(opts.lockOpts || {});
@@ -278,10 +278,10 @@ test('TC-V371A-01', 'Config!SUPERADMIN_EMAIL cannot override ScriptProperties.SU
   assert.strictEqual(roleInfo.role, 'Student');
 
   const cfg = env.sandbox.getConfigMap_(true);
-  assert.strictEqual(cfg.SUPERADMIN_EMAIL, 'nattapat.poo@mahidol.ac.th', 'Config map must keep ScriptProperties SUPERADMIN_EMAIL');
+  assert.strictEqual(cfg.SUPERADMIN_EMAIL, 'admin.test@mahidol.ac.th', 'Config map must keep ScriptProperties SUPERADMIN_EMAIL');
 
   const configSrc = fs.readFileSync(path.join(APP_SCRIPT_DIR, '00_Config.js'), 'utf8');
-  assert.strictEqual(configSrc.includes('AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ'), false, 'Stale @5 deployment URL must be removed from 00_Config.js');
+  assert.strictEqual(/script\.google\.com\/a\/macros\/mahidol\.ac\.th\/s\/AKfycb[A-Za-z0-9_-]+\/exec/.test(configSrc), false, 'Stale hardcoded /exec deployment URL must be removed from 00_Config.js');
   assert.strictEqual(vm.runInContext('ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL', env.sandbox), '', 'DEFAULT_WEBAPP_EXEC_URL must safely fall back to empty string when unconfigured');
 });
 
@@ -338,7 +338,7 @@ test('TC-V371A-03', 'include_ is private with allowlist, doGet sets XFrameOption
   assert.strictEqual(taEnv.getLastTemplate().includeStaffUi, true);
   assert.strictEqual(taEnv.getLastTemplate().includeAdminUi, false, 'TA must NOT receive includeAdminUi');
 
-  const adminEnv = createV371aEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const adminEnv = createV371aEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
   adminEnv.sandbox.doGet({});
   assert.strictEqual(adminEnv.getLastTemplate().includeStaffUi, true);
   assert.strictEqual(adminEnv.getLastTemplate().includeAdminUi, true, 'Admin must receive includeAdminUi');
@@ -357,7 +357,7 @@ test('TC-V371A-04', 'TA/LabTech denied on apiVerifyAdminGatewayPin & Export/Impo
   }
 
   const sharedCache = {};
-  const adminEnv = createV371aEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', cacheStore: sharedCache });
+  const adminEnv = createV371aEnv({ activeEmail: 'admin.test@mahidol.ac.th', cacheStore: sharedCache });
   const beforeAcquires = adminEnv.lockMock._state.acquireCount;
   const ok = adminEnv.sandbox.apiVerifyAdminGatewayPin('9999');
   assert.strictEqual(ok.ok, true, ok.message);
@@ -368,7 +368,7 @@ test('TC-V371A-04', 'TA/LabTech denied on apiVerifyAdminGatewayPin & Export/Impo
 // TC-V371A-05: apiAdminCommitImportData sanitizes strings, audits, invalidates caches, rebuilds schedule_temp; Footer clears preview on change
 test('TC-V371A-05', 'apiAdminCommitImportData sanitizes formulas, records StaffActivityAudit, invalidates caches, rebuilds Schedule on schedule_temp', () => {
   const env = createV371aEnv({
-    activeEmail: 'nattapat.poo@mahidol.ac.th',
+    activeEmail: 'admin.test@mahidol.ac.th',
     queueRows: [
       QUEUE_HEADERS,
       ['BK-20261201-AAA111', '2026-11-30 08:00', '2026-12-01', 'P6', 'Dummy: Test', 'G10', 'Alice', 'student1@student.mahidol.ac.th', 'Ms.Fay', 'Bio Lab 1', 'Mr.Mek', 'APPROVED', '[]', '[]', '', '', 'Tue P6, Dec-01', 'p', 'w', '', '[]', '', '[]', '', '', 'DOC:OK']
@@ -477,7 +477,7 @@ test('TC-V371A-07', 'Non-staff browser callers blocked on triggers; unattended t
 
   // sendDailyTaltDigest skips outside Asia/Bangkok 06:00-09:59 unless Staff/Admin passes { force: true }
   const eveningEnv = createV371aEnv({
-    activeEmail: 'nattapat.poo@mahidol.ac.th',
+    activeEmail: 'admin.test@mahidol.ac.th',
     fixedHour: '21',
     queueRows: [
       QUEUE_HEADERS,
@@ -499,7 +499,7 @@ test('TC-V371A-07', 'Non-staff browser callers blocked on triggers; unattended t
 // TC-V371A-08: Template body HTML escaping, Chat webhook origin check, error masking, email log masking
 test('TC-V371A-08', 'Template body HTML escaped, Chat webhook enforces chat.googleapis.com, CONFIG/SCHEMA masked for non-staff, raw emails masked in logs', () => {
   const env = createV371aEnv({
-    activeEmail: 'nattapat.poo@mahidol.ac.th',
+    activeEmail: 'admin.test@mahidol.ac.th',
     messageTemplateRows: [
       ['TemplateKey', 'Channel', 'TitleOrSubject', 'Body', 'AllowedPlaceholders', 'UpdatedBy', 'UpdatedAt'],
       ['EMAIL_BOOKING_DECISION', 'Email', '<b>Subject</b> {{status}}', '<script>alert(1)</script><a href="http://evil">Click</a>\nLine2 {{projectName}}', 'status,projectName', 'admin', '2026-12-22']
@@ -562,7 +562,7 @@ test('TC-V371A-09', 'menuPopulateSchedule() preserves active bookings under Scri
 
   // TA cannot run menuInstallManagedTriggers; Admin can
   assert.throws(() => env.sandbox.menuInstallManagedTriggers(), /AUTH_DENIED/);
-  const adminEnv = createV371aEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const adminEnv = createV371aEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
   adminEnv.sandbox.menuInstallManagedTriggers();
   assert.strictEqual(adminEnv.createdTriggers.length, 6, 'Admin menuInstallManagedTriggers() must register all 6 managed triggers');
 });
@@ -570,7 +570,7 @@ test('TC-V371A-09', 'menuPopulateSchedule() preserves active bookings under Scri
 // TC-V371A-10: PIN-gated Term Rollover, S-02 formula resurrection guard, UI label & v3.7.1a version sync
 test('TC-V371A-10', 'apiTermRolloverArchive requires PIN/token, prevents formula resurrection on surviving rows, UI uses Term Archive & Member Redaction, APP_VERSION is v3.7.1a', () => {
   const env = createV371aEnv({
-    activeEmail: 'nattapat.poo@mahidol.ac.th',
+    activeEmail: 'admin.test@mahidol.ac.th',
     queueRows: [
       QUEUE_HEADERS,
       ['BK-20251110-OLD1', '2025-11-08 08:00', '2025-11-10', 'P6', '=1+1', 'G10', 'Alice', 'student1@student.mahidol.ac.th', 'Ms.Fay', 'Bio Lab 1', 'Mr.Mek', 'APPROVED', '[]', '[]', '', '+archiveNote', 'Mon P6, Nov-10', 'p', 'w', '', JSON.stringify([{ round: 1, answeredBy: 'student1@student.mahidol.ac.th' }]), '', '[]', '', '', 'DOC:OK'],
@@ -627,8 +627,9 @@ test('TC-V371A-10', 'apiTermRolloverArchive requires PIN/token, prevents formula
   assert(adminCalHtml.includes('Term Archive &amp; Member Redaction'), 'AdminCalendar.html must use Term Archive & Member Redaction label');
   assert(adminCalHtml.includes('id="termRolloverAdminPin"'), 'AdminCalendar.html must include #termRolloverAdminPin input');
   assert(scriptAdminCalHtml.includes('termRolloverAdminPin') && scriptAdminCalHtml.includes('adminPin:'), 'Script_AdminCalendar.html must pass adminPin');
-  assert(configJs.includes("APP_VERSION: 'v3.7.1a'"), '00_Config.js APP_VERSION must be v3.7.1a');
-  assert(footerHtml.includes("'v3.7.1a'"), 'Footer.html fallback APP_VERSION must be v3.7.1a');
+  const verMatch = configJs.match(/APP_VERSION:\s*'(v3\.7\.\d+[a-z]?)'/);
+  assert(verMatch && verMatch[1], '00_Config.js APP_VERSION must be v3.7.x');
+  assert(footerHtml.includes("'" + verMatch[1] + "'"), 'Footer.html fallback APP_VERSION must match 00_Config.js');
 });
 
 const failed = results.filter(r => !r.passed);

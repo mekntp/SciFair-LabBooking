@@ -4,6 +4,63 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ---
 
+## [v3.7.1] — 2026-12-23 *(Benchmark Release 🚀 — Batch 3: CI, Async Test Runner, Playwright E2E, Privacy Scrub & Docs Sync; Consolidates `v3.7.1a` + `v3.7.1b`)*
+### CI, Async Test Runner, Student-Mode Harness, Playwright E2E, Privacy Scrub & 6-Pillar Docs Sync (`Batch 3`)
+- **CI Blocker Removal, Async Test Runner & Manifest Validation (`tests/v320-features.test.js`, `tests/gas-unit.test.js`, `tests/v330-features.test.js`, `tests/v331-features.test.js`, `tests/v370a-ux-shell.test.js`, `tests/v370b-ux-surfaces.test.js`):**
+  - Removed the external `../.agents/skills/gas-gmail-alias-sender/SKILL.md` `fs.existsSync(...)` assertion from `tests/v320-features.test.js` that broke GitHub Actions CI and fresh clones while preserving all repo-internal OAuth/alias assertions.
+  - Converted `tests/gas-unit.test.js` to an `async` entry runner that `await`s exported `run()` promises from async suites (`v330-features.test.js`, `v331-features.test.js`, `v370a-ux-shell.test.js`, `v370b-ux-surfaces.test.js`), eliminating silent async test failures while keeping direct `node tests/<suite>.test.js` execution intact.
+  - Strengthened `TC-OAUTH-009` in `tests/gas-unit.test.js` to assert `runtimeVersion: "V8"`, `timeZone: "Asia/Bangkok"`, `webapp.executeAs: "USER_DEPLOYING"`, `webapp.access: "DOMAIN"`, and Docs v1 + Drive v3 in `dependencies.enabledAdvancedServices`.
+- **Student-Mode Client Harness & Missing Ack VM Test (`tests/helpers/gas-sandbox.js`, `tests/v371b-integrity-ui.test.js`):**
+  - Added `roleMode` (`'admin'` default, `'staff'`, `'student'`) to `getClientScriptFiles()`, `readCombinedClientScripts()`, `loadClientScripts()`, and `createClientDomHarness()` matching `Index.html`'s `includeStaffUi` / `includeAdminUi` gating, plus exported shared synthetic test constants (`SYNTH_ADMIN_EMAIL`, `SYNTH_TEST_DOC_ID`, etc.).
+  - Added `TC-V371B-11` (student-mode harness executing `buildClarifyHistoryRowsHtml()` without `Script_StaffWorkflows.html`) and `TC-V371B-12` (VM execution test for `apiAcknowledgeTaltAssignment()` covering assigned `APPROVED` success, `ASSIGNEE_MISMATCH`, and `REJECTED`/`EXPIRED`/`BLK-` rejection).
+- **Playwright E2E & Mock Fixture Repair (`tests/e2e-ui.spec.js`, `tests/mock-bookings.json`, `tests/booking-workflow.test.js`):**
+  - Updated `tests/e2e-ui.spec.js` to open grouped nav triggers (`#navGroupCalendarBtn`, `#navGroupLogsBtn`, `#navGroupDirectoryBtn`) before clicking nested items, updated status filter pill count assertions (`7` in Booking Logs, `6` in My Bookings), switched live booking runs to dynamically select future bookable dates from `#dateSelect`, read optional `E2E_TEST_DOC_URL` from env, and documented the `ENABLE_DESTRUCTIVE_OPS=true` precondition on pre-test cleanup.
+  - Fixed `"fromLab": "No, Bring your own"` (comma) across `tests/mock-bookings.json` and `tests/booking-workflow.test.js` (`TC-BOOK-01`).
+- **Repository Hygiene, Tooling & CI (`App_Script/.clasp.json.example`, `eslint.config.js`, `.gitignore`, `.github/workflows/ci.yml`, `tests/*`):**
+  - Scrubbed all committed personal staff emails, real Google Doc IDs/tab IDs, and Google Chat Space IDs across `tests/helpers/gas-sandbox.js`, `tests/mock-bookings.json`, and all `tests/*.test.js` suites into domain-valid synthetic fixtures (`admin.test@mahidol.ac.th`, `SYNTH_TEST_DOC_ID_00000000000001`, etc.).
+  - Updated `App_Script/.clasp.json.example` (`YOUR_APPS_SCRIPT_ID_HERE`), added ESLint v9 flat config `eslint.config.js` matching `npm run lint`, added `.env.*` and `.clasprc.json` to `.gitignore`, and added `node --check tests/e2e-ui.spec.js` to `.github/workflows/ci.yml`.
+- **Single-Source Version Promotion (`v3.7.1`) & Full 6-Pillar Documentation Sync (`App_Script/00_Config.js`, `App_Script/Footer.html`, `package.json`, `README.md`, `docs/*`, `tests/test-report.md`):**
+  - Promoted `APP_VERSION` / `package.json` to `v3.7.1` (`3.7.1`), scrubbed personal emails/signatures and live operational `/exec`, `/dev`, and Google Chat Space URLs from `README.md` and `docs/*.md`, updated `RUNBOOK.md` (private `_*` editor guidance, Deployment ID vs. Version Number, safe same-schema rollback vs. cross-schema restore, `menuInstallManagedTriggers()`), synced `SCHEMA_CONTRACT.md` (4 Config keys, 18-col `ChemicalPrepLog`, 5-col `Supervisors`), updated `CODEBASE_MAP.md` (24 suites), `Project_Profile.md` (12/10/5/4 tab counts), `UAT_Checklist.md` (fixed duplicate `UAT-59`/`UAT-60`), `Planning.md` (added Deferred `v3.8.0` Backlog), and added `HISTORICAL / SUPERSEDED` banners to legacy plan docs and `tests/test-report.md`.
+
+---
+
+## [v3.7.1b] — 2026-12-22 *(Batch 2 Draft — Data Integrity, TOCTOU & Live `v3.7.0` UI Fixes on `fix/v3.7.1-audit-hardening`; Production `/exec` remains on `v3.7.0`)*
+### Data Integrity, TOCTOU Elimination, Fail-Closed Inventory & Live `v3.7.0` UI Fixes (`Batch 2`)
+- **Trigger-Only Stale Expiry, Outbox Row-Shift Recovery & Calendar Snapshot (`02_DatabaseService.js`, `06_Router.js`):**
+  - Removed `expireStaleClarificationRows_()` from `apiGetInitialAppData()` so Staff/Observer page loads are strictly read-only (`ADR-0003`); stale expiry runs exclusively from scheduled triggers.
+  - Eliminated row-index TOCTOU in `expireStaleClarificationRows_()` by re-resolving candidates by `bookingId` under `withScriptLock_()` and re-verifying date and `NEEDS CLARIFICATION` status before writing `EXPIRED`.
+  - Updated `finalizeOutboxJob_()` to re-locate `job.jobId` under lock if `job.rowNum` shifted due to an earlier row deletion before declaring `STALE`.
+  - Added `Student!Temp` snapshot & rollback inside `applyAcademicCalendarChanges_()` so mid-way Schedule rebuild failures restore `Temp` cleanly.
+  - Validated `requestedStart` with `isValidIsoDate_()` and explicit `+07:00` offset parsing in `apiGetWeeklyReport()`.
+- **Doc Sync Failure Propagation, `DOC_CREATE` Orphan Prevention & Digest Reliability (`04_DocService.js`, `02_DatabaseService.js`, `05_NotificationService.js`, `07_BookingMutations.js`):**
+  - Updated `syncBookingDocTab_()` to throw tagged `DOC_URL_INVALID` / `DOC_TAB_NOT_FOUND` errors (never silently returning or falling back to Tab 1), preventing false `DOC:OK` / `DONE` statuses in Outbox.
+  - Updated `appendBookingTabToProjectDoc_()` and `executeOutboxJob_()` `DOC_CREATE` to reuse any existing tab matching `bookingId` and clean up newly created orphan tabs if population or Queue write-back fails.
+  - Added `extractDocAndTabIdFromUrl_()` preflight in `apiSubmitStudentBooking()` rejecting blank/invalid project Doc URLs with `VALIDATION_ERROR`.
+  - Passed `{ throwOnError: true }` from `sendDailyTaltDigest()` to `sendEmailWithAliasFallback_()` so `DIGEST_LAST_SENT_DATE` is written only after confirmed delivery.
+- **Booking Mutation Integrity, Chemical Prep `bookingId` & Student Ops Persistence (`07_BookingMutations.js`, `06_Router.js`, `Script_StaffWorkflows.html`):**
+  - Made `bookingId` mandatory in `apiSubmitChemicalPrepBatch()` (and sent `bookingId: it.bookingId` from `submitChemicalPrepBatchFor()`), rejecting missing/mismatched rows with `CONFLICT_RELOAD`.
+  - Guarded `COMPLETED -> COMPLETED` transitions in `apiUpdateChemicalPrepBatch()` so `completedBy`/`completedAt` are never overwritten.
+  - Enforced `assertStockAvailable_()` in `apiProcessTaltDecision()` and `apiUpdateBookingFromLog()` (plus room-cap / `BLK-` checks in `apiUpdateBookingFromLog()` with `forceOverride` support).
+  - Validated `slot.date` / `slot.period` and normalized Wednesday `P8` → `P8 (30min)` in `apiBlockLabClassSlots()`.
+  - Persisted `sessionGroup` & `overnightHold` via `upsertBookingOpsRow_()` in `apiStudentUpdateBooking()` and added owner/staff-validated `excludeRowNum` to `apiGetAvailableStockForSlot()`.
+- **Fail-Closed Inventory & Stock Double-Spend Prevention (`03_InventoryService.js`):**
+  - Cloned and decremented remaining stock per row in `assertItemsCategoryStock_()` to block duplicate-row double-spend within a single booking.
+  - Isolated Equipment vs. Chemicals JSON parsing/deduction in `getAvailableStockForSlot_()` with PII-free `bookingId` logging.
+  - Made `normalizeEquipmentConditionStatus_()` (unrecognized nonblank → `'Under Maintenance'`), `isDateInMaintenanceWindow_()` (`start > end` → `true`), and `parseMinGradeMeta_()` (unrecognized nonblank → `minGrade: 12, isTtOnly: true`) fail closed.
+- **Dynamic `LAB_ROOMS` & `LAB_CLASS_SUBJECTS` Config Alignment (`00_Config.js`, `02_DatabaseService.js`, `07_BookingMutations.js`, `Script_CalendarViews.html`):**
+  - Added `getActiveLabRooms_(cfg)` and `getActiveLabClassSubjects_(cfg)` in `00_Config.js` and replaced hardcoded room/subject checks across `02_DatabaseService.js` and `07_BookingMutations.js`.
+  - Generated Daily Room Matrix `<thead>` room columns dynamically from `APP_DATA.rooms` in `renderCalendarGrid()` and added `role="button"`, `tabindex="0"`, and `Enter`/`Space` `onkeydown` handlers to clickable `.slot-card` elements.
+- **Live `v3.7.0` UI Fixes & Staff/Admin/Dashboard Polish (`Script_State.html`, `Script_CalendarViews.html`, `Script_BookingForm.html`, `Script_StaffWorkflows.html`, `Script_StaffDashboard.html`, `Script_AdminCalendar.html`, `Script_AdminTemplates.html`, `Script_Tutorial.html`, `Styles.html`):**
+  - Moved `buildClarifyHistoryRowsHtml()` into shared `Script_State.html` so students see Clarification History (`B2C-01`).
+  - Fixed `#blockWeekGrid .week-day-col` subgrid overlap in `Styles.html` and resolved `P8` vs `P8 (30min)` per date in `renderBlockWeekGrid()` (`B2C-03`).
+  - Injected missing lead-time date/period `<option>`s in `openStudentEditFromSlot()` and passed `excludeRowNum` in `refreshSlotStock()` (`B2A-03`).
+  - Added `showConfirmModal()` overwrite confirmation in `applySelectedProjectTemplate()` (`R8`).
+  - Added `stripRevisionHash()` / `formatActorTimestampMeta()` (stripping `|rxxxxxxxx` and omitting blank actor `- • `) and split `safeDocUrl()` into `sanitizeRawDocUrl()` (for `.href` / `window.open`) vs. HTML-escaped `safeDocUrl()` (`B2A-04`, `B2A-06`).
+  - Enabled strict edit validation + default `'Approved'` on new lab items in `collectEditBookingFormState()`, reused `buildIndividualBookingPrepHtml()` in `printDayOfPrepSheet()`, routed `Script_AdminCalendar.html` through `callServer()` + `withButtonLock()` + `showGlobalSpinner()` with impact-panel invalidation & safe selector iteration, added `APP_DATA.appVersion` to `getTutorialLocalStorageKey()` + updated Staff Steps 2/4 copy, added `impactReason` & generic placeholders to `ADMIN_TEMPLATE_SAMPLE_VARS`, and fixed Dashboard/Stats/Audit/ChemPrep filters (`REJECTED` `BLK-`, `EXPIRED`, `PREP-`/`MSG_TEMPLATE_` Doc pending, `CANCELLED` batches).
+- **Offline Tests & Version Sync (`00_Config.js`, `Footer.html`, `tests/v371b-integrity-ui.test.js`, `tests/gas-unit.test.js`, legacy suites):** Bumped `APP_VERSION` to `'v3.7.1b'`, added `TC-V371B-01..10`, and updated affected legacy fixtures (`v331`, `v335`, `v371a`).
+
+---
+
 ## [v3.7.1a] — 2026-12-22 *(Batch 1 Draft — Security, RBAC, Trigger & Rollover Hardening on `fix/v3.7.1-audit-hardening`; Production `/exec` remains on `v3.7.0`)*
 ### Security, RBAC, Trigger Guards, Privacy & Rollover Hardening (`Batch 1`)
 - **Auth, Role Precedence & Config Trust Boundary (`00_Config.js`, `01_AuthService.js`, `06_Router.js`):**
@@ -35,7 +92,7 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 
 ## [v3.7.0] — Benchmark Release 🚀 *(LIVE on `/exec` — Deployed 2026-12-22)*
 ### Benchmark Release 🚀 *(2026-12-22 — Live Production `/exec` Release; Consolidates `v3.7.0a` + `v3.7.0b` Drafts & Phase D2 Pre-Release Audit Fixes `AUD-01`–`AUD-04`)*
-- **Production `/exec` Go-Live (2026-12-22):** Promoted `v3.7.0` to **LIVE on `/exec`** (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbwGzzeaCBXzcydiIvCFAotMVwQuW2VXzvj8wo8Amk4luneS34f7NkRb7ZOe8jCIxtr61A/exec`), updated `Config!WEBAPP_EXEC_URL`, and cleaned up Dummy Row 34 test data.
+- **Production `/exec` Go-Live (2026-12-22):** Promoted `v3.7.0` to **LIVE on `/exec`** (`<PRODUCTION_EXEC_URL>`), updated `Config!WEBAPP_EXEC_URL`, and cleaned up Dummy Row 34 test data.
 - **Pre-Release Audit Fixes (`AUD-01`–`AUD-04`) & Single-Source Version Sync (`00_Config.js`, `Footer.html`, `package.json`, `Script_BookingForm.html`, `Styles.html`, 10 `App_Script/*.html` headers):**
   - **`AUD-01` (Hazcard Single-Fire Fix):** Removed duplicate inline `onclick` attribute on `#btnApplyHazcardSuggest` in `Script_BookingForm.html` so **"✨ Apply Suggestions"** fires strictly once via its `addEventListener('click', ...)` handler.
   - **`AUD-02` & Pillar 1 (Benchmark Version Bump):** Promoted `ECOSYSTEM_CONFIG.APP_VERSION` (`00_Config.js`), `Footer.html` header/fallback badge, and `package.json` `"version"` to `v3.7.0` / `"3.7.0"`.
@@ -275,7 +332,7 @@ All notable changes to Project 13 (**Lab Oops OS**) are documented chronological
 ---
 
 ## [v3.2.5] — 2026-11-27 *(Production Baseline `/exec` `@5`, Git Tag `v3.2.5`)*
-- Promoted cumulative `v3.2.1a`–`v3.2.4c` features to production `/exec` (`@5`: `https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbzWaa1ez665BHL-stpSRCr1vyV3Sk2WqX9b69mrQaq136OCmsmT3nUd7t5irH9ZSsSyiQ/exec`) and created frozen local snapshot `Archive/v3.2.5/`.
+- Promoted cumulative `v3.2.1a`–`v3.2.4c` features to production `/exec` (`<PRODUCTION_EXEC_URL>`) and created frozen local snapshot `Archive/v3.2.5/`.
 
 ---
 

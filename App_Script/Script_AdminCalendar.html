@@ -8,6 +8,12 @@
 var adminCalendarEntries = [];
 var adminCalendarImpactPreview = null;
 
+function invalidateAdminCalendarImpactPreview() {
+  adminCalendarImpactPreview = null;
+  var impactPanel = document.getElementById('adminCalImpactPanel');
+  if (impactPanel && impactPanel.classList) impactPanel.classList.add('hidden');
+}
+
 function loadAdminCalendarView() {
   if (typeof APP_DATA === 'undefined' || !APP_DATA || !APP_DATA.isAdmin) return;
   var calTbody = document.getElementById('adminCalendarTableBody');
@@ -19,8 +25,8 @@ function loadAdminCalendarView() {
   if (auditBox && skelHtml) {
     auditBox.innerHTML = skelHtml;
   }
-  google.script.run
-    .withSuccessHandler(function(res) {
+  callServer('apiGetAcademicCalendar')
+    .then(function(res) {
       if (!res || !res.ok) {
         var msg = (res && res.message) || 'Failed to load academic calendar';
         if (calTbody) {
@@ -31,20 +37,17 @@ function loadAdminCalendarView() {
       }
       var data = res.data || {};
       adminCalendarEntries = Array.isArray(data.entries) ? data.entries : [];
-      adminCalendarImpactPreview = null;
-      var impactPanel = document.getElementById('adminCalImpactPanel');
-      if (impactPanel) impactPanel.classList.add('hidden');
+      invalidateAdminCalendarImpactPreview();
       renderAdminCalendarTable();
       renderStaffAuditTrail(Array.isArray(data.recentAudit) ? data.recentAudit : []);
     })
-    .withFailureHandler(function(err) {
+    .catch(function(err) {
       var errMsg = 'Calendar load failed: ' + (err && err.message ? err.message : err);
       if (calTbody) {
         calTbody.innerHTML = '<tr><td colspan="4"><div class="empty-state-cta"><span>' + (typeof escapeHtml === 'function' ? escapeHtml(errMsg) : errMsg) + '<\/span><button type="button" class="btn btn-secondary btn-compact" onclick="loadAdminCalendarView()">\u21bb Retry<\/button><\/div><\/td><\/tr>';
       }
       showToast(errMsg, 'error');
-    })
-    .apiGetAcademicCalendar();
+    });
 }
 
 function renderAdminCalendarTable() {
@@ -81,6 +84,7 @@ function renderAdminCalendarTable() {
       dateInput.style.minHeight = '36px';
       dateInput.addEventListener('change', function() {
         adminCalendarEntries[idx].date = dateInput.value;
+        invalidateAdminCalendarImpactPreview();
       });
       tdDate.appendChild(dateInput);
 
@@ -99,6 +103,7 @@ function renderAdminCalendarTable() {
       }
       daySelect.addEventListener('change', function() {
         adminCalendarEntries[idx].dayType = daySelect.value;
+        invalidateAdminCalendarImpactPreview();
       });
       tdDay.appendChild(daySelect);
 
@@ -112,6 +117,7 @@ function renderAdminCalendarTable() {
       bellInput.style.width = '140px';
       bellInput.addEventListener('input', function() {
         adminCalendarEntries[idx].bellSchedule = bellInput.value.trim();
+        invalidateAdminCalendarImpactPreview();
       });
       tdBell.appendChild(bellInput);
 
@@ -124,6 +130,7 @@ function renderAdminCalendarTable() {
       delBtn.textContent = 'Remove';
       delBtn.addEventListener('click', function() {
         adminCalendarEntries.splice(idx, 1);
+        invalidateAdminCalendarImpactPreview();
         renderAdminCalendarTable();
       });
       tdAct.appendChild(delBtn);
@@ -162,28 +169,38 @@ function parseAdminCalendarCsv() {
     return;
   }
   adminCalendarEntries = parsed;
+  invalidateAdminCalendarImpactPreview();
   renderAdminCalendarTable();
   showToast('Loaded ' + parsed.length + ' school day(s) into table. Click Preview Impact next.', 'success');
 }
 
-function previewAdminCalendarImpact() {
+function previewAdminCalendarImpact(triggerBtn) {
   if (!adminCalendarEntries.length) {
     showToast('Add at least one school day before previewing.', 'warn');
     return;
   }
-  google.script.run
-    .withSuccessHandler(function(res) {
-      if (!res || !res.ok) {
-        showToast((res && res.message) || 'Impact preview failed', 'error');
-        return;
-      }
-      adminCalendarImpactPreview = res.data || {};
-      renderAdminCalendarImpactPanel(adminCalendarImpactPreview);
-    })
-    .withFailureHandler(function(err) {
-      showToast('Impact preview error: ' + (err && err.message ? err.message : err), 'error');
-    })
-    .apiPreviewAcademicCalendarChanges({ entries: adminCalendarEntries });
+  var runPreview = function() {
+    showGlobalSpinner('Previewing Calendar Impact...', 'Checking existing bookings against proposed schedule changes...');
+    return callServer('apiPreviewAcademicCalendarChanges', { entries: adminCalendarEntries })
+      .then(function(res) {
+        hideGlobalSpinner();
+        if (!res || !res.ok) {
+          showToast((res && res.message) || 'Impact preview failed', 'error');
+          return;
+        }
+        adminCalendarImpactPreview = res.data || {};
+        renderAdminCalendarImpactPanel(adminCalendarImpactPreview);
+      })
+      .catch(function(err) {
+        hideGlobalSpinner();
+        showToast('Impact preview error: ' + (err && err.message ? err.message : err), 'error');
+      });
+  };
+  if (triggerBtn && typeof withButtonLock === 'function') {
+    withButtonLock(triggerBtn, 'Previewing...', runPreview);
+  } else {
+    runPreview();
+  }
 }
 
 function renderAdminCalendarImpactPanel(preview) {
@@ -276,21 +293,26 @@ function bulkApplyCalendarResolutionAction() {
   var bulkSel = document.getElementById('adminCalBulkActionSelect');
   var val = bulkSel ? bulkSel.value : 'NOTIFY';
   var checks = document.querySelectorAll('.admin-cal-impact-check');
-  var applied = 0;
+  var checkedIds = {};
   for (var i = 0; i < checks.length; i++) {
     if (checks[i].checked) {
-      var bid = checks[i].getAttribute('data-booking-id');
-      var sel = document.querySelector('.admin-cal-impact-action[data-booking-id="' + bid + '"]');
-      if (sel) {
-        sel.value = val;
-        applied++;
-      }
+      var cid = checks[i].getAttribute('data-booking-id');
+      if (cid) checkedIds[cid] = true;
+    }
+  }
+  var selects = document.querySelectorAll('.admin-cal-impact-action');
+  var applied = 0;
+  for (var j = 0; j < selects.length; j++) {
+    var bid = selects[j].getAttribute('data-booking-id');
+    if (bid && checkedIds[bid]) {
+      selects[j].value = val;
+      applied++;
     }
   }
   showToast('Applied "' + val + '" to ' + applied + ' checked row(s).', 'info');
 }
 
-function commitAdminCalendarChanges() {
+function commitAdminCalendarChanges(triggerBtn) {
   var resolutions = {};
   var selects = document.querySelectorAll('.admin-cal-impact-action');
   for (var i = 0; i < selects.length; i++) {
@@ -300,25 +322,34 @@ function commitAdminCalendarChanges() {
   var expectedPreviewHash = (adminCalendarImpactPreview && adminCalendarImpactPreview.previewHash)
     ? String(adminCalendarImpactPreview.previewHash)
     : '';
-  google.script.run
-    .withSuccessHandler(function(res) {
-      if (!res || !res.ok) {
-        showToast((res && res.message) || 'Failed to apply calendar changes', 'error');
-        return;
-      }
-      showToast(res.message || 'Academic calendar updated.', 'success');
-      loadAdminCalendarView();
-      if (typeof loadInitialData === 'function') loadInitialData();
-      if (typeof kickOutboxAsync === 'function') kickOutboxAsync();
-    })
-    .withFailureHandler(function(err) {
-      showToast('Commit failed: ' + (err && err.message ? err.message : err), 'error');
-    })
-    .apiApplyAcademicCalendarChanges({
+  var runCommit = function() {
+    showGlobalSpinner('Applying Academic Calendar...', 'Updating Student!Temp, rebuilding Schedule & processing resolutions...');
+    return callServer('apiApplyAcademicCalendarChanges', {
       entries: adminCalendarEntries,
       resolutions: resolutions,
       expectedPreviewHash: expectedPreviewHash
-    });
+    })
+      .then(function(res) {
+        hideGlobalSpinner();
+        if (!res || !res.ok) {
+          showToast((res && res.message) || 'Failed to apply calendar changes', 'error');
+          return;
+        }
+        showToast(res.message || 'Academic calendar updated.', 'success');
+        loadAdminCalendarView();
+        if (typeof loadInitialData === 'function') loadInitialData();
+        if (typeof kickOutboxAsync === 'function') kickOutboxAsync();
+      })
+      .catch(function(err) {
+        hideGlobalSpinner();
+        showToast('Commit failed: ' + (err && err.message ? err.message : err), 'error');
+      });
+  };
+  if (triggerBtn && typeof withButtonLock === 'function') {
+    withButtonLock(triggerBtn, 'Applying...', runCommit);
+  } else {
+    runCommit();
+  }
 }
 
 function renderStaffAuditTrail(rows) {
@@ -342,47 +373,62 @@ function renderStaffAuditTrail(rows) {
   box.appendChild(ul);
 }
 
-function previewTermRolloverArchive() {
+function previewTermRolloverArchive(triggerBtn) {
   var cutoffEl = document.getElementById('termRolloverCutoffDate');
   var redactEl = document.getElementById('termRolloverRedactPdpa');
-  var cutoffDate = cutoffEl ? cutoffEl.value : '';
+  var cutoffDate = cutoffEl ? cutoffEl.value.trim() : '';
   if (!cutoffDate) {
     showToast('Select a cutoff date first.', 'warn');
+    if (cutoffEl && typeof cutoffEl.focus === 'function') cutoffEl.focus();
     return;
   }
-  google.script.run
-    .withSuccessHandler(function(res) {
-      if (!res || !res.ok) {
-        showToast((res && res.message) || 'Rollover preview failed', 'error');
-        return;
-      }
-      var d = res.data || {};
-      var box = document.getElementById('termRolloverPreviewBox');
-      var txt = document.getElementById('termRolloverSummaryText');
-      if (box) box.classList.remove('hidden');
-      if (txt) {
-        txt.textContent = 'Ready to archive ' + (d.eligibleCount || 0) + ' booking row(s) on or before ' +
-          cutoffDate + (d.redactPdpa ? ' (Student emails will be PDPA-redacted in archive).' : ' (No PDPA redaction).');
-      }
-    })
-    .withFailureHandler(function(err) {
-      showToast('Rollover preview error: ' + (err && err.message ? err.message : err), 'error');
-    })
-    .apiTermRolloverArchive({
+  var runRolloverPreview = function() {
+    showGlobalSpinner('Previewing Term Archive...', 'Scanning eligible historical bookings...');
+    return callServer('apiTermRolloverArchive', {
       mode: 'PREVIEW',
       cutoffDate: cutoffDate,
       redactPdpa: Boolean(redactEl && redactEl.checked)
-    });
+    })
+      .then(function(res) {
+        hideGlobalSpinner();
+        if (!res || !res.ok) {
+          showToast((res && res.message) || 'Rollover preview failed', 'error');
+          return;
+        }
+        var d = res.data || {};
+        var box = document.getElementById('termRolloverPreviewBox');
+        var txt = document.getElementById('termRolloverSummaryText');
+        if (box) box.classList.remove('hidden');
+        if (txt) {
+          txt.textContent = 'Ready to archive ' + (d.eligibleCount || 0) + ' booking row(s) on or before ' +
+            cutoffDate + (d.redactPdpa ? ' (Student emails will be PDPA-redacted in archive).' : ' (No PDPA redaction).');
+        }
+      })
+      .catch(function(err) {
+        hideGlobalSpinner();
+        showToast('Rollover preview error: ' + (err && err.message ? err.message : err), 'error');
+      });
+  };
+  if (triggerBtn && typeof withButtonLock === 'function') {
+    withButtonLock(triggerBtn, 'Previewing...', runRolloverPreview);
+  } else {
+    runRolloverPreview();
+  }
 }
 
-function executeTermRolloverArchive() {
+function executeTermRolloverArchive(triggerBtn) {
   var cutoffEl = document.getElementById('termRolloverCutoffDate');
   var redactEl = document.getElementById('termRolloverRedactPdpa');
   var phraseEl = document.getElementById('termRolloverConfirmPhrase');
   var pinEl = document.getElementById('termRolloverAdminPin');
-  var cutoffDate = cutoffEl ? cutoffEl.value : '';
+  var cutoffDate = cutoffEl ? cutoffEl.value.trim() : '';
   var phrase = phraseEl ? phraseEl.value.trim() : '';
   var adminPin = pinEl ? pinEl.value.trim() : '';
+  if (!cutoffDate) {
+    showToast('Select a cutoff date before executing archive rollover.', 'warn');
+    if (cutoffEl && typeof cutoffEl.focus === 'function') cutoffEl.focus();
+    return;
+  }
   if (phrase !== 'ARCHIVE_TERM') {
     showToast('Type ARCHIVE_TERM to confirm archive rollover.', 'warn');
     return;
@@ -392,31 +438,40 @@ function executeTermRolloverArchive() {
     if (pinEl) pinEl.focus();
     return;
   }
-  google.script.run
-    .withSuccessHandler(function(res) {
-      if (pinEl) pinEl.value = '';
-      if (!res || !res.ok) {
-        showToast((res && res.message) || 'Archive rollover failed', 'error');
-        return;
-      }
-      showToast(res.message || 'Term archive completed.', 'success');
-      if (phraseEl) phraseEl.value = '';
-      var box = document.getElementById('termRolloverPreviewBox');
-      if (box) box.classList.add('hidden');
-      loadAdminCalendarView();
-      if (typeof loadInitialData === 'function') loadInitialData();
-    })
-    .withFailureHandler(function(err) {
-      if (pinEl) pinEl.value = '';
-      showToast('Archive rollover error: ' + (err && err.message ? err.message : err), 'error');
-    })
-    .apiTermRolloverArchive({
+  var runRolloverExec = function() {
+    showGlobalSpinner('Archiving Historical Term...', 'Moving eligible rows to Archive and rebuilding Schedule...');
+    return callServer('apiTermRolloverArchive', {
       mode: 'EXECUTE',
       cutoffDate: cutoffDate,
       redactPdpa: Boolean(redactEl && redactEl.checked),
       confirmPhrase: phrase,
       adminPin: adminPin
-    });
+    })
+      .then(function(res) {
+        hideGlobalSpinner();
+        if (pinEl) pinEl.value = '';
+        if (!res || !res.ok) {
+          showToast((res && res.message) || 'Archive rollover failed', 'error');
+          return;
+        }
+        showToast(res.message || 'Term archive completed.', 'success');
+        if (phraseEl) phraseEl.value = '';
+        var box = document.getElementById('termRolloverPreviewBox');
+        if (box) box.classList.add('hidden');
+        loadAdminCalendarView();
+        if (typeof loadInitialData === 'function') loadInitialData();
+      })
+      .catch(function(err) {
+        hideGlobalSpinner();
+        if (pinEl) pinEl.value = '';
+        showToast('Archive rollover error: ' + (err && err.message ? err.message : err), 'error');
+      });
+  };
+  if (triggerBtn && typeof withButtonLock === 'function') {
+    withButtonLock(triggerBtn, 'Archiving...', runRolloverExec);
+  } else {
+    runRolloverExec();
+  }
 }
 
 document.addEventListener('click', function(ev) {
@@ -427,19 +482,20 @@ document.addEventListener('click', function(ev) {
     loadAdminCalendarView();
   } else if (action === 'add-calendar-row') {
     adminCalendarEntries.push({ date: '', dayType: 'A', bellSchedule: 'Regular' });
+    invalidateAdminCalendarImpactPreview();
     renderAdminCalendarTable();
   } else if (action === 'parse-calendar-csv') {
     parseAdminCalendarCsv();
   } else if (action === 'preview-calendar-impact') {
-    previewAdminCalendarImpact();
+    previewAdminCalendarImpact(btn);
   } else if (action === 'bulk-apply-calendar-action') {
     bulkApplyCalendarResolutionAction();
   } else if (action === 'commit-calendar-changes') {
-    commitAdminCalendarChanges();
+    commitAdminCalendarChanges(btn);
   } else if (action === 'preview-term-rollover') {
-    previewTermRolloverArchive();
+    previewTermRolloverArchive(btn);
   } else if (action === 'execute-term-rollover') {
-    executeTermRolloverArchive();
+    executeTermRolloverArchive(btn);
   }
 });
 

@@ -51,8 +51,8 @@ const OUTBOX_HEADERS_11 = [
 ];
 
 function createV362Env(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
-  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
+  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'admin.test@mahidol.ac.th';
   const logs = [];
   const sentEmails = [];
   const chatSent = [];
@@ -70,7 +70,7 @@ function createV362Env(options = {}) {
     PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PROP_V362',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_V362/dev',
     GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/V362/messages?key=k&token=t',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   }, options.scriptProps || {});
@@ -100,7 +100,7 @@ function createV362Env(options = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', options.supervisorRows || [
       ['Supervisor Name', 'Role', 'Email Address', 'Title', 'ChatUserId'],
-      ['Mek', 'LabTech', 'nattapat.poo@mahidol.ac.th', 'Mr.', '100001'],
+      ['Mek', 'LabTech', 'admin.test@mahidol.ac.th', 'Mr.', '100001'],
       ['Mai', 'TA', 'ta1@mahidol.ac.th', 'Ms.', '100002'],
       ['Kris', 'LabTech', 'labtech1@mahidol.ac.th', 'Mr.', '100003'],
       ['TeacherA', 'Teacher', 'teachera@mahidol.ac.th', 'Mr.', ''],
@@ -124,7 +124,7 @@ function createV362Env(options = {}) {
       ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Whitelist', '2026-12-22 02:00:00'],
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-12-22 02:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-12-22 02:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-22 02:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-22 02:00:00']
     ]),
     'Queue': makeSheet('Queue', options.queueRows || [
       QUEUE_HEADERS,
@@ -341,7 +341,7 @@ test('TC-V362-01', 'Student sees only own project notifications (newest 30); Tea
 // TC-V362-02 (S2 + Prep/Ack + SuperAdmin Role Normalization)
 test('TC-V362-02', 'apiGetInitialAppData preserves 5 Prep/Ack fields for Staff, omits BookingOps from non-owner activeBookings, and SuperAdmin always resolves to Admin', () => {
   // SuperAdmin listed as LabTech in Supervisors sheet MUST still resolve to canonical 'Admin'
-  const adminEnv = createV362Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const adminEnv = createV362Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const staffData = adminEnv.sandbox.apiGetInitialAppData();
   assert.strictEqual(staffData.ok, true);
   assert.strictEqual(staffData.data.userRoleLabel, 'Admin', 'SUPERADMIN_EMAIL must always resolve to Admin even if listed as LabTech');

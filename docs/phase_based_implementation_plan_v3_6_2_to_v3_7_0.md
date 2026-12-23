@@ -1,7 +1,9 @@
+> **HISTORICAL / SUPERSEDED:** This phase-based plan (`v3.6.2` → `v3.7.0`) is complete and retained for historical reference only. For current `v3.7.1` status and the deferred `v3.8.0` backlog, see [Planning.md](Planning.md) and [INDEX.md](INDEX.md).
+
 # SciFair Lab Booking App — Phase-Based Implementation Plan (`v3.6.2` → `v3.7.0`)
 
 **Audience:** Google Antigravity (AGY) implementation agents & Project Owner  
-**Companion Roadmap:** `docs/Roadmap_v362_to_v370.md`  
+**Companion Roadmap:** `docs/roadmap_v3_6_2_to_v3_7_0.md`  
 **Strict Execution Rule for AGY:** Execute **only one release phase per fresh chat**. Grep before reading large files (`02_DatabaseService.js`, `05_NotificationService.js`, `06_Router.js`, `07_BookingMutations.js`, `Styles.html`, `Script_StaffWorkflows.html`, `Script_BookingForm.html`). Do NOT run `node`, `clasp`, `git`, `npm`, or `/browser` QA commands inside implementation turns.
 
 ---

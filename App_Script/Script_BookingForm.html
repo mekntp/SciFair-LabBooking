@@ -540,7 +540,13 @@
       hint.innerHTML = '<span style="display:inline-flex; align-items:center; gap:4px;"><span class="spinner spinner-sm"><\/span> Checking live stock...<\/span>';
     });
 
-    callServer('apiGetAvailableStockForSlot', date, period)
+    const editRowNum = (window.STUDENT_EDIT_ROW_NUM && Number(window.STUDENT_EDIT_ROW_NUM) >= 2)
+      ? Number(window.STUDENT_EDIT_ROW_NUM)
+      : null;
+    const stockReq = editRowNum
+      ? callServer('apiGetAvailableStockForSlot', date, period, editRowNum)
+      : callServer('apiGetAvailableStockForSlot', date, period);
+    stockReq
       .then(res => {
         LIVE_STOCK = (res && res.ok) ? res.data : (res || {});
         document.querySelectorAll('#equipBody .eq-name').forEach(inp => updateRowStockHint(inp));
@@ -1239,7 +1245,7 @@
   }
 
   function showBookingResultModal(bookingId, tabTitle, docUrl, hasFernNote, syncStatus) {
-    const safeUrl = safeDocUrl(docUrl);
+    const rawDocUrl = sanitizeRawDocUrl(docUrl);
     const titleEl = document.getElementById('resultModalTitle');
     const bodyEl = document.getElementById('resultModalBody');
     if (titleEl) titleEl.innerText = ("\u2705 Booking Submitted (" + (bookingId) + ")");
@@ -1251,8 +1257,8 @@
     }
     const linkBtn = document.getElementById('resultDocLinkBtn');
     if (linkBtn) {
-      if (docUrl && safeUrl !== '#') {
-        linkBtn.href = safeUrl;
+      if (docUrl && rawDocUrl !== '#') {
+        linkBtn.href = rawDocUrl;
         if (linkBtn.classList) linkBtn.classList.remove('hidden');
       } else if (linkBtn.classList) {
         linkBtn.classList.add('hidden');
@@ -1966,25 +1972,41 @@
       showToast('Template not found.', 'error');
       return;
     }
-    var eqBody = document.getElementById('equipBody');
-    var chBody = document.getElementById('chemBody');
-    if (eqBody) {
-      eqBody.textContent = '';
-      var eqs = Array.isArray(tpl.equipment) && tpl.equipment.length ? tpl.equipment : [{}];
-      for (var e = 0; e < eqs.length; e++) addEquipRow(eqs[e]);
+    function doApplyTemplate() {
+      var eqBody = document.getElementById('equipBody');
+      var chBody = document.getElementById('chemBody');
+      if (eqBody) {
+        eqBody.textContent = '';
+        var eqs = Array.isArray(tpl.equipment) && tpl.equipment.length ? tpl.equipment : [{}];
+        for (var e = 0; e < eqs.length; e++) addEquipRow(eqs[e]);
+      }
+      if (chBody) {
+        chBody.textContent = '';
+        var chs = Array.isArray(tpl.chemicals) && tpl.chemicals.length ? tpl.chemicals : [{}];
+        for (var c = 0; c < chs.length; c++) addChemRow(chs[c]);
+      }
+      var procEl = document.getElementById('procedureField');
+      if (procEl && tpl.procedure) procEl.value = tpl.procedure;
+      if (Array.isArray(tpl.wasteDisposalItems) && tpl.wasteDisposalItems.length) {
+        renderWasteTableRows(tpl.wasteDisposalItems);
+      }
+      scheduleFormDraftSave();
+      showToast('Loaded template "' + tpl.templateName + '".', 'success');
     }
-    if (chBody) {
-      chBody.textContent = '';
-      var chs = Array.isArray(tpl.chemicals) && tpl.chemicals.length ? tpl.chemicals : [{}];
-      for (var c = 0; c < chs.length; c++) addChemRow(chs[c]);
+
+    var existingEq = (typeof collectEquipRows === 'function' ? collectEquipRows('#equipBody', false) : []) || [];
+    var existingCh = (typeof collectChemRows === 'function' ? collectChemRows('#chemBody', false) : []) || [];
+    if ((existingEq.length > 0 || existingCh.length > 0) && typeof showConfirmModal === 'function') {
+      showConfirmModal(
+        'Overwrite Current Items?',
+        'Loading template "' + tpl.templateName + '" will replace your existing equipment and chemical rows. Continue?',
+        { isConfirm: true, tone: 'warn', okText: 'Replace Rows' }
+      ).then(function(confirmed) {
+        if (confirmed) doApplyTemplate();
+      });
+      return;
     }
-    var procEl = document.getElementById('procedureField');
-    if (procEl && tpl.procedure) procEl.value = tpl.procedure;
-    if (Array.isArray(tpl.wasteDisposalItems) && tpl.wasteDisposalItems.length) {
-      renderWasteTableRows(tpl.wasteDisposalItems);
-    }
-    scheduleFormDraftSave();
-    showToast('Loaded template "' + tpl.templateName + '".', 'success');
+    doApplyTemplate();
   }
 
   function saveCurrentBookingAsTemplate() {

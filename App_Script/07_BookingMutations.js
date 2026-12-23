@@ -371,9 +371,9 @@ function applySourceBookingCarryForward_(authorPayload, queueSheet) {
   if (!srcProj.startsWith(expectedPrefix) && srcProj !== authorPayload.projectName) return;
 
   const srcRoom = String(srcRow[QUEUE_COL.IDX.LAB_ROOM] || '').trim();
-  if (srcRoom && ECOSYSTEM_CONFIG.LAB_ROOMS.includes(srcRoom)) {
-    const cfg = getConfigMap_();
-    const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+  const cfgCarry = getConfigMap_();
+  if (srcRoom && getActiveLabRooms_(cfgCarry).includes(srcRoom)) {
+    const defaultCap = Number(cfgCarry.MAX_PROJECTS_PER_ROOM) || 3;
     const effCap = getEffectiveRoomCap_(allRows, authorPayload.date, authorPayload.period, srcRoom, defaultCap);
     const approvedCnt = countApprovedRoomBookings_(allRows, authorPayload.date, authorPayload.period, srcRoom);
     if (effCap > 0 && approvedCnt < effCap) authorPayload.labRoom = srcRoom;
@@ -440,6 +440,11 @@ function apiSubmitStudentBooking(payload) {
     const matchedProj = matchedProjects.find(p => p.projectId === targetProjectId);
     if (!matchedProj) {
       throw new Error('AUTH_DENIED: You are not authorized to submit a booking for this project');
+    }
+
+    const preflightDoc = extractDocAndTabIdFromUrl_(matchedProj.docUrl);
+    if (!preflightDoc || !preflightDoc.docId) {
+      throw new Error('VALIDATION_ERROR: Project Google Doc URL is missing or invalid in Projects sheet. Please contact Lab Staff.');
     }
 
     const reqDate = String(payload.date || '').trim();
@@ -674,8 +679,8 @@ function apiBlockLabClassSlots(blockPayload) {
       throw new Error('VALIDATION_ERROR: At least one date/period slot is required');
     }
     const cfg = getConfigMap_();
-    const allowedRooms = Array.isArray(cfg.LAB_ROOMS) && cfg.LAB_ROOMS.length ? cfg.LAB_ROOMS : ECOSYSTEM_CONFIG.LAB_ROOMS;
-    const allowedSubjects = Array.isArray(cfg.LAB_CLASS_SUBJECTS) && cfg.LAB_CLASS_SUBJECTS.length ? cfg.LAB_CLASS_SUBJECTS : ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS;
+    const allowedRooms = getActiveLabRooms_(cfg);
+    const allowedSubjects = getActiveLabClassSubjects_(cfg);
     const labRoom = String(blockPayload.labRoom || '').trim();
     if (!allowedRooms.includes(labRoom)) {
       throw new Error('VALIDATION_ERROR: Invalid lab room');
@@ -705,16 +710,41 @@ function apiBlockLabClassSlots(blockPayload) {
         return Object.assign({}, it, { name: eqName, qty: qtyNum });
       });
 
-      const tsPart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
-      const slotsToRebuild = [];
-      blockPayload.slots.forEach((slot, idx) => {
-        const blockId = `BLK-${tsPart}-${String(idx + 1).padStart(2, '0')}${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
-        const slotDate = String(slot.date || '').trim();
-        const slotPeriod = String(slot.period || '').trim();
+      const studentSS = getStudentSS_();
+      const schedSheet = studentSS ? studentSS.getSheetByName('Schedule') : null;
+      const dateMetaMap = schedSheet ? extractScheduleDateMeta_(schedSheet).dateMetaMap : {};
+      const allowedBlockPeriods = ['P4', 'P5', 'P6', 'P8', 'P8 (30min)'];
+
+      const normalizedSlots = blockPayload.slots.map(slot => {
+        const slotDate = String((slot && slot.date) || '').trim();
+        if (!isValidIsoDate_(slotDate)) {
+          throw new Error(`VALIDATION_ERROR: Invalid slot date "${slotDate}" (expected YYYY-MM-DD)`);
+        }
+        let slotPeriod = String((slot && slot.period) || '').trim();
+        if (!allowedBlockPeriods.includes(slotPeriod)) {
+          throw new Error(`VALIDATION_ERROR: Unsupported slot period "${slotPeriod}"`);
+        }
+        const meta = dateMetaMap[slotDate];
+        const isWed = meta
+          ? Boolean(meta.isWed || (Array.isArray(meta.periods) && meta.periods.includes('P8 (30min)')))
+          : (new Date(new Date(slotDate + 'T00:00:00+07:00').getTime() + 7 * 3600000).getUTCDay() === 3);
+        if (slotPeriod === 'P8' && isWed) {
+          slotPeriod = 'P8 (30min)';
+        }
         const rawOpen = (slot.openSlots !== undefined && slot.openSlots !== null && slot.openSlots !== '')
           ? slot.openSlots
           : blockPayload.openSlots;
         const openSlotsVal = validateOpenSlots_(slotPeriod, rawOpen, 2);
+        return { date: slotDate, period: slotPeriod, openSlotsVal: openSlotsVal };
+      });
+
+      const tsPart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
+      const slotsToRebuild = [];
+      normalizedSlots.forEach((slot, idx) => {
+        const blockId = `BLK-${tsPart}-${String(idx + 1).padStart(2, '0')}${Utilities.getUuid().slice(0, 4).toUpperCase()}`;
+        const slotDate = slot.date;
+        const slotPeriod = slot.period;
+        const openSlotsVal = slot.openSlotsVal;
         const isPartialP8 = openSlotsVal > 0;
         queueSheet.appendRow(buildQueueRowValues_({
           bookingId: blockId,
@@ -838,8 +868,9 @@ function apiManageLabClassBlock(blockPayload) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
         throw new Error('VALIDATION_ERROR: Invalid date format');
       }
+      const cfgBlk = getConfigMap_();
       const labRoom = String(blockPayload.labRoom || '').trim();
-      if (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom)) {
+      if (!getActiveLabRooms_(cfgBlk).includes(labRoom)) {
         throw new Error('VALIDATION_ERROR: Invalid lab room');
       }
       let nextPeriod = String(blockPayload.period || '').trim();
@@ -881,7 +912,7 @@ function apiManageLabClassBlock(blockPayload) {
         : null;
       const supervisor = isPartialP8 ? '' : (matchedSup ? matchedSup.displayName : (rawSup || 'Staff'));
       const subject = String(blockPayload.subject || '').trim();
-      if (subject && !ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.includes(subject)) {
+      if (subject && !getActiveLabClassSubjects_(cfgBlk).includes(subject)) {
         throw new Error('VALIDATION_ERROR: Unsupported Lab Class subject: ' + subject);
       }
 
@@ -991,7 +1022,7 @@ function apiProcessTaltDecision(decisionPayload) {
     if (status === 'NEEDS CLARIFICATION' && clarItems.length === 0 && !feedback) {
       throw new Error('VALIDATION_ERROR: Please select at least one item to clarify or provide general feedback');
     }
-    if (status === 'APPROVED' && (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom) || !supervisor)) {
+    if (status === 'APPROVED' && (!getActiveLabRooms_().includes(labRoom) || !supervisor)) {
       throw new Error('VALIDATION_ERROR: Approved bookings require valid lab room and supervisor');
     }
     assertBookingInputCaps_({
@@ -1049,6 +1080,11 @@ function apiProcessTaltDecision(decisionPayload) {
         }
       }
       nextChem = sortItemsByInventoryOrder_(nextChem, 'Chemical', invList);
+
+      if (status !== 'REJECTED' && status !== 'EXPIRED' && status !== 'UNAVAILABLE') {
+        const activeChemsForStock = nextChem.filter(ch => String((ch && ch.approval) || '').trim() !== 'Declined');
+        assertStockAvailable_(dateStr, period, nextEquip, activeChemsForStock, targetRow);
+      }
 
       if (status === 'APPROVED') {
         const pendingItems = nextEquip.concat(nextChem).filter(it => {
@@ -1198,7 +1234,7 @@ function apiUpdateBookingFromLog(editPayload) {
     if ((status === 'REJECTED' || status === 'NEEDS CLARIFICATION') && !feedback.trim()) {
       throw new Error('VALIDATION_ERROR: Feedback is required when rejecting or requesting clarification');
     }
-    if (status === 'APPROVED' && (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(labRoom) || !supervisor)) {
+    if (status === 'APPROVED' && (!getActiveLabRooms_().includes(labRoom) || !supervisor)) {
       throw new Error('VALIDATION_ERROR: Approved bookings require valid lab room and supervisor');
     }
     assertBookingInputCaps_({
@@ -1224,11 +1260,23 @@ function apiUpdateBookingFromLog(editPayload) {
       const docUrl = existingRec.docUrl;
       const prevFeedback = existingRec.feedback;
 
-      if (status === 'APPROVED' && supervisor) {
+      const isBlk = isLabClassBlock_(existingRec);
+      if (status === 'APPROVED' && !isBlk) {
         const allQueueRows = queueSheet.getDataRange().getValues().slice(1);
-        const conflicts = findTaltSlotConflicts_(allQueueRows, existingRec.date, period, supervisor, targetRow);
-        if (conflicts.labClassConflicts.length > 0) {
-          throw new Error(`VALIDATION_ERROR: ${supervisor} is already supervising a Lab Class (${conflicts.labClassConflicts[0].projectName}) during ${existingRec.date} (${period}) and is unavailable.`);
+        if (supervisor) {
+          const conflicts = findTaltSlotConflicts_(allQueueRows, existingRec.date, period, supervisor, targetRow);
+          if (conflicts.labClassConflicts.length > 0) {
+            throw new Error(`VALIDATION_ERROR: ${supervisor} is already supervising a Lab Class (${conflicts.labClassConflicts[0].projectName}) during ${existingRec.date} (${period}) and is unavailable.`);
+          }
+        }
+        if (!editPayload.forceOverride) {
+          const cfg = getConfigMap_();
+          const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
+          const maxCap = getEffectiveRoomCap_(allQueueRows, existingRec.date, period, labRoom, defaultCap);
+          const roomCount = countApprovedRoomBookings_(allQueueRows, existingRec.date, period, labRoom, targetRow);
+          if (roomCount >= maxCap) {
+            throw new Error(`VALIDATION_ERROR: Room ${labRoom} is at capacity (${roomCount}/${maxCap}) for ${existingRec.date} (${period}). Pass forceOverride to override.`);
+          }
         }
       }
 
@@ -1248,6 +1296,11 @@ function apiUpdateBookingFromLog(editPayload) {
         'Chemical',
         invList
       );
+
+      if (!isBlk && (status === 'APPROVED' || status === 'PENDING' || status === 'NEEDS CLARIFICATION')) {
+        const activeChemsForStock = finalChems.filter(c => String((c && c.approval) || '').trim() !== 'Declined');
+        assertStockAvailable_(existingRec.date, period, normEquip, activeChemsForStock, targetRow);
+      }
 
       if (status === 'APPROVED') {
         const hasPendingItem = normEquip.concat(finalChems).some(it =>
@@ -1673,6 +1726,14 @@ function apiStudentUpdateBooking(editPayload) {
         sanitizeFormulaCell_(notes)
       ]]);
       queueSheet.getRange(targetRow, QUEUE_COL.COL.RISK_ASSESSMENT_JSON).setValue(nextRiskJson);
+      const hasSessionGroup = Object.prototype.hasOwnProperty.call(editPayload, 'sessionGroup');
+      const hasOvernightHold = Object.prototype.hasOwnProperty.call(editPayload, 'overnightHold');
+      if ((hasSessionGroup || hasOvernightHold) && rec.bookingId && typeof upsertBookingOpsRow_ === 'function') {
+        const opsPatch = { updatedBy: userEmail, actorEmail: userEmail };
+        if (hasSessionGroup) opsPatch.sessionGroup = String(editPayload.sessionGroup || '').trim();
+        if (hasOvernightHold) opsPatch.overnightHold = Boolean(editPayload.overnightHold);
+        upsertBookingOpsRow_(backendSS, rec.bookingId, opsPatch);
+      }
       SpreadsheetApp.flush();
 
       if (rec.docUrl) {
@@ -1761,7 +1822,7 @@ function apiMassUpdateLabClassSubject(payload) {
       throw new Error('VALIDATION_ERROR: Invalid mass-edit subject payload');
     }
     const subject = String(payload.subject || '').trim();
-    if (!ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.includes(subject)) {
+    if (!getActiveLabClassSubjects_().includes(subject)) {
       throw new Error('VALIDATION_ERROR: Select a valid Lab Class Subject');
     }
     const matchTitle = String(payload.matchTitle || '').trim().toLowerCase();
@@ -1880,7 +1941,7 @@ function apiBulkManageBookingLogs(bulkPayload) {
     let subjectVal = '';
     if (action === 'ASSIGN_SUBJECT') {
       subjectVal = String(bulkPayload.subject || '').trim();
-      if (!ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.includes(subjectVal)) {
+      if (!getActiveLabClassSubjects_().includes(subjectVal)) {
         throw new Error('VALIDATION_ERROR: Select a valid Lab Class Subject');
       }
     }
@@ -2056,6 +2117,9 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
       if (!Number.isInteger(rowNum) || rowNum < 2 || !Number.isInteger(chemIdx) || chemIdx < 0) {
         throw new Error('VALIDATION_ERROR: Invalid request reference in chemical prep batch');
       }
+      if (!reqBookingId) {
+        throw new Error('CONFLICT_RELOAD: Missing bookingId reference in chemical prep batch. Please refresh and retry.');
+      }
       dedupMap.set(`${rowNum}:${chemIdx}`, { rowNum, chemIdx, bookingId: reqBookingId });
     });
     const targets = Array.from(dedupMap.values());
@@ -2086,8 +2150,8 @@ function apiSubmitChemicalPrepBatch(batchPayload) {
           rowRecCache[t.rowNum] = parseQueueRow_(rVals, t.rowNum);
         }
         const rec = rowRecCache[t.rowNum];
-        if (t.bookingId && rec.bookingId !== t.bookingId) {
-          throw new Error(`CONFLICT_RELOAD: Queue row ${t.rowNum} no longer matches booking ${t.bookingId} (found ${rec.bookingId || 'empty'}). Please refresh and retry.`);
+        if (!t.bookingId || rec.bookingId !== t.bookingId) {
+          throw new Error(`CONFLICT_RELOAD: Queue row ${t.rowNum} no longer matches booking ${t.bookingId || '(missing)'} (found ${rec.bookingId || 'empty'}). Please refresh and retry.`);
         }
         if (!rec.bookingId || String(rec.bookingId).startsWith('BLK-') || rec.status !== 'APPROVED') {
           throw new Error(`VALIDATION_ERROR: Booking ${rec.bookingId || t.rowNum} must be APPROVED before prepping`);
@@ -2299,8 +2363,13 @@ function apiUpdateChemicalPrepBatch(payload) {
 
       if (action === 'COMPLETE') {
         nextStatus = 'COMPLETED';
-        completedBy = sanitizeFormulaCell_(email);
-        completedAt = nowStr;
+        if (currentStatus !== 'COMPLETED') {
+          completedBy = sanitizeFormulaCell_(email);
+          completedAt = nowStr;
+        } else {
+          if (!completedBy) completedBy = sanitizeFormulaCell_(email);
+          if (!completedAt) completedAt = nowStr;
+        }
         if (typeof payload.prepNote === 'string' && payload.prepNote.trim() !== '') {
           const cleanNote = payload.prepNote.trim().slice(0, 1500);
           row[12] = sanitizeFormulaCell_(cleanNote);

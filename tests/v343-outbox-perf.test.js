@@ -49,7 +49,7 @@ const D1 = addDaysYmd(7);
 const D2 = addDaysYmd(8);
 
 function createV343Env(opts = {}) {
-  const activeEmail = opts.activeEmail || 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = opts.activeEmail || 'admin.test@mahidol.ac.th';
   const callsWhileLocked = [];
   const docCalls = [];
   const gmailSent = [];
@@ -65,7 +65,7 @@ function createV343Env(opts = {}) {
   const studentSheets = {
     Projects: makeSheet('Projects', opts.projectRows || [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Student Emails', 'Science Teacher', 'Subject', 'Approval', 'Google Doc URL'],
-      ['Dummy', 'Test', 'Mek Tester', '10-1', 'nattapat.poo@mahidol.ac.th, student1@student.mahidol.ac.th', 'Ms.Fay', 'Biology', 'Approved', 'https://docs.google.com/document/d/DUMMY_DOC_V343_0000000001/edit']
+      ['Dummy', 'Test', 'Mek Tester', '10-1', 'admin.test@mahidol.ac.th, student1@student.mahidol.ac.th', 'Ms.Fay', 'Biology', 'Approved', 'https://docs.google.com/document/d/DUMMY_DOC_V343_0000000001/edit']
     ]),
     Schedule: makeSheet('Schedule', [
       ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'],
@@ -75,7 +75,7 @@ function createV343Env(opts = {}) {
     ]),
     Supervisors: makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Fay', 'Teacher', 'fay@mahidol.ac.th', 'Ms.']
     ]),
     'Lab Inventory': makeSheet('Lab Inventory', [
@@ -191,7 +191,7 @@ function createV343Env(opts = {}) {
     LockService: lockService,
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     SpreadsheetApp: {
       openById: (id) => (id === 'STU_SHEET_ID' ? studentWB : backendWB),
@@ -442,7 +442,7 @@ test('TC-V343-R3', 'Outbox drain executes outside lock, backs off 1/5/15/60m, ma
 
 // TC-V343-P2P5: No per-submit applyDataValidations_, batched schedule rebuild, memoized directories, Set/Map lookup
 test('TC-V343-P2P5', 'No per-submit applyDataValidations_(), batched Schedule rebuild reads sheets once, memoized directories & Set/Map project lookup', () => {
-  const env = createV343Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const env = createV343Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const res = env.sandbox.apiSubmitStudentBooking({
     projectId: 'Dummy',
     date: D1,
@@ -504,7 +504,7 @@ test('TC-V343-P6P7', 'Tutorial CacheService keys stay < 90 KB and doGet() omits 
   const stuHtmlOut = env.sandbox.doGet({});
   assert.strictEqual(stuHtmlOut._template.includeStaffUi, false, 'doGet() must set includeStaffUi=false for students');
 
-  const staffEnv = createV343Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const staffEnv = createV343Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const staffHtmlOut = staffEnv.sandbox.doGet({});
   assert.strictEqual(staffHtmlOut._template.includeStaffUi, true, 'doGet() must set includeStaffUi=true for staff');
 

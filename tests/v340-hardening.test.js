@@ -23,8 +23,8 @@ const {
 } = require('./helpers/gas-sandbox');
 
 function createV340Env(opts = {}) {
-  const activeEmail = opts.activeEmail !== undefined ? opts.activeEmail : 'nattapat.poo@mahidol.ac.th';
-  const effectiveEmail = opts.effectiveEmail !== undefined ? opts.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = opts.activeEmail !== undefined ? opts.activeEmail : 'admin.test@mahidol.ac.th';
+  const effectiveEmail = opts.effectiveEmail !== undefined ? opts.effectiveEmail : 'admin.test@mahidol.ac.th';
   const cacheStore = opts.cacheStore || {};
   const logs = [];
   const sentEmails = [];
@@ -42,7 +42,7 @@ function createV340Env(opts = {}) {
     TEST_DOC_ID: 'SYNTH_TST_DOC_V340_000000004',
     PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PRP_SHEET_V340_0000005',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/SYNTH_DEV_V340/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   }, opts.scriptProps || {});
@@ -68,7 +68,7 @@ function createV340Env(opts = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th'],
       ['Mai', 'TA', 'mai@mahidol.ac.th'],
       ['Fern', 'LabTech', 'fern@mahidol.ac.th'],
       ['Ms.Fay', 'Teacher', 'fay@mahidol.ac.th']
@@ -99,7 +99,7 @@ function createV340Env(opts = {}) {
       ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Whitelist', '2026-12-01 08:00:00'],
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-12-01 08:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-12-01 08:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-01 08:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-01 08:00:00']
     ]),
     'Queue': makeSheet('Queue', opts.queueRows || [
       defaultQueueHeader,
@@ -293,7 +293,7 @@ function runV340HardeningTests() {
   }
 
   test('TC-V340-S5', 'Shifted row after deleteRow cannot mutate the wrong booking; returns STALE_ROW_RELOAD & SELECTED_LOG_ROWS keys by bookingId', () => {
-    const env = createV340Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createV340Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     // Initially: row 2 = BLK-SEED-01, row 3 = t.bookAlpha, row 4 = t.bookBeta
     const delRes = env.sandbox.apiBulkManageBookingLogs({
       action: 'DELETE_FROM_LOGS',
@@ -347,7 +347,7 @@ function runV340HardeningTests() {
   });
 
   test('TC-V340-R5', 'Stale reviewer decision or log edit with mismatched expectedStatus / expectedUpdatedAt returns CONFLICT_RELOAD', () => {
-    const env = createV340Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createV340Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const initialSnap = env.sandbox.apiGetInitialAppData().data;
     const loadedRec = initialSnap.pendingQueue.find(r => r.bookingId === 't.bookAlpha');
     assert(loadedRec && loadedRec.updatedAt, 'Initial payload must expose updatedAt revision token');
@@ -424,7 +424,7 @@ function runV340HardeningTests() {
     env.sandbox.onBackendEdit({
       source: env.sandbox.SpreadsheetApp.openById('SYNTH_BCK_SHEET_V340_0000002'),
       oldValue: 'PENDING',
-      user: { getEmail: () => 'nattapat.poo@mahidol.ac.th' },
+      user: { getEmail: () => 'admin.test@mahidol.ac.th' },
       range: {
         getSheet: () => queueSheet,
         getRow: () => 3,
@@ -444,7 +444,7 @@ function runV340HardeningTests() {
     env.sandbox.onBackendEdit({
       source: env.sandbox.SpreadsheetApp.openById('SYNTH_BCK_SHEET_V340_0000002'),
       oldValue: 'PENDING',
-      user: { getEmail: () => 'nattapat.poo@mahidol.ac.th' },
+      user: { getEmail: () => 'admin.test@mahidol.ac.th' },
       range: {
         getSheet: () => queueSheet,
         getRow: () => 3,
@@ -542,7 +542,7 @@ function runV340HardeningTests() {
     assert.strictEqual(stuInit.ok, true);
     assert.strictEqual(Object.prototype.hasOwnProperty.call(stuInit.data, 'taltRadioOrder'), false, 'Student payload must omit taltRadioOrder');
 
-    const staffEnv = createV340Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const staffEnv = createV340Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const staffInit = staffEnv.sandbox.apiGetInitialAppData();
     assert.strictEqual(Array.isArray(staffInit.data.taltRadioOrder), true, 'Staff payload retains taltRadioOrder');
   });

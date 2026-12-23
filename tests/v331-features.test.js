@@ -18,16 +18,16 @@ const {
 } = require('./helpers/gas-sandbox');
 
 function createV331Env(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
   const cacheStore = {};
   const scriptProps = {
     STUDENT_SHEET_ID: 'STUB_STUDENT_V331',
     BACKEND_SHEET_ID: 'STUB_BACKEND_V331',
     TEMPLATE_DOC_ID: '15t3zceeERnrByaNzc7v2ezr6_fO89ulsTu-4UdeCfy4',
-    TEST_DOC_ID: '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68',
+    TEST_DOC_ID: 'SYNTH_TEST_DOC_ID_00000000000001',
     PROPOSAL_GENERATOR_SHEET_ID: 'STUB_PROP',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026',
     TALT_GCHAT_WEBHOOK_URL: ''
   };
@@ -72,7 +72,7 @@ function createV331Env(options = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Mai', 'TA', 'mai@mahidol.ac.th', 'Ms.'],
       ['Fay', 'Teacher', 'teacher.fay@mahidol.ac.th', 'Ms.']
     ]),
@@ -129,7 +129,7 @@ function createV331Env(options = {}) {
     },
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     CacheService: {
       getScriptCache: () => ({
@@ -235,7 +235,7 @@ function createV331Env(options = {}) {
   return { sandbox: vmCtx, studentSheets, backendSheets };
 }
 
-function runV331Tests() {
+async function runV331Tests() {
   const results = [];
   const asyncQueue = [];
   function test(id, name, fn) {
@@ -496,7 +496,7 @@ function runV331Tests() {
     assert.strictEqual(stockBefore['Hotplate stirrer'], 5);
 
     const staffEnv = createV331Env({
-      activeEmail: 'nattapat.poo@mahidol.ac.th',
+      activeEmail: 'admin.test@mahidol.ac.th',
       queueRows: stuEnv.backendSheets['Queue']._rows
     });
     const staffInit = staffEnv.sandbox.apiGetInitialAppData();
@@ -587,14 +587,14 @@ function runV331Tests() {
     ];
 
     const stuEnv = createV331Env({ activeEmail: 'student1@student.mahidol.ac.th', queueRows: preQueue });
-    const denied = stuEnv.sandbox.apiSubmitChemicalPrepBatch({ chemicalName: 'Sodium Hydroxide', requests: [{ rowNum: 2, chemIdx: 0 }] });
+    const denied = stuEnv.sandbox.apiSubmitChemicalPrepBatch({ chemicalName: 'Sodium Hydroxide', requests: [{ rowNum: 2, chemIdx: 0, bookingId: 't.g10' }] });
     assert.strictEqual(denied.ok, false);
     assert(denied.message.includes('AUTH_DENIED'), denied.message);
 
-    const staffEnv = createV331Env({ activeEmail: 'nattapat.poo@mahidol.ac.th', queueRows: preQueue });
+    const staffEnv = createV331Env({ activeEmail: 'admin.test@mahidol.ac.th', queueRows: preQueue });
     const subRes = staffEnv.sandbox.apiSubmitChemicalPrepBatch({
       chemicalName: 'Sodium Hydroxide',
-      requests: [{ rowNum: 2, chemIdx: 0 }, { rowNum: 3, chemIdx: 0 }]
+      requests: [{ rowNum: 2, chemIdx: 0, bookingId: 't.g10' }, { rowNum: 3, chemIdx: 0, bookingId: 't.g11' }]
     });
     assert.strictEqual(subRes.ok, true, subRes.message);
     assert.strictEqual(subRes.data.batchRecord.totalUsageMl, 195);
@@ -619,7 +619,7 @@ function runV331Tests() {
 
     const dupRes = staffEnv.sandbox.apiSubmitChemicalPrepBatch({
       chemicalName: 'Sodium Hydroxide',
-      requests: [{ rowNum: 2, chemIdx: 0 }]
+      requests: [{ rowNum: 2, chemIdx: 0, bookingId: 't.g10' }]
     });
     assert.strictEqual(dupRes.ok, false);
     assert(dupRes.message.includes('already prepared and locked'), dupRes.message);
@@ -643,7 +643,7 @@ function runV331Tests() {
     };
 
     const g10StaffData = {
-      userEmail: 'nattapat.poo@mahidol.ac.th',
+      userEmail: 'admin.test@mahidol.ac.th',
       isStaff: true,
       isTalt: true,
       isObserver: false,
@@ -935,7 +935,7 @@ function runV331Tests() {
   });
 
   test('TC-V334A-01', 'Booked Lab Class Slot manager (apiManageLabClassBlock + Client UI) edits, reschedules & releases BLK- slots', () => {
-    let caller = 'nattapat.poo@mahidol.ac.th';
+    let caller = 'admin.test@mahidol.ac.th';
     const { sandbox, studentSheets, backendSheets } = createV331Env({
       scheduleRows: [
         ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'],
@@ -965,7 +965,7 @@ function runV331Tests() {
     assert.strictEqual(deniedRes.ok, false);
     assert.strictEqual(deniedRes.code, 'AUTH_DENIED');
 
-    caller = 'nattapat.poo@mahidol.ac.th';
+    caller = 'admin.test@mahidol.ac.th';
     const stuBookingId = String(backendSheets['Queue']._rows[1][0]);
     const blkBookingId = String(backendSheets['Queue']._rows[blkRowNum - 1][0]);
     const nonBlkRes = sandbox.apiManageLabClassBlock({ rowNum: 2, bookingId: stuBookingId, action: 'update', classTitle: 'Hijack', date: '2026-12-01', period: 'P5', labRoom: 'Bio Lab 1' });
@@ -1002,7 +1002,7 @@ function runV331Tests() {
       { rowNum: 3, bookingId: 'BLK-20261128-01ABCD', date: '2026-12-02', period: 'P8 (30min)', projectName: 'AP Bio Enzyme Lab', grade: 'CLASS', labRoom: 'Bio Lab 2', supervisor: 'Ms.Mai', status: 'UNAVAILABLE (Lab Class)', equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: '2', approval: 'Approved' }], chemicals: [], feedback: 'Moved to Bio Lab 2' }
     ];
     ctx.initForm({
-      userEmail: 'nattapat.poo@mahidol.ac.th',
+      userEmail: 'admin.test@mahidol.ac.th',
       isStaff: true,
       isTalt: true,
       isObserver: false,
@@ -1044,11 +1044,18 @@ function runV331Tests() {
     assert.strictEqual(studentSheets['Schedule'].getDataRange().getValues()[2][5], 'OPEN');
   });
 
-  Promise.all(asyncQueue).then(() => {
-    const failed = results.filter(r => !r.passed);
-    console.log(`\n=== v3.3.7a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
-    if (failed.length > 0) process.exit(1);
-  });
+  await Promise.all(asyncQueue);
+  const failed = results.filter(r => !r.passed);
+  console.log(`\n=== v3.3.7a Tests Summary: ${results.length - failed.length}/${results.length} passed ===`);
+  if (failed.length > 0) {
+    throw new Error(`v331-features.test.js: ${failed.length} test(s) failed`);
+  }
 }
 
-runV331Tests();
+module.exports = { run: runV331Tests };
+if (require.main === module) {
+  runV331Tests().catch(err => {
+    console.error(err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
+}

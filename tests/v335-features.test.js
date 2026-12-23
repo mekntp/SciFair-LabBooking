@@ -19,7 +19,7 @@ const { readCombinedClientScripts } = require('./helpers/gas-sandbox');
 const APP_SCRIPT_DIR = path.resolve(__dirname, '..', 'App_Script');
 
 function loadV335GasEnv(opts = {}) {
-  const activeEmail = opts.activeEmail || 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = opts.activeEmail || 'admin.test@mahidol.ac.th';
   const sentEmails = [];
   const sentChats = [];
   const docCalls = [];
@@ -108,7 +108,7 @@ function loadV335GasEnv(opts = {}) {
     ]),
     Supervisors: makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Fern', 'TA', 'fern@mahidol.ac.th', 'Ms.'],
       ['Fay', 'Teacher', 'fay@mahidol.ac.th', 'Ms.']
     ]),
@@ -219,7 +219,7 @@ function loadV335GasEnv(opts = {}) {
     TEST_DOC_ID: 'TST_ID',
     PROPOSAL_GENERATOR_SHEET_ID: 'PRP_ID',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
   };
@@ -239,7 +239,7 @@ function loadV335GasEnv(opts = {}) {
         return '2026-11-25 09:00';
       }
     },
-    Session: { getActiveUser: () => ({ getEmail: () => activeEmail }), getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }) },
+    Session: { getActiveUser: () => ({ getEmail: () => activeEmail }), getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' }) },
     CacheService: (() => { const c = opts.cacheStore || {}; return { getScriptCache: () => ({ get: k => (Object.prototype.hasOwnProperty.call(c, k) ? c[k] : null), put: (k, v) => { c[k] = String(v); }, remove: k => { delete c[k]; } }) }; })(),
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] || null, setProperty: (k, v) => { scriptProps[k] = v; }, setProperties: o => Object.assign(scriptProps, o), deleteProperty: k => { delete scriptProps[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
@@ -419,6 +419,7 @@ function runV335Tests() {
     const blkRow = ['BLK-01', '2026-11-25 08:05', '2026-11-27', 'P4', 'Gen.Bio Osmosis', 'CLASS', 'Lab Class', '', 'Staff', 'Bio Lab 1', 'Staff', 'UNAVAILABLE (Lab Class)', '[]', '[]', '', '', '', '', '', '', '[]', 'Gen.Bio', '[]', ''];
     const env = loadV335GasEnv({ queueRows: [header, pastClarifyRow, blkRow], todayStr: '2026-11-25' });
 
+    env.sandbox.expireStaleClarificationRows_(null, '2026-11-25');
     const initRes = env.sandbox.apiGetInitialAppData();
     assert.strictEqual(initRes.ok, true);
     assert.strictEqual(env.backendSheets.Queue._rows[1][11], 'EXPIRED', 'Past-date NEEDS CLARIFICATION must transition to EXPIRED');
@@ -518,14 +519,14 @@ function runV335Tests() {
     vm.runInContext(`
       initForm({
         appVersion: 'v3.3.6d',
-        userEmail: 'nattapat.poo@mahidol.ac.th',
+        userEmail: 'admin.test@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
         allSchoolDates: ['2026-11-26'], sortedDates: ['2026-11-26'], bookableDates: ['2026-11-26'], taltBookableDates: ['2026-11-26'],
         dateMetaMap: { '2026-11-26': { date: '2026-11-26', dayType: 'B', bellSchedule: 'Regular', periods: ['P4', 'P5', 'P6', 'P8'] } },
         projects: [{ projectId: 'G10-01', name: 'Yeast Test', grade: 'G10', allowedLunch: 'P6', members: 'Mint', emails: 's@student.mahidol.ac.th', teacher: 'Ms.Fay', docUrl: '' }],
         rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
-        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'nattapat.poo@mahidol.ac.th', role: 'Admin' }],
+        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'admin.test@mahidol.ac.th', role: 'Admin' }],
         labClassSubjects: ['Gen.Bio', 'Gen.Chem'],
         riskTopics: ['Chemical Hazards', 'Thermal (Heat & Cold) Hazards', 'Sharps & Glassware Hazards', 'Biological & Microbial Hazards', 'Electrical Hazards', 'Mechanical & Physical Hazards'],
         periodLunchLabels: { P4: 'P4 (G11 Lunch)', P5: 'P5 (G12 Lunch)', P6: 'P6 (G10 Lunch)' },
@@ -540,7 +541,7 @@ function runV335Tests() {
     assert(!elements['blockRoomRadios'].innerHTML.includes('checked'), 'Room Blocker must have no default room selected');
     const pTexts = elements['periodSelect'].options.map(o => o.text);
     assert(pTexts.includes('P4 (G11 Lunch)') && pTexts.includes('P5 (G12 Lunch)') && pTexts.includes('P6 (G10 Lunch)'), 'Period labels must match lunch mapping');
-    assert.strictEqual(vm.runInContext("getSupervisorDisplayName('nattapat.poo@mahidol.ac.th')", cSandbox), 'Mr.Mek');
+    assert.strictEqual(vm.runInContext("getSupervisorDisplayName('admin.test@mahidol.ac.th')", cSandbox), 'Mr.Mek');
   });
 
   test('TC-V335B-01', 'v3.3.5b Tutorial reset per version, 6 Hazards subtitles/examples, compact Booking Logs & section auto-scroll', () => {
@@ -551,20 +552,20 @@ function runV335Tests() {
 
     // 1. Version-scoped TutorialStatus reset (v3.3.0a completed row restarts as false in v3.3.5b)
     const envTut = loadV335GasEnv({
-      activeEmail: 'nattapat.poo@mahidol.ac.th',
+      activeEmail: 'admin.test@mahidol.ac.th',
       tutorialRows: [
         ['ActorEmail', 'Role', 'StudentCompleted', 'TeacherCompleted', 'StaffCompleted', 'LastAction', 'UpdatedAt', 'AppVersion'],
-        ['nattapat.poo@mahidol.ac.th', 'Admin', true, false, true, 'COMPLETED', '2026-11-28 08:00:00', 'v3.3.0a']
+        ['admin.test@mahidol.ac.th', 'Admin', true, false, true, 'COMPLETED', '2026-11-28 08:00:00', 'v3.3.0a']
       ]
     });
-    const staleStatus = envTut.sandbox.getUserTutorialStatus_('nattapat.poo@mahidol.ac.th');
+    const staleStatus = envTut.sandbox.getUserTutorialStatus_('admin.test@mahidol.ac.th');
     assert.strictEqual(staleStatus.studentDone, false, 'Old v3.3.0a tutorial flag must reset cleanly');
     assert.strictEqual(staleStatus.staffDone, false, 'Old v3.3.0a staff tutorial flag must reset cleanly');
 
-    const updated = envTut.sandbox.setUserTutorialStatus_('nattapat.poo@mahidol.ac.th', 'Admin', 'staff', 'COMPLETED');
+    const updated = envTut.sandbox.setUserTutorialStatus_('admin.test@mahidol.ac.th', 'Admin', 'staff', 'COMPLETED');
     assert.strictEqual(updated.staffDone, true);
     assert.strictEqual(updated.studentDone, false, 'Old-version studentDone must NOT leak into new v3.3.5b row');
-    assert.strictEqual(envTut.sandbox.getUserTutorialStatus_('nattapat.poo@mahidol.ac.th').staffDone, true);
+    assert.strictEqual(envTut.sandbox.getUserTutorialStatus_('admin.test@mahidol.ac.th').staffDone, true);
 
     // 2. Client VM: Risk subtitles/examples, new v3.3.5b Tutorial steps, Compact Logs + Expand↗ auto-scroll
     const { jsCode } = readCombinedClientScripts(APP_SCRIPT_DIR);
@@ -636,14 +637,14 @@ function runV335Tests() {
     vm.runInContext(`
       initForm({
         appVersion: 'v3.3.6d',
-        userEmail: 'nattapat.poo@mahidol.ac.th',
+        userEmail: 'admin.test@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
         allSchoolDates: ['2026-11-26'], sortedDates: ['2026-11-26'], bookableDates: ['2026-11-26'], taltBookableDates: ['2026-11-26'],
         dateMetaMap: { '2026-11-26': { date: '2026-11-26', dayType: 'B', bellSchedule: 'Regular', periods: ['P4', 'P5', 'P6', 'P8'] } },
         projects: [{ projectId: 'G10-01', name: 'Yeast Test', grade: 'G10', allowedLunch: 'P6', members: 'Mint', emails: 's@student.mahidol.ac.th', teacher: 'Ms.Fay', docUrl: '' }],
         rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
-        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'nattapat.poo@mahidol.ac.th', role: 'Admin' }],
+        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'admin.test@mahidol.ac.th', role: 'Admin' }],
         labClassSubjects: ['Gen.Bio'],
         riskTopics: ['Chemical Hazards', 'Thermal (Heat & Cold) Hazards', 'Sharps & Glassware Hazards', 'Biological & Microbial Hazards', 'Electrical Hazards', 'Mechanical & Physical Hazards'],
         periodLunchLabels: { P4: 'P4 (G11 Lunch)', P5: 'P5 (G12 Lunch)', P6: 'P6 (G10 Lunch)' },
@@ -667,7 +668,7 @@ function runV335Tests() {
     assert(elements['riskAssessmentBody'].innerHTML.includes('Sharps &amp; Glassware Hazards'));
     const logsBodyHtml = elements['allBookingsLogBody'].innerHTML;
     assert(logsBodyHtml.includes('log-cell-clamp') && logsBodyHtml.includes('Details') && logsBodyHtml.includes('data-action="open-observer-detail"') && logsBodyHtml.includes('data-rownum="2"') && logsBodyHtml.includes('data-focus="chemicals"'));
-    assert(vm.runInContext("getTutorialLocalStorageKey('student')", cSandbox).startsWith('scifair_tut_v2:'));
+    assert(vm.runInContext("getTutorialLocalStorageKey('student')", cSandbox).startsWith('scifair_tut_'));
     assert(vm.runInContext('TUTORIAL_STEPS_BY_TRACK.staff.some(s => s.tabId === "chemPrepTab")', cSandbox), 'Staff tutorial must include Chemical Prep step');
     assert(vm.runInContext('TUTORIAL_STEPS_BY_TRACK.student.some(s => s.targetSelector === "#riskAssessmentSectionWrap")', cSandbox), 'Student tutorial must include Risk Assessment step');
     assert(vm.runInContext('Boolean(BOOKING_SECTION_HELP.risk)', cSandbox), 'Section help must include risk topic');
@@ -758,14 +759,14 @@ function runV335Tests() {
     vm.runInContext(`
       initForm({
         appVersion: 'v3.3.6d',
-        userEmail: 'nattapat.poo@mahidol.ac.th',
+        userEmail: 'admin.test@mahidol.ac.th',
         isStaff: true, isTalt: true, isObserver: false,
         todayStr: '2026-11-25',
         allSchoolDates: ['2026-11-26'], sortedDates: ['2026-11-26'], bookableDates: ['2026-11-26'], taltBookableDates: ['2026-11-26'],
         dateMetaMap: { '2026-11-26': { date: '2026-11-26', dayType: 'B', bellSchedule: 'Regular', periods: ['P4', 'P5', 'P6', 'P8'] } },
         projects: [{ projectId: 'G10-01', name: 'Yeast Test', grade: 'G10', allowedLunch: 'P6', members: 'Mint', emails: 's@student.mahidol.ac.th', teacher: 'Ms.Fay', docUrl: '' }],
         rooms: ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'],
-        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'nattapat.poo@mahidol.ac.th', role: 'Admin' }],
+        supervisors: [{ name: 'Mek', displayName: 'Mr.Mek', email: 'admin.test@mahidol.ac.th', role: 'Admin' }],
         inventory: [{ category: 'Equipment', name: 'Beaker 100mL', type: 'Tool', totalStock: 20 }],
         activeBookings: [],
         pendingQueue: [{

@@ -749,7 +749,8 @@ function applyDataValidations_() {
   const uniqueDates = (schedSheet && schedSheet.getLastRow() >= 2) ? extractUniqueScheduleDates_(schedSheet) : [];
   const dateListRule = SpreadsheetApp.newDataValidation().requireValueInList(uniqueDates, true).setAllowInvalid(true).build();
 
-  const roomRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.LAB_ROOMS, true).setAllowInvalid(true).build();
+  const activeRooms = getActiveLabRooms_();
+  const roomRule = SpreadsheetApp.newDataValidation().requireValueInList(activeRooms, true).setAllowInvalid(true).build();
   const queueStatusRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.QUEUE_STATUSES, true).build();
   const schedStatusRule = SpreadsheetApp.newDataValidation().requireValueInList(ECOSYSTEM_CONFIG.SCHED_STATUSES, true).setAllowInvalid(true).build();
 
@@ -1340,23 +1341,41 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
   const queueSheet = ss.getSheetByName('Queue');
   if (!queueSheet || queueSheet.getLastRow() < 2) return 0;
 
-  const rowWidth = getQueueReadWidth_(queueSheet);
-  const rows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, rowWidth).getValues();
-  const stale = [];
-  rows.forEach((r, idx) => {
+  // Fast pre-check outside lock to avoid lock contention when nothing is stale.
+  const preWidth = getQueueReadWidth_(queueSheet);
+  const preRows = queueSheet.getRange(2, 1, queueSheet.getLastRow() - 1, preWidth).getValues();
+  const candidateIds = [];
+  preRows.forEach(r => {
     const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
     const st = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
     const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
-    if (st === 'NEEDS CLARIFICATION' && rDate && rDate < today && !bId.startsWith('BLK-')) {
-      stale.push({ rowNum: idx + 2, rec: parseQueueRow_(r, idx + 2) });
+    if (bId && st === 'NEEDS CLARIFICATION' && rDate && rDate < today && !bId.startsWith('BLK-')) {
+      candidateIds.push(bId);
     }
   });
-  if (stale.length === 0) return 0;
+  if (candidateIds.length === 0) return 0;
 
   return withScriptLock_(15000, () => {
-    stale.forEach(({ rowNum, rec }) => {
-      const curStatus = String(queueSheet.getRange(rowNum, QUEUE_COL.COL.APPROVAL_STATUS).getValue() || '').trim();
-      if (curStatus !== 'NEEDS CLARIFICATION') return;
+    const liveLastRow = queueSheet.getLastRow();
+    if (liveLastRow < 2) return 0;
+    const liveWidth = getQueueReadWidth_(queueSheet);
+    const liveRows = queueSheet.getRange(2, 1, liveLastRow - 1, liveWidth).getValues();
+    const byId = {};
+    liveRows.forEach((r, idx) => {
+      const bId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+      if (bId) byId[bId] = { rowNum: idx + 2, rec: parseQueueRow_(r, idx + 2) };
+    });
+
+    let expiredCount = 0;
+    candidateIds.forEach(bId => {
+      const entry = byId[bId];
+      if (!entry) return;
+      const { rowNum, rec } = entry;
+      // Re-verify bookingId, date, and status under lock to eliminate row-shift TOCTOU.
+      if (rec.bookingId !== bId || bId.startsWith('BLK-')) return;
+      if (rec.status !== 'NEEDS CLARIFICATION') return;
+      if (!rec.date || rec.date >= today) return;
+
       const nextFeedback = rec.feedback ? `${rec.feedback} | Expired — no reply` : 'Expired — no reply';
       queueSheet.getRange(rowNum, QUEUE_COL.COL.APPROVAL_STATUS).setValue('EXPIRED');
       queueSheet.getRange(rowNum, QUEUE_COL.COL.FEEDBACK).setValue(sanitizeFormulaCell_(nextFeedback));
@@ -1394,9 +1413,10 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
         docUrl: rec.docUrl,
         tabTitle: rec.tabTitle
       });
+      expiredCount++;
     });
-    SpreadsheetApp.flush();
-    return stale.length;
+    if (expiredCount > 0) SpreadsheetApp.flush();
+    return expiredCount;
   });
 }
 
@@ -1459,7 +1479,9 @@ function validateManualQueueStatusEdit_(sheet, row, parsedRec, prevStatus) {
     throw new Error('VALIDATION_ERROR: Feedback (Col P) is required when setting status to NEEDS CLARIFICATION');
   }
   if (status === 'APPROVED') {
-    if (!ECOSYSTEM_CONFIG.LAB_ROOMS.includes(parsedRec.labRoom) || !parsedRec.supervisor) {
+    const cfg = getConfigMap_();
+    const activeRooms = getActiveLabRooms_(cfg);
+    if (!activeRooms.includes(parsedRec.labRoom) || !parsedRec.supervisor) {
       throw new Error('VALIDATION_ERROR: Approved bookings require a valid Lab Room (Col J) and Assigned Supervisor (Col K)');
     }
     const pendingItems = parsedRec.equipment.concat(parsedRec.chemicals).filter(it => {
@@ -1487,7 +1509,6 @@ function validateManualQueueStatusEdit_(sheet, row, parsedRec, prevStatus) {
     if (conflicts.labClassConflicts.length > 0) {
       throw new Error(`VALIDATION_ERROR: ${parsedRec.supervisor} is already supervising a Lab Class (${conflicts.labClassConflicts[0].projectName}) during ${parsedRec.date} (${parsedRec.period})`);
     }
-    const cfg = getConfigMap_();
     const defaultCap = Number(cfg.MAX_PROJECTS_PER_ROOM) || 3;
     const maxCap = getEffectiveRoomCap_(allQueue, parsedRec.date, parsedRec.period, parsedRec.labRoom, defaultCap);
     const roomCount = countApprovedRoomBookings_(allQueue, parsedRec.date, parsedRec.period, parsedRec.labRoom, row);
@@ -2240,33 +2261,60 @@ function finalizeOutboxJob_(backendSS, job, outcome, nowMs) {
   const now = Number(nowMs) || Date.now();
   const nowIso = formatOutboxIsoCell_(new Date(now).toISOString());
   const sheet = ensureOutboxSheet_(backendSS);
-  if (!job || !job.rowNum || job.rowNum < 2 || job.rowNum > sheet.getLastRow()) {
+  const targetJobId = String((job && job.jobId) || '').trim();
+  const lastRow = sheet.getLastRow();
+  if (!job || !targetJobId || lastRow < 2) {
     return { status: 'STALE', isDead: false, nextAttemptAt: '', stale: true };
   }
-  const curRow = sheet.getRange(job.rowNum, 1, 1, Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH)).getValues()[0] || [];
-  const curJobId = String(curRow[OUTBOX_COL.IDX.JOB_ID] || '').trim();
+
+  const readWidth = Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH);
+  let targetRowNum = Number(job.rowNum) || 0;
+  let curRow = (targetRowNum >= 2 && targetRowNum <= lastRow)
+    ? (sheet.getRange(targetRowNum, 1, 1, readWidth).getValues()[0] || [])
+    : [];
+  let curJobId = String(curRow[OUTBOX_COL.IDX.JOB_ID] || '').trim();
+
+  // Recover from row shifts caused by earlier row deletions by re-locating job.jobId under lock.
+  if (curJobId !== targetJobId) {
+    const idCol = sheet.getRange(2, OUTBOX_COL.COL.JOB_ID, lastRow - 1, 1).getValues();
+    let relocatedRow = 0;
+    for (let i = 0; i < idCol.length; i++) {
+      if (String(idCol[i][0] || '').trim() === targetJobId) {
+        relocatedRow = i + 2;
+        break;
+      }
+    }
+    if (!relocatedRow) {
+      Logger.log(`[Outbox] Stale worker finalize skipped for ${targetJobId} (not found; original row ${job.rowNum}).`);
+      return { status: 'STALE', isDead: false, nextAttemptAt: '', stale: true };
+    }
+    targetRowNum = relocatedRow;
+    curRow = sheet.getRange(targetRowNum, 1, 1, readWidth).getValues()[0] || [];
+    curJobId = String(curRow[OUTBOX_COL.IDX.JOB_ID] || '').trim();
+  }
+
   const curStatus = String(curRow[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
   const curAttempts = Number(curRow[OUTBOX_COL.IDX.ATTEMPTS] || 0);
-  if (curJobId !== String(job.jobId || '').trim() || curStatus !== 'RUNNING' || curAttempts !== Number(job.attempts || 0)) {
-    Logger.log(`[Outbox] Stale worker finalize skipped for ${job.jobId} at row ${job.rowNum} (found ${curJobId}/${curStatus}/att=${curAttempts}).`);
+  if (curJobId !== targetJobId || curStatus !== 'RUNNING' || curAttempts !== Number(job.attempts || 0)) {
+    Logger.log(`[Outbox] Stale worker finalize skipped for ${targetJobId} at row ${targetRowNum} (found ${curJobId}/${curStatus}/att=${curAttempts}).`);
     return { status: 'STALE', isDead: false, nextAttemptAt: '', stale: true };
   }
 
   if (outcome && outcome.ok) {
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('DONE');
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('');
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.DONE_AT).setValue(nowIso);
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.STATUS).setValue('DONE');
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('');
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.DONE_AT).setValue(nowIso);
     SpreadsheetApp.flush();
     return { status: 'DONE', isDead: false, nextAttemptAt: '' };
   }
 
   const errText = sanitizeFormulaCell_(String((outcome && outcome.error) || 'Unknown outbox error').slice(0, 500));
   if (job.attempts >= OUTBOX_MAX_ATTEMPTS_) {
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('DEAD');
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue('');
-    sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.STATUS).setValue('DEAD');
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue('');
+    sheet.getRange(targetRowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
     SpreadsheetApp.flush();
     return { status: 'DEAD', isDead: true, nextAttemptAt: '' };
   }
@@ -2275,10 +2323,10 @@ function finalizeOutboxJob_(backendSS, job, outcome, nowMs) {
   const backoffMin = OUTBOX_BACKOFF_MINUTES_[backoffIdx];
   const rawNextIso = new Date(now + backoffMin * 60000).toISOString();
   const nextIso = formatOutboxIsoCell_(rawNextIso);
-  sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('FAILED');
-  sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
-  sheet.getRange(job.rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nextIso);
-  sheet.getRange(job.rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
+  sheet.getRange(targetRowNum, OUTBOX_COL.COL.STATUS).setValue('FAILED');
+  sheet.getRange(targetRowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue('');
+  sheet.getRange(targetRowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nextIso);
+  sheet.getRange(targetRowNum, OUTBOX_COL.COL.LAST_ERROR).setValue(errText);
   SpreadsheetApp.flush();
   return { status: 'FAILED', isDead: false, nextAttemptAt: rawNextIso };
 }
@@ -2347,6 +2395,7 @@ function executeOutboxJob_(job) {
       );
       if (proj && proj.docUrl) baseDocUrl = proj.docUrl;
     }
+    let createdNewTabUrl = '';
     try {
       const docResult = appendBookingTabToProjectDoc_(rec.bookingId, {
         projectId: rec.projectId,
@@ -2368,6 +2417,9 @@ function executeOutboxJob_(job) {
       });
       const deepLinkedDocUrl = typeof docResult === 'string' ? docResult : String(docResult.docUrl || '').trim();
       const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(rec.date, rec.period) : String(docResult.tabTitle || rec.tabTitle || '').trim();
+      if (deepLinkedDocUrl && !(docResult && docResult.reused)) {
+        createdNewTabUrl = deepLinkedDocUrl;
+      }
       let freshAfterCreate = null;
       withScriptLock_(10000, () => {
         const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
@@ -2380,6 +2432,8 @@ function executeOutboxJob_(job) {
           freshAfterCreate = fresh;
         }
       });
+      // Queue write-back succeeded; clear orphan cleanup tracker so the linked tab is preserved.
+      createdNewTabUrl = '';
       // If staff reviewed/changed status before DOC_CREATE finished, immediately sync review fields onto the new tab
       if (deepLinkedDocUrl && freshAfterCreate && freshAfterCreate.status && freshAfterCreate.status !== 'PENDING') {
         syncBookingDocTab_(deepLinkedDocUrl, {
@@ -2399,6 +2453,13 @@ function executeOutboxJob_(job) {
         });
       }
     } catch (docErr) {
+      if (createdNewTabUrl && typeof deleteDocTabsByUrls_ === 'function') {
+        try {
+          deleteDocTabsByUrls_([createdNewTabUrl]);
+        } catch (cleanupErr) {
+          Logger.log('[Outbox] Orphan Doc tab cleanup warning: ' + cleanupErr.message);
+        }
+      }
       withScriptLock_(10000, () => {
         const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
         if (fresh) {
@@ -3201,19 +3262,39 @@ function applyAcademicCalendarChanges_(payload, actorEmail, roleInfo) {
       throw new Error('CONFLICT_RELOAD: Academic calendar or bookings changed since preview. Please re-run Preview Impact before applying.');
     }
 
-    // 1. Update Student!Temp
+    // 1. Snapshot Student!Temp before clearing so any mid-way failure restores it cleanly.
     let tempSheet = studentSS.getSheetByName('Temp');
     if (!tempSheet) tempSheet = studentSS.insertSheet('Temp');
-    tempSheet.clear();
-    tempSheet.getRange(1, 1, 1, 3).setValues([['Date', 'DayType', 'BellSchedule']]).setFontWeight('bold');
-    const tempRows = normalized.map(e => [e.date, e.dayType, e.bellSchedule]);
-    if (tempRows.length > 0) {
-      tempSheet.getRange(2, 1, tempRows.length, 3).setValues(tempRows);
-      tempSheet.getRange(2, 1, tempRows.length, 1).setNumberFormat('yyyy-mm-dd');
-    }
+    const tempSnapshot = (tempSheet.getLastRow() > 0 && tempSheet.getLastColumn() > 0)
+      ? tempSheet.getRange(1, 1, tempSheet.getLastRow(), tempSheet.getLastColumn()).getValues()
+      : [];
 
-    // 2. Rebuild Student!Schedule grid from updated Temp (never calls setupTriggers_ inside ScriptLock)
-    rebuildScheduleGridFromTemp_();
+    try {
+      tempSheet.clear();
+      tempSheet.getRange(1, 1, 1, 3).setValues([['Date', 'DayType', 'BellSchedule']]).setFontWeight('bold');
+      const tempRows = normalized.map(e => [e.date, e.dayType, e.bellSchedule]);
+      if (tempRows.length > 0) {
+        tempSheet.getRange(2, 1, tempRows.length, 3).setValues(tempRows);
+        tempSheet.getRange(2, 1, tempRows.length, 1).setNumberFormat('yyyy-mm-dd');
+      }
+
+      // 2. Rebuild Student!Schedule grid from updated Temp (never calls setupTriggers_ inside ScriptLock)
+      rebuildScheduleGridFromTemp_();
+    } catch (tempApplyErr) {
+      try {
+        tempSheet.clear();
+        if (tempSnapshot.length > 0 && tempSnapshot[0].length > 0) {
+          tempSheet.getRange(1, 1, tempSnapshot.length, tempSnapshot[0].length).setValues(tempSnapshot);
+          if (tempSnapshot.length > 1) {
+            tempSheet.getRange(2, 1, tempSnapshot.length - 1, 1).setNumberFormat('yyyy-mm-dd');
+          }
+        }
+        SpreadsheetApp.flush();
+      } catch (restoreErr) {
+        Logger.log('[DatabaseService] Failed to restore Student!Temp snapshot: ' + restoreErr.message);
+      }
+      throw tempApplyErr;
+    }
 
     // 3. Process per-booking resolutions (NOTIFY / CLEAR / NONE)
     const queueSheet = backendSS.getSheetByName('Queue');

@@ -17,7 +17,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
 
 function createV311Env(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
   const todayFixed = options.todayFixed || '2026-11-25';
   const gmailSent = [];
   const mailAppSent = [];
@@ -29,10 +29,10 @@ function createV311Env(options = {}) {
     STUDENT_SHEET_ID: 'STUB_STUDENT',
     BACKEND_SHEET_ID: 'STUB_BACKEND',
     TEMPLATE_DOC_ID: '15t3zceeERnrByaNzc7v2ezr6_fO89ulsTu-4UdeCfy4',
-    TEST_DOC_ID: '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68',
+    TEST_DOC_ID: 'SYNTH_TEST_DOC_ID_00000000000001',
     PROPOSAL_GENERATOR_SHEET_ID: 'STUB_PROP',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   };
@@ -117,12 +117,12 @@ function createV311Env(options = {}) {
     ]),
     'Projects': makeSheet('Projects', [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Science Teacher', 'Approval', 'Subject', 'Email Addresses', 'Google Doc URL'],
-      ['Dummy', 'Test', 'Mek, Mai', '1301', 'Mr.Turner', 'Approved', 'Science', 'student@student.mahidol.ac.th', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.7dvdqppgj5gm'],
+      ['Dummy', 'Test', 'Mek, Mai', '1301', 'Mr.Turner', 'Approved', 'Science', 'student@student.mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.synth_dummy_tab01'],
       ['G10-01', 'Real Enzyme Project', 'Alice', '1001', 'Ms.Fay', 'Approved', 'Bio', 'alice@student.mahidol.ac.th', 'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.init1']
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Mai', 'TA', 'mai@mahidol.ac.th', 'Ms.'],
       ['Fern', 'TA', 'fern@mahidol.ac.th', 'Ms.'],
       ['Kris', 'TA', 'kris@mahidol.ac.th', 'Mr.'],
@@ -146,7 +146,7 @@ function createV311Env(options = {}) {
       ['SENDER_ALIAS_EMAIL', 'talt.muids@mahidol.ac.th', 'STRING', 'Alias', '2026-11-25 19:00:00'],
       ['WEBAPP_EXEC_URL', options.execUrl !== undefined ? options.execUrl : 'https://script.google.com/macros/s/STUB_EXEC/exec', 'STRING', 'Exec URL', '2026-11-25 19:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-11-25 19:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-25 19:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-25 19:00:00']
     ]),
     'Queue': makeSheet('Queue', options.initialQueueRows || [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Google Doc URL', 'Feedback']
@@ -197,8 +197,8 @@ function createV311Env(options = {}) {
         makeParagraph('{{TALT_Comments}}')
       ], namedRanges: {} }
     ],
-    '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68': options.dummyDocTabs || [
-      { id: 't.7dvdqppgj5gm', title: 'Proposal Info', children: [makeParagraph('Initial Proposal Info Tab')], namedRanges: {} }
+    'SYNTH_TEST_DOC_ID_00000000000001': options.dummyDocTabs || [
+      { id: 't.synth_dummy_tab01', title: 'Proposal Info', children: [makeParagraph('Initial Proposal Info Tab')], namedRanges: {} }
     ],
     '1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1': [
       { id: 't.init1', title: 'Proposal Info', children: [makeParagraph('Real Project Proposal')], namedRanges: {} }
@@ -262,7 +262,7 @@ function createV311Env(options = {}) {
     },
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     CacheService: {
       getScriptCache: () => ({
@@ -335,7 +335,7 @@ function createV311Env(options = {}) {
       })
     },
     Drive: { Permissions: { create: () => {} } },
-    DriveApp: { getFileById: () => ({ getOwner: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }), getEditors: () => [], addEditor: () => {} }) },
+    DriveApp: { getFileById: () => ({ getOwner: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' }), getEditors: () => [], addEditor: () => {} }) },
     GmailApp: {
       sendEmail: (to, subject, body, opts) => {
         if (gmailShouldFail) throw new Error('Invalid from alias');
@@ -458,7 +458,7 @@ function runV311Tests() {
   }
 
   test('TC-V311-01', 'Supervisors Title column (Mr.Mek without space), conflict matching, Email CC & bracketless Teacher dropdown', () => {
-    const env = createV311Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createV311Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const init = env.sandbox.apiGetInitialAppData();
     assert.strictEqual(init.ok, true);
     const mekEntry = init.data.supervisors.find(s => s.name === 'Mek');
@@ -513,7 +513,7 @@ function runV311Tests() {
   });
 
   test('TC-V311-02', 'Unified Thu, Nov-27 frontend dates, Daily View all-dates navigation & Schedule Col G/H validations removed', () => {
-    const env = createV311Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createV311Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const init = env.sandbox.apiGetInitialAppData();
     assert(init.data.allSchoolDates.includes('2026-11-24'), 'allSchoolDates must include past date for Daily View < navigation');
     assert.strictEqual(env.sandbox.formatBookingDisplayDate_('2026-11-27'), 'Fri, Nov-27');
@@ -542,7 +542,7 @@ function runV311Tests() {
     ui.clientSandbox.openSlotDetailModal({
       bookingId: 't.tab1', date: '2026-11-27', period: 'P6', projectName: 'Dummy: Test',
       status: 'PENDING', labRoom: '', supervisor: 'Mek', members: 'Mai', teacher: 'Mr.Turner',
-      feedback: '', docUrl: 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.tab1'
+      feedback: '', docUrl: 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.tab1'
     });
     const modalHtml = ui.docEls['modalBodyContent'].innerHTML;
     assert(modalHtml.includes('Fri, Nov-27 — P6') && !modalHtml.includes('(2026-11-27)'), 'Slot modal Date & Period must format as Fri, Nov-27');
@@ -551,14 +551,14 @@ function runV311Tests() {
 
   test('TC-V311-03', 'tabId canonical Booking ID (BLK- kept for Lab Class), Queue/Logs Booking Tab URL + Booking Tab menu migration', () => {
     const legacyEnv = createV311Env({
-      activeEmail: 'nattapat.poo@mahidol.ac.th',
+      activeEmail: 'admin.test@mahidol.ac.th',
       initialQueueRows: [
         ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Google Doc URL', 'Feedback'],
-        ['t.old1', '2026-11-25 10:00', '2026-11-26', 'P6', 'Dummy: Test', 'G10', 'Mek', 'a@b.c', 'Mr.Turner', '', '', 'PENDING', '[]', '[]', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.old1', '']
+        ['t.old1', '2026-11-25 10:00', '2026-11-26', 'P6', 'Dummy: Test', 'G10', 'Mek', 'a@b.c', 'Mr.Turner', '', '', 'PENDING', '[]', '[]', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.old1', '']
       ],
       initialLogRows: [
         ['Log Timestamp', 'Reviewer Email', 'Booking ID', 'Date', 'Period', 'Project Name', 'Action / Decision', 'Assigned Room', 'Assigned Supervisor', 'TALT Feedback', 'Google Doc URL'],
-        ['2026-11-25 10:05', 'nattapat.poo@mahidol.ac.th', 't.old1', '2026-11-26', 'P6', 'Dummy: Test', 'APPROVED', 'Chem Lab 2', 'Mr.Mek', '', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.old1']
+        ['2026-11-25 10:05', 'admin.test@mahidol.ac.th', 't.old1', '2026-11-26', 'P6', 'Dummy: Test', 'APPROVED', 'Chem Lab 2', 'Mr.Mek', '', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.old1']
       ]
     });
 
@@ -594,7 +594,7 @@ function runV311Tests() {
   });
 
   test('TC-V311-04', 'GmailApp alias sending from talt.muids@mahidol.ac.th, MailApp fallback & Lab Portal below signature', () => {
-    const env = createV311Env({ activeEmail: 'nattapat.poo@mahidol.ac.th', execUrl: 'https://script.google.com/macros/s/EXEC/exec' });
+    const env = createV311Env({ activeEmail: 'admin.test@mahidol.ac.th', execUrl: 'https://script.google.com/macros/s/EXEC/exec' });
     const sub = env.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
@@ -632,7 +632,7 @@ function runV311Tests() {
     assert(!env.gmailSent[1].body.split('Cheers,')[0].includes('Lab Portal:'));
 
     // Graceful MailApp fallback when GmailApp alias call throws
-    const fbEnv = createV311Env({ activeEmail: 'nattapat.poo@mahidol.ac.th', gmailShouldFail: true });
+    const fbEnv = createV311Env({ activeEmail: 'admin.test@mahidol.ac.th', gmailShouldFail: true });
     const fbSub = fbEnv.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }],
@@ -655,15 +655,15 @@ function runV311Tests() {
 
   test('TC-V311-05', 'Dummy Test cleanup removes stored tabs keeping Tab 1 Proposal Info, plus Wed P8 checkbox modal & PIN Enter listener', () => {
     const env = createV311Env({
-      activeEmail: 'nattapat.poo@mahidol.ac.th',
+      activeEmail: 'admin.test@mahidol.ac.th',
       dummyDocTabs: [
-        { id: 't.7dvdqppgj5gm', title: 'Proposal Info', children: [], namedRanges: {} },
+        { id: 't.synth_dummy_tab01', title: 'Proposal Info', children: [], namedRanges: {} },
         { id: 't.olddummy1', title: 'Thu P6, Nov-26', children: [], namedRanges: {} },
         { id: 't.olddummy2', title: 'Fri P6, Nov-27', children: [], namedRanges: {} }
       ],
       initialQueueRows: [
         ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab'],
-        ['t.olddummy1', '2026-11-25 10:00', '2026-11-26', 'P6', 'Dummy: Test', 'G10', 'Mek', 's@m', 'Mr.Turner', '', '', 'PENDING', '[]', '[]', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.olddummy1', '', 'Thu P6, Nov-26'],
+        ['t.olddummy1', '2026-11-25 10:00', '2026-11-26', 'P6', 'Dummy: Test', 'G10', 'Mek', 's@m', 'Mr.Turner', '', '', 'PENDING', '[]', '[]', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.olddummy1', '', 'Thu P6, Nov-26'],
         ['t.real1', '2026-11-25 10:00', '2026-11-26', 'P6', 'G10-01: Real Enzyme Project', 'G10', 'Alice', 'a@m', 'Ms.Fay', '', '', 'PENDING', '[]', '[]', 'https://docs.google.com/document/d/1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1/edit?tab=t.real1', '', 'Thu P6, Nov-26']
       ]
     });
@@ -673,9 +673,9 @@ function runV311Tests() {
     assert.strictEqual(cleanRes.ok, true, cleanRes.message);
     assert.strictEqual(cleanRes.data.removedQueueRows, 1);
     assert.strictEqual(cleanRes.data.deletedTabsCount, 1);
-    assert.strictEqual(cleanRes.data.preservedInitialTabId, 't.7dvdqppgj5gm');
+    assert.strictEqual(cleanRes.data.preservedInitialTabId, 't.synth_dummy_tab01');
     assert.strictEqual(env.backendSheets.Queue._rows.length, 2, 'Real student project row must stay intact');
-    assert.strictEqual(env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][0].id, 't.7dvdqppgj5gm', 'Initial Proposal Info tab must remain');
+    assert.strictEqual(env.docsStore['SYNTH_TEST_DOC_ID_00000000000001'][0].id, 't.synth_dummy_tab01', 'Initial Proposal Info tab must remain');
 
     // Non-staff blocked from apiCleanupDummyTestData
     const stuEnv = createV311Env({ activeEmail: 'student@student.mahidol.ac.th' });
@@ -689,7 +689,7 @@ function runV311Tests() {
     vm.runInContext(`
       APP_DATA = {
         isStaff: true,
-        projects: [{ projectId: 'Dummy', name: 'Test', grade: 'G10', members: 'Mek', emails: 'a@m', teacher: 'Mr.Turner', docUrl: 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit' }],
+        projects: [{ projectId: 'Dummy', name: 'Test', grade: 'G10', members: 'Mek', emails: 'a@m', teacher: 'Mr.Turner', docUrl: 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit' }],
         dateMetaMap: { '2026-11-25': { dayType: 'A', bellSchedule: 'Wed', periods: ['P8 (30min)'] } }
       };
     `, ui.clientSandbox);

@@ -1,6 +1,6 @@
 {
   "name": "muids-scifair-lab-booking",
-  "version": "3.7.0",
+  "version": "3.7.1",
   "private": true,
   "description": "MUIDS Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System",
   "engines": {

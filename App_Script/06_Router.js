@@ -726,13 +726,7 @@ function apiGetInitialAppData(opts) {
 
     const { dateMetaMap, sortedDates: allSchoolDates } = extractScheduleDateMeta_(schedSheet);
     const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
-    if (hasQueueVisibility) {
-      try {
-        expireStaleClarificationRows_(backendSS, todayStr);
-      } catch (expErr) {
-        Logger.log('[Router] Stale clarification expire warning: ' + expErr.message);
-      }
-    }
+    // ADR-0003 / v3.7.1b: apiGetInitialAppData() is strictly read-only; stale clarification expiry runs from scheduled triggers only.
     const queueReadCols = getQueueReadWidth_(queueSheet);
     const queueData = (queueSheet && queueSheet.getLastRow() > 0)
       ? queueSheet.getRange(1, 1, queueSheet.getLastRow(), queueReadCols).getValues().slice(1)
@@ -1186,10 +1180,31 @@ function apiMarkTutorialStatus(trackPayload) {
  * @param {string} period
  * @returns {Object} Result<T> envelope
  */
-function apiGetAvailableStockForSlot(dateStr, period) {
+function apiGetAvailableStockForSlot(dateStr, period, excludeRowNum) {
   return executeRpc_(() => {
-    getActiveUserEmailOrThrow_();
-    const stock = getAvailableStockForSlot_(String(dateStr || '').trim(), String(period || '').trim());
+    const userEmail = getActiveUserEmailOrThrow_();
+    let validatedExcludeRow;
+    const exclNum = Number(excludeRowNum);
+    if (excludeRowNum !== undefined && excludeRowNum !== null && excludeRowNum !== '' && Number.isInteger(exclNum) && exclNum >= 2) {
+      const roleInfo = resolveUserRoleAndSupervisors_(userEmail);
+      if (roleInfo.isStaff) {
+        validatedExcludeRow = exclNum;
+      } else {
+        const matchedProjects = getMatchedProjects_(userEmail, false);
+        const backendSS = getBackendSS_();
+        const queueSheet = backendSS ? backendSS.getSheetByName('Queue') : null;
+        if (queueSheet && exclNum <= queueSheet.getLastRow()) {
+          try {
+            const rowBookingId = String(queueSheet.getRange(exclNum, QUEUE_COL.IDX.BOOKING_ID + 1, 1, 1).getValues()[0][0] || '').trim();
+            loadOwnedBookingRow_(queueSheet, exclNum, matchedProjects, false, 'view', rowBookingId);
+            validatedExcludeRow = exclNum;
+          } catch (ownErr) {
+            validatedExcludeRow = undefined;
+          }
+        }
+      }
+    }
+    const stock = getAvailableStockForSlot_(String(dateStr || '').trim(), String(period || '').trim(), validatedExcludeRow);
     return { data: stock, message: 'Stock retrieved' };
   });
 }
@@ -1905,17 +1920,19 @@ function apiGetWeeklyReport(payload) {
     const now = new Date();
     const requestedStart = payload && payload.weekStart ? String(payload.weekStart).trim() : '';
     let mondayDate;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(requestedStart)) {
-      mondayDate = new Date(requestedStart + 'T00:00:00');
+    if (requestedStart) {
+      if (!isValidIsoDate_(requestedStart)) {
+        throw new Error('VALIDATION_ERROR: Invalid weekStart date (expected YYYY-MM-DD)');
+      }
+      mondayDate = new Date(requestedStart + 'T00:00:00+07:00');
     } else {
       const todayIso = Utilities.formatDate(now, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
-      mondayDate = new Date(todayIso + 'T00:00:00');
-      const dow = mondayDate.getDay();
-      const diff = (dow === 0 ? -6 : 1 - dow);
-      mondayDate.setDate(mondayDate.getDate() + diff);
+      mondayDate = new Date(todayIso + 'T00:00:00+07:00');
+      const bkkDow = new Date(mondayDate.getTime() + 7 * 3600000).getUTCDay();
+      const diff = (bkkDow === 0 ? -6 : 1 - bkkDow);
+      mondayDate = new Date(mondayDate.getTime() + diff * 86400000);
     }
-    const sundayDate = new Date(mondayDate.getTime());
-    sundayDate.setDate(sundayDate.getDate() + 6);
+    const sundayDate = new Date(mondayDate.getTime() + 6 * 86400000);
     const weekStart = Utilities.formatDate(mondayDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
     const weekEnd = Utilities.formatDate(sundayDate, ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
 

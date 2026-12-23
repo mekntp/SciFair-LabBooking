@@ -1,8 +1,14 @@
 /**
  * gworkspace-qa-suite: e2e-ui spec (tests/e2e-ui.spec.js)
- * Online E2E assertions for Science Fair Lab Booking Portal (v3.3.6b).
+ * Online E2E assertions for Science Fair Lab Booking Portal (v3.7.1).
  * Includes read-only smoke suite (TC-ONLINE-01..11), Wed P8 (30min) concise checkbox modal check,
  * and opt-in Dummy: Test booking workflow suite (TC-BOOK-E2E-01..03) with pre-test cleanup.
+ *
+ * Preconditions for opt-in booking E2E (RUN_BOOKING_E2E=1):
+ * - Uses ONLY Workbook A -> Projects Row 34 (Dummy / Test). NEVER a real student project.
+ * - Pre-test cleanup via apiCleanupDummyTestData() requires Script Property ENABLE_DESTRUCTIVE_OPS=true
+ *   on the staging/dev Apps Script project (disabled by default in production).
+ * - Optional env var: E2E_TEST_DOC_URL (overrides synthetic fixture docUrl when verifying Doc tab links).
  */
 const fs = require('fs');
 const path = require('path');
@@ -15,14 +21,24 @@ if (test) {
   const targetUrl = process.env.WEBAPP_DEV_URL;
   const adminPin = process.env.ADMIN_GATEWAY_PIN || '';
   const runBookingE2E = process.env.RUN_BOOKING_E2E === '1';
+  const testDocUrl = process.env.E2E_TEST_DOC_URL || '';
   const mockBookings = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'mock-bookings.json'), 'utf8')
   );
   const cfgSource = fs.readFileSync(path.resolve(__dirname, '..', 'App_Script', '00_Config.js'), 'utf8');
-  const expectedAppVersion = (cfgSource.match(/APP_VERSION:\s*'([^']+)'/) || [])[1] || 'v3.3.0a';
+  const expectedAppVersion = (cfgSource.match(/APP_VERSION:\s*'([^']+)'/) || [])[1] || 'v3.7.1';
 
   function getAppFrame(page) {
     return page.frameLocator('#sandboxFrame').frameLocator('#userHtmlFrame');
+  }
+
+  async function openGroupedNavItem(app, groupBtnSel, itemSel) {
+    const groupBtn = app.locator(groupBtnSel);
+    if (await groupBtn.isVisible().catch(() => false)) {
+      await groupBtn.click();
+    }
+    await expect(app.locator(itemSel)).toBeVisible();
+    await app.locator(itemSel).click();
   }
 
   test('TC-ONLINE-01..11: Read-only Online E2E Smoke & Onboarding Tutorial Suite', async ({ page }) => {
@@ -55,7 +71,7 @@ if (test) {
     expect(weekHeadText).toMatch(/^(Mon|Tue|Wed|Thu|Fri), [A-Z][a-z]{2}-\d{2}$/);
 
     // TC-ONLINE-03: Daily Room View Navigators (<, Today, >) & Date Format
-    await app.locator('#navCalBtn').click();
+    await openGroupedNavItem(app, '#navGroupCalendarBtn', '#navCalBtn');
     await expect(app.locator('#dailyPrevBtn')).toBeVisible();
     await expect(app.locator('#dailyTodayBtn')).toBeVisible();
     await expect(app.locator('#dailyNextBtn')).toBeVisible();
@@ -86,14 +102,14 @@ if (test) {
     await expect(app.locator('#navChemPrepBtn')).toBeVisible();
     await app.locator('#navChemPrepBtn').click();
     await expect(app.locator('#chemPrepTab')).toBeVisible();
-    await app.locator('#navLogsBtn').click();
+    await openGroupedNavItem(app, '#navGroupLogsBtn', '#navLogsBtn');
     await expect(app.locator('#logFilterProject')).toBeVisible();
     await expect(app.locator('#logFilterGrade')).toBeVisible();
     await expect(app.locator('#logFilterPeriod')).toBeVisible();
     await expect(app.locator('#logFilterStatus')).toBeVisible();
     await expect(app.locator('#logSortDate')).toBeVisible();
-    await expect(app.locator('#logStatusCountPills .filter-pill')).toHaveCount(6);
-    await app.locator('#navStatsBtn').click();
+    await expect(app.locator('#logStatusCountPills .filter-pill')).toHaveCount(7);
+    await openGroupedNavItem(app, '#navGroupDirectoryBtn', '#navStatsBtn');
     await expect(app.locator('#statsKpiGrid .kpi-card')).toHaveCount(4);
     await expect(app.locator('#roomUtilChartBox')).toBeVisible();
     await expect(app.locator('#topGearChartBox')).toBeVisible();
@@ -105,7 +121,8 @@ if (test) {
     await expect(app.locator('#studentSimBanner')).toBeVisible();
     await expect(app.locator('#navApproveBtn')).toBeHidden();
     await expect(app.locator('#navChemPrepBtn')).toBeHidden();
-    await expect(app.locator('#navLogsBtn')).toBeHidden();
+    await expect(app.locator('#navGroupLogsBtn')).toBeHidden();
+    await expect(app.locator('#navGroupDirectoryBtn')).toBeHidden();
     await expect(app.locator('#activeProjectBanner')).toBeVisible();
     await app.locator('#activeProjectBanner').click();
     await expect(app.locator('#activeProjectDropdown')).toBeVisible();
@@ -119,13 +136,14 @@ if (test) {
 
     // Check My Bookings Count Pills + Book Again button if bookings exist
     await app.locator('#navMyBookingsBtn').click();
-    await expect(app.locator('#myBookingsCountPills .filter-pill')).toHaveCount(5);
+    await expect(app.locator('#myBookingsCountPills .filter-pill')).toHaveCount(6);
 
     // Return to Staff Admin Mode
     await app.locator('#userBadge').click();
     await expect(app.locator('#navApproveBtn')).toBeVisible();
     await expect(app.locator('#navChemPrepBtn')).toBeVisible();
-    await expect(app.locator('#navLogsBtn')).toBeVisible();
+    await expect(app.locator('#navGroupLogsBtn')).toBeVisible();
+    await expect(app.locator('#navGroupDirectoryBtn')).toBeVisible();
     await expect(app.locator('#activeProjectBanner')).toBeHidden();
 
     // TC-ONLINE-07 & TC-ONLINE-10: Stealth Admin Gateway via Enter Key + Internal Sheet Health Audit
@@ -149,7 +167,8 @@ if (test) {
 
     await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });
 
-    // Step 0: Remove prior Dummy: Test Queue bookings & stored Doc tabs (keeping Proposal Info Tab 1) before running test
+    // Step 0: Remove prior Dummy: Test Queue bookings & stored Doc tabs (keeping Proposal Info Tab 1) before running test.
+    // Precondition: Script Property ENABLE_DESTRUCTIVE_OPS=true must be set on the staging/dev Apps Script project.
     const cleanupResult = await app.locator('body').evaluate(() => new Promise((resolve, reject) => {
       if (typeof google === 'undefined' || !google.script || !google.script.run) {
         reject(new Error('GAS runtime unavailable'));
@@ -160,7 +179,7 @@ if (test) {
         .withFailureHandler(reject)
         .apiCleanupDummyTestData();
     }));
-    expect(cleanupResult && cleanupResult.ok, 'Dummy Test pre-cleanup RPC must succeed').toBeTruthy();
+    expect(cleanupResult && cleanupResult.ok, 'Dummy Test pre-cleanup RPC must succeed (requires ENABLE_DESTRUCTIVE_OPS=true)').toBeTruthy();
 
     await app.locator('body').evaluate(() => {
       if (typeof loadInitialData === 'function') loadInitialData();
@@ -183,8 +202,10 @@ if (test) {
     const liveChemNames = await app.locator('#chemDatalist option').evaluateAll(opts => opts.map(o => o.value).filter(Boolean));
 
     const submittedBookingIds = [];
+    const usedDatePeriodKeys = new Set();
 
-    for (const booking of mockBookings.bookings) {
+    for (let bIdx = 0; bIdx < mockBookings.bookings.length; bIdx++) {
+      const booking = mockBookings.bookings[bIdx];
       await app.locator('#navBookBtn').click();
 
       const dummyOptVal = await app.locator('#projectSelect option').evaluateAll((opts, lookup) => {
@@ -194,10 +215,31 @@ if (test) {
       expect(dummyOptVal, 'Dummy project must exist in #projectSelect').not.toBe('');
       await app.locator('#projectSelect').selectOption(dummyOptVal);
 
-      await app.locator('#dateSelect').selectOption(booking.date);
-      const periodOpts = await app.locator('#periodSelect option').evaluateAll(opts => opts.map(o => o.value));
-      expect(periodOpts).toContain(booking.period);
-      await app.locator('#periodSelect').selectOption(booking.period);
+      // Dynamically pick a future bookable date from #dateSelect instead of hardcoded past dates
+      const availableDates = await app.locator('#dateSelect option:not([disabled])').evaluateAll(opts =>
+        opts.map(o => o.value).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(v))
+      );
+      expect(availableDates.length, 'At least one future bookable date must exist in #dateSelect').toBeGreaterThan(0);
+
+      let chosenDate = '';
+      let chosenPeriod = '';
+      for (const dVal of availableDates) {
+        await app.locator('#dateSelect').selectOption(dVal);
+        const periodOpts = await app.locator('#periodSelect option:not([disabled])').evaluateAll(opts =>
+          opts.map(o => o.value).filter(Boolean)
+        );
+        const preferred = periodOpts.find(p => p === booking.period && !usedDatePeriodKeys.has(`${dVal}|${p}`));
+        const fallback = periodOpts.find(p => !usedDatePeriodKeys.has(`${dVal}|${p}`));
+        if (preferred || fallback) {
+          chosenDate = dVal;
+          chosenPeriod = preferred || fallback;
+          break;
+        }
+      }
+      expect(chosenDate, 'Must find an available future date in #dateSelect').not.toBe('');
+      expect(chosenPeriod, 'Must find an available period in #periodSelect').not.toBe('');
+      usedDatePeriodKeys.add(`${chosenDate}|${chosenPeriod}`);
+      await app.locator('#periodSelect').selectOption(chosenPeriod);
 
       while ((await app.locator('#equipBody tr').count()) > 0) {
         await app.locator('#equipBody tr').first().locator('button.btn-danger').click();
@@ -261,7 +303,7 @@ if (test) {
       await app.locator('#submitBtn').click();
 
       // If Wed P8 (30min), check acknowledgment box inside modal before submitting
-      if (String(booking.period).includes('30min')) {
+      if (String(chosenPeriod).includes('30min')) {
         await expect(app.locator('#wedP8ConfirmModal')).toBeVisible();
         await expect(app.locator('#wedP8ProceedBtn')).toBeDisabled();
         await app.locator('#wedP8AckCheck').check();
@@ -273,6 +315,13 @@ if (test) {
       const titleText = await app.locator('#resultModalTitle').innerText();
       const idMatch = titleText.match(/\(([^)]+)\)/);
       if (idMatch) submittedBookingIds.push(idMatch[1]);
+      if (testDocUrl) {
+        const docIdMatch = testDocUrl.match(/\/document\/d\/([A-Za-z0-9_-]{25,})/);
+        if (docIdMatch) {
+          const resultHref = await app.locator('#bookingResultModal a[href*="docs.google.com"]').first().getAttribute('href').catch(() => '');
+          if (resultHref) expect(resultHref).toContain(docIdMatch[1]);
+        }
+      }
 
       await app.locator('#bookingResultModal button:has-text("Stay Here")').click();
       await expect(app.locator('#globalLoadingOverlay')).toHaveClass(/hidden/, { timeout: 25000 });

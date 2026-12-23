@@ -31,8 +31,8 @@ const D2 = futureDateStr(8);
 const D3 = futureDateStr(9);
 
 function createV342Env(opts = {}) {
-  const activeEmail = opts.activeEmail !== undefined ? opts.activeEmail : 'nattapat.poo@mahidol.ac.th';
-  const effectiveEmail = opts.effectiveEmail !== undefined ? opts.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = opts.activeEmail !== undefined ? opts.activeEmail : 'admin.test@mahidol.ac.th';
+  const effectiveEmail = opts.effectiveEmail !== undefined ? opts.effectiveEmail : 'admin.test@mahidol.ac.th';
   const cacheStore = opts.cacheStore || {};
   const logs = [];
   const docOpenTabLookups = [];
@@ -46,7 +46,7 @@ function createV342Env(opts = {}) {
     TEST_DOC_ID: 'SYNTH_TST_DOC_V342_000000004',
     PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PRP_SHEET_V342_0000005',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/SYNTH_DEV_V342/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   }, opts.scriptProps || {});
@@ -70,11 +70,11 @@ function createV342Env(opts = {}) {
     ]),
     'Projects': makeSheet('Projects', opts.projectRows || [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Science Teacher', 'Approval', 'Subject', 'Email Addresses', 'Google Doc URL'],
-      ['Dummy', 'Test', 'Mek Tester', '1001', 'Ms.Fay', 'Approved', 'Biology', 'nattapat.poo@mahidol.ac.th, student1@student.mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_DUMMY_DOC_V342_0000001/edit']
+      ['Dummy', 'Test', 'Mek Tester', '1001', 'Ms.Fay', 'Approved', 'Biology', 'admin.test@mahidol.ac.th, student1@student.mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_DUMMY_DOC_V342_0000001/edit']
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th'],
       ['Mai', 'TA', 'mai@mahidol.ac.th'],
       ['Fern', 'LabTech', 'fern@mahidol.ac.th'],
       ['Ms.Fay', 'Teacher', 'fay@mahidol.ac.th']
@@ -105,7 +105,7 @@ function createV342Env(opts = {}) {
       ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Whitelist', '2026-12-18 14:00:00'],
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-12-18 14:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-12-18 14:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-18 14:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-18 14:00:00']
     ]),
     'Queue': makeSheet('Queue', opts.queueRows || [defaultQueueHeader26]),
     'Logs': makeSheet('Logs', opts.logRows || [
@@ -314,7 +314,7 @@ test('TC-V342-M1B', 'Non-destructive migration appends SyncStatus header to lega
   ];
   const legacyRow25 = [
     't.legacy001', '2026-11-20 09:00', '2026-12-01', 'P6', 'Dummy: Test', 'G10', 'Mek Tester',
-    'nattapat.poo@mahidol.ac.th', 'Ms.Fay', 'Bio Lab 1', 'Mr.Mek', 'APPROVED',
+    'admin.test@mahidol.ac.th', 'Ms.Fay', 'Bio Lab 1', 'Mr.Mek', 'APPROVED',
     '[]', '[]', 'https://docs.google.com/document/d/SYNTH_DUMMY_DOC_V342_0000001/edit?tab=t.legacy001',
     'Approved note', 'Tue P6, Dec-01', 'Step 1', 'Sink', 'Note 1', '[]', '', '[]', '', ''
   ];
@@ -425,7 +425,7 @@ test('TC-V342-ID2', 'Legacy t.* booking IDs still support student edit, clarific
       ],
       [
         legacyTabId, '2026-11-25 09:00', '2026-12-01', 'P6', 'Dummy: Test', 'G10', 'Mek Tester',
-        'nattapat.poo@mahidol.ac.th', 'Ms.Fay', '', '', 'PENDING',
+        'admin.test@mahidol.ac.th', 'Ms.Fay', '', '', 'PENDING',
         JSON.stringify([{ fromLab: 'Yes', name: 'Hotplate', qty: 1, approval: 'Pending' }]),
         '[]', legacyDocUrl, '', 'Tue P6, Dec-01',
         'Initial procedure', 'Sink', '', '[]', '', '[]', '', '', ''

@@ -341,6 +341,18 @@
     if (!thead || !tbody) return;
     tbody.innerHTML = '';
 
+    function makeSlotCardInteractive(el, handler) {
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+      el.onclick = handler;
+      el.onkeydown = function(ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          handler();
+        }
+      };
+    }
+
     // Student Single Column
     if (!isAdmin && !isObserver) {
       if (wrapper) wrapper.className = 'student-daily-wrapper table-responsive';
@@ -359,7 +371,7 @@
         if (totalOpen > 0 && isBookableDate && isGradeEligible && currentProj) {
           capBanner.className = 'slot-card slot-open';
           capBanner.innerHTML = ("+ " + (totalOpen) + " Lab Slot" + (totalOpen > 1 ? 's' : '') + " Open \u2014 Click Here to Book " + (escapeHtml(periodLabel)));
-          capBanner.onclick = () => quickSelectBook(selectedDate, periodLabel);
+          makeSlotCardInteractive(capBanner, () => quickSelectBook(selectedDate, periodLabel));
         } else {
           capBanner.className = 'slot-card slot-disabled';
           if (totalOpen === 0) {
@@ -386,7 +398,7 @@
             card.innerHTML = ("<b>" + (escapeHtml(b.projectName)) + "<\/b>") +
               (ownTeam ? '<span class="your-team-badge">Your Team<\/span>' : '') +
               ("<br><span style=\"font-size:11px;\">Status: " + (escapeHtml(b.status)) + "<\/span>");
-            card.onclick = () => openSlotDetailModal(b);
+            makeSlotCardInteractive(card, () => openSlotDetailModal(b));
             flexDiv.appendChild(card);
           });
           td.appendChild(flexDiv);
@@ -398,9 +410,14 @@
       return;
     }
 
-    // Staff & Read-Only Observer 3-Room Matrix
+    // Staff & Read-Only Observer Dynamic Room Matrix
     if (wrapper) wrapper.className = 'table-responsive';
-    thead.innerHTML = "\n      <tr>\n        <th style=\"width:16%;\">Period<\/th>\n        <th style=\"width:28%;\">Chem Lab 2<\/th>\n        <th style=\"width:28%;\">Bio Lab 1<\/th>\n        <th style=\"width:28%;\">Bio Lab 2<\/th>\n      <\/tr>\n    ";
+    const activeRooms = (Array.isArray(APP_DATA.rooms) && APP_DATA.rooms.length > 0)
+      ? APP_DATA.rooms
+      : ['Chem Lab 2', 'Bio Lab 1', 'Bio Lab 2'];
+    const roomColPct = Math.max(12, Math.floor(84 / activeRooms.length));
+    const roomThHtml = activeRooms.map(r => ("<th style=\"width:" + roomColPct + "%;\">" + escapeHtml(r) + "<\/th>")).join('');
+    thead.innerHTML = "<tr><th style=\"width:16%;\">Period<\/th>" + roomThHtml + "<\/tr>";
 
     meta.periods.forEach(periodLabel => {
       const baseP = periodLabel.startsWith('P8') ? 'P8' : periodLabel;
@@ -416,12 +433,12 @@
         card.className = 'slot-card slot-pending';
         if (card.style) card.style.marginTop = '6px';
         card.innerHTML = ("<b>Pending (Unassigned Room):<\/b><br>" + (escapeHtml(u.projectName)));
-        card.onclick = () => openSlotDetailModal(u);
+        makeSlotCardInteractive(card, () => openSlotDetailModal(u));
         tdPeriod.appendChild(card);
       });
       tr.appendChild(tdPeriod);
 
-      (APP_DATA.rooms || []).forEach(room => {
+      activeRooms.forEach(room => {
         const td = document.createElement('td');
         const roomBookings = (APP_DATA.activeBookings || []).filter(b =>
           b.date === selectedDate && (b.period.startsWith('P8') ? 'P8' : b.period) === baseP && b.labRoom === room
@@ -439,7 +456,7 @@
             ? ("Partial P8 Setup (" + (Number(b.openSlots)) + " open)")
             : b.status;
           card.innerHTML = ("<b>" + (escapeHtml(b.projectName)) + "<\/b><br>Status: " + (escapeHtml(statusLabel)) + " | Sup: " + (escapeHtml(supDisplay || 'TBD')));
-          card.onclick = () => openSlotDetailModal(b);
+          makeSlotCardInteractive(card, () => openSlotDetailModal(b));
           td.appendChild(card);
         });
 
@@ -447,7 +464,7 @@
           const openCard = document.createElement('div');
           openCard.className = 'slot-card slot-open';
           openCard.innerText = ("+ Click to Block (" + (room) + ")");
-          openCard.onclick = () => quickSelectBlock(selectedDate, periodLabel, room);
+          makeSlotCardInteractive(openCard, () => quickSelectBlock(selectedDate, periodLabel, room));
           td.appendChild(openCard);
         }
 
@@ -569,8 +586,9 @@
       : '';
     const actorVal = (isStaffDetail || isOwner) ? String(booking.actorEmail || booking.updatedBy || booking.submittedBy || '').trim() : '';
     const tsRaw = (isStaffDetail || isOwner) ? String(booking.updatedAt || booking.timestamp || '').trim() : '';
-    const actorRowHtml = (actorVal || tsRaw)
-      ? ("\n        <div class=\"detail-row\"><strong>Last Updated By:<\/strong><span>" + (escapeHtml(actorVal || '-')) + (tsRaw ? (" &bull; " + (escapeHtml(formatFrontendDate(tsRaw)))) : '') + "<\/span><\/div>")
+    const actorMetaHtml = formatActorTimestampMeta(actorVal, tsRaw, { formatDate: true });
+    const actorRowHtml = actorMetaHtml
+      ? ("\n        <div class=\"detail-row\"><strong>Last Updated By:<\/strong><span>" + actorMetaHtml + "<\/span><\/div>")
       : '';
     const membersRowHtml = (booking.members !== undefined && booking.members !== null && String(booking.members).trim() !== '')
       ? ("\n        <div class=\"detail-row\"><strong>Members:<\/strong><span>" + (escapeHtml(booking.members)) + "<\/span><\/div>")
@@ -704,6 +722,13 @@
 
     const dateSel = document.getElementById('dateSelect');
     if (dateSel) {
+      const hasDateOpt = Array.from(dateSel.options || []).some(o => o.value === b.date);
+      if (!hasDateOpt && b.date) {
+        const opt = document.createElement('option');
+        opt.value = b.date;
+        opt.textContent = formatFrontendDate(b.date);
+        dateSel.appendChild(opt);
+      }
       dateSel.value = b.date;
       if (typeof onBookingDateChange === 'function') onBookingDateChange();
       dateSel.disabled = true;
@@ -711,9 +736,17 @@
 
     const periodSel = document.getElementById('periodSelect');
     if (periodSel) {
+      const hasPeriodOpt = Array.from(periodSel.options || []).some(o => o.value === b.period);
+      if (!hasPeriodOpt && b.period) {
+        const pOpt = document.createElement('option');
+        pOpt.value = b.period;
+        pOpt.textContent = b.period;
+        periodSel.appendChild(pOpt);
+      }
       periodSel.value = b.period;
       periodSel.disabled = true;
     }
+    if (typeof refreshSlotStock === 'function') refreshSlotStock();
 
     const eqBody = document.getElementById('equipBody');
     if (eqBody && typeof addEquipRow === 'function') {

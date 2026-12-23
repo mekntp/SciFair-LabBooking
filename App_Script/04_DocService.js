@@ -174,15 +174,47 @@ function resolveUniqueTabTitle_(projectDoc, baseTitle) {
 function appendBookingTabToProjectDoc_(bookingId, payload) {
   const parsedDoc = extractDocAndTabIdFromUrl_(payload.docUrl);
   if (!parsedDoc.docId) {
-    throw new Error('โครงงานนี้ยังไม่มีลิงก์ Google Doc ที่ถูกต้องในชีต Projects กรุณาติดต่อเจ้าหน้าที่แล็บ');
+    throw new Error('DOC_URL_INVALID: โครงงานนี้ยังไม่มีลิงก์ Google Doc ที่ถูกต้องในชีต Projects กรุณาติดต่อเจ้าหน้าที่แล็บ');
   }
   const projectDocId = parsedDoc.docId;
+  const requestedBookingId = String(bookingId || '').trim();
   let newTabTitle = '';
+  let existingMatchedTab = null;
   const projectDoc = DocumentApp.openById(projectDocId);
   try {
-    newTabTitle = resolveUniqueTabTitle_(projectDoc, formatBookingTabTitle_(payload.date, payload.period));
+    if (requestedBookingId && typeof projectDoc.getTabs === 'function') {
+      const existingTabs = projectDoc.getTabs() || [];
+      for (let i = 0; i < existingTabs.length; i++) {
+        try {
+          const tabObj = existingTabs[i];
+          const bodyText = tabObj && typeof tabObj.asDocumentTab === 'function'
+            ? String(tabObj.asDocumentTab().getBody().getText() || '')
+            : '';
+          if (bodyText.includes(requestedBookingId)) {
+            existingMatchedTab = {
+              tabId: typeof tabObj.getId === 'function' ? String(tabObj.getId() || '').trim() : '',
+              tabTitle: typeof tabObj.getTitle === 'function' ? String(tabObj.getTitle() || '').trim() : ''
+            };
+            break;
+          }
+        } catch (tabScanErr) {}
+      }
+    }
+    if (!existingMatchedTab) {
+      newTabTitle = resolveUniqueTabTitle_(projectDoc, formatBookingTabTitle_(payload.date, payload.period));
+    }
   } finally {
     projectDoc.saveAndClose();
+  }
+
+  if (existingMatchedTab && existingMatchedTab.tabId) {
+    return {
+      bookingId: requestedBookingId,
+      docUrl: `https://docs.google.com/document/d/${projectDocId}/edit?tab=${existingMatchedTab.tabId}`,
+      tabTitle: existingMatchedTab.tabTitle || formatBookingTabTitle_(payload.date, payload.period),
+      tabId: existingMatchedTab.tabId,
+      reused: true
+    };
   }
 
   const batchResp = Docs.Documents.batchUpdate({
@@ -197,6 +229,18 @@ function appendBookingTabToProjectDoc_(bookingId, payload) {
 
   const canonicalBookingId = String(bookingId || tabId || '').trim();
 
+  const cleanupOrphanTab_ = () => {
+    try {
+      if (typeof Docs !== 'undefined' && Docs.Documents && typeof Docs.Documents.batchUpdate === 'function') {
+        Docs.Documents.batchUpdate({
+          requests: [{ deleteTab: { tabId: tabId } }]
+        }, projectDocId);
+      }
+    } catch (cleanupErr) {
+      Logger.log('[DocService] Failed to delete orphan tab ' + tabId + ': ' + cleanupErr.message);
+    }
+  };
+
   let refreshedDoc = null;
   let newTab = null;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -209,6 +253,7 @@ function appendBookingTabToProjectDoc_(bookingId, payload) {
     refreshedDoc = null;
   }
   if (!newTab || !refreshedDoc) {
+    cleanupOrphanTab_();
     throw new Error('Failed to locate newly created Google Doc tab: ' + tabId);
   }
 
@@ -269,8 +314,14 @@ function appendBookingTabToProjectDoc_(bookingId, payload) {
 
     // Attach tab-scoped NamedRanges for reliable post-approval status, room, supervisor & comment updates
     attachBookingReviewNamedRanges_(docTab, targetBody, initialLabRoomText);
-  } finally {
     refreshedDoc.saveAndClose();
+    refreshedDoc = null;
+  } catch (populateErr) {
+    if (refreshedDoc) {
+      try { refreshedDoc.saveAndClose(); } catch (closeErr) {}
+    }
+    cleanupOrphanTab_();
+    throw populateErr;
   }
 
   // Share silently (no Drive share spam emails)
@@ -829,15 +880,19 @@ function syncOrRestoreDocTable_(body, opts) {
  */
 function syncBookingDocTab_(docUrl, opts) {
   const parsed = resolveDocTabId_(docUrl, opts && opts.bookingId);
-  if (!parsed.docId) return;
-  if (opts && opts.requireTabId && !parsed.tabId) return;
+  if (!parsed.docId) {
+    throw new Error('DOC_URL_INVALID: Booking Doc URL is missing or invalid.');
+  }
+  if (!parsed.tabId) {
+    throw new Error('DOC_TAB_NOT_FOUND: Booking Doc URL is missing a valid tab ID (refusing to overwrite Tab 1).');
+  }
 
   const doc = DocumentApp.openById(parsed.docId);
   try {
-    const targetTab = (parsed.tabId && typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
-      (parsed.tabId ? doc.getTabs().find(t => t.getId() === parsed.tabId) : doc.getTabs()[0]);
+    const targetTab = (typeof doc.getTab === 'function' ? doc.getTab(parsed.tabId) : null) ||
+      doc.getTabs().find(t => t.getId() === parsed.tabId);
     if (!targetTab) {
-      return;
+      throw new Error(`DOC_TAB_NOT_FOUND: Google Doc tab '${parsed.tabId}' was not found.`);
     }
 
     const docTab = targetTab.asDocumentTab();

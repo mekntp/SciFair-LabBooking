@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED:** This release roadmap (`v3.6.2` → `v3.7.0`) is complete and retained for historical reference only. For current `v3.7.1` status and the deferred `v3.8.0` backlog, see [Planning.md](Planning.md) and [INDEX.md](INDEX.md).
+
 # SciFair Lab Booking App — Release Roadmap (`v3.6.2` → `v3.7.0`)
 
 **Repository:** `mekntp/SciFair-LabBooking`  
@@ -17,7 +19,7 @@
   - `appsscript.json` OAuth scopes remain unchanged (`drive`, `mail.google.com`, `script.send_mail` preserved; `gmail.send` stays removed).
 - **HtmlService Safety Rule (`v3.3.6d`):** **0 backticks** (no template literals), **0 raw HTML/RCDATA closing tags** (`</option>`, `</script>`, etc.) inside `<script>` blocks, and **0 native `alert()` / `confirm()`** calls.
 - **Canonical RBAC Roles:** `"TA"`, `"LabTech"`, `"Teacher"`, `"Admin"`, `"HoD"` (never `"TALT"` as a DB role string).
-- **Testing Safety Rule:** All live `/dev` and `/exec` QA uses **ONLY Workbook A → `Projects` Row 34 (`Dummy` / `Test`, `nattapat.poo@mahidol.ac.th`)** — never a real student project.
+- **Testing Safety Rule:** All live `/dev` and `/exec` QA uses **ONLY Workbook A → `Projects` Row 34 (`Dummy` / `Test`, `<ADMIN_EMAIL>`)** — never a real student project.
 - **Explicitly Excluded (Never Build):** Bilingual TH/EN toggle, Chemical Stock/Expiry/Lot monitoring, Waitlist / Smart Alternative Slot Suggestions, Automated 24h Reminders / "Chemicals Ready" alerts, Google Calendar / `.ics` export, Monthly/Term/Academic-Year reports, and Bulk Approve.
 
 ---

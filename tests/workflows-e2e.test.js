@@ -42,7 +42,7 @@ function createWorkflowEnv(overrides = {}) {
     TEST_DOC_ID: 'TEST_DOC_ID',
     PROPOSAL_GENERATOR_SHEET_ID: 'PROPOSAL_GEN_ID',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/DEV_WF/exec',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026'
   };
   const cacheStore = {};
@@ -278,7 +278,7 @@ function createWorkflowEnv(overrides = {}) {
     ],
     Supervisors: [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Nan', 'TA', 'nan@mahidol.ac.th', 'Ms.'],
       ['Fay', 'Teacher', 'fay@mahidol.ac.th', 'Ms.'],
       ['Bala', 'Teacher', 'bala@mahidol.ac.th', 'Mr.']
@@ -412,7 +412,7 @@ function createWorkflowEnv(overrides = {}) {
     },
     Session: {
       getActiveUser: () => ({ getEmail: () => currentActiveEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }),
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' }),
       getScriptTimeZone: () => 'Asia/Bangkok'
     },
     ScriptApp: {
@@ -575,7 +575,7 @@ function createWorkflowEnv(overrides = {}) {
       wasteDisposal: 'Sink'
     });
 
-    env.setActor('nattapat.poo@mahidol.ac.th');
+    env.setActor('admin.test@mahidol.ac.th');
     const dec = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
       bookingId: String(env.sheetsData.Queue[1][0]),
@@ -611,7 +611,7 @@ function createWorkflowEnv(overrides = {}) {
 
     // Staff requests clarification
     const wf4BookingId = String(env.sheetsData.Queue[1][0]);
-    env.setActor('nattapat.poo@mahidol.ac.th');
+    env.setActor('admin.test@mahidol.ac.th');
     const clar = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
       bookingId: wf4BookingId,
@@ -641,7 +641,7 @@ function createWorkflowEnv(overrides = {}) {
     assert.strictEqual(clarLog2[0].answers[0].answer, '80C for 10 min');
 
     // Staff approves
-    env.setActor('nattapat.poo@mahidol.ac.th');
+    env.setActor('admin.test@mahidol.ac.th');
     const app = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
       bookingId: wf4BookingId,
@@ -671,7 +671,7 @@ function createWorkflowEnv(overrides = {}) {
     env.sandbox.drainOutbox_();
     assert.strictEqual(env.sandbox.getAvailableStockForSlot_(D0, 'P6')['Beaker 100mL'], 6);
 
-    env.setActor('nattapat.poo@mahidol.ac.th');
+    env.setActor('admin.test@mahidol.ac.th');
     const rej = env.sandbox.apiProcessTaltDecision({
       rowNum: 2,
       bookingId: String(env.sheetsData.Queue[1][0]),
@@ -715,7 +715,7 @@ function createWorkflowEnv(overrides = {}) {
     });
 
     const wf6BookingId = String(env.sheetsData.Queue[1][0]);
-    env.setActor('nattapat.poo@mahidol.ac.th');
+    env.setActor('admin.test@mahidol.ac.th');
     const beforeCount = env.sentGmail.length;
     const silentEdit = env.sandbox.apiUpdateBookingFromLog({
       rowNum: 2,
@@ -752,7 +752,7 @@ function createWorkflowEnv(overrides = {}) {
 
   // WF-07: Block Out Lab Class Workflow
   test('WF-07', 'Staff blocks out Lab Class slots -> BLK- IDs created and Schedule marked UNAVAILABLE', () => {
-    const env = createWorkflowEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createWorkflowEnv({ activeUserEmail: 'admin.test@mahidol.ac.th' });
     const blk = env.sandbox.apiBlockLabClassSlots({
       slots: [
         { date: D1, period: 'P4' },
@@ -768,7 +768,7 @@ function createWorkflowEnv(overrides = {}) {
 
   // WF-08: Stealth Admin Gateway PIN & Cache Flush
   test('WF-08', 'Staff verifies Stealth Admin PIN and flushes RAM cache cleanly', () => {
-    const env = createWorkflowEnv({ activeUserEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createWorkflowEnv({ activeUserEmail: 'admin.test@mahidol.ac.th' });
     const badPin = env.sandbox.apiVerifyAdminGatewayPin('0000');
     assert.strictEqual(badPin.ok, false);
     const goodPin = env.sandbox.apiVerifyAdminGatewayPin('2026');

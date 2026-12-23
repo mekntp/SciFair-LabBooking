@@ -75,7 +75,8 @@ function parseMinGradeMeta_(rawVal) {
   if (raw.includes('Y12') || raw === '11' || raw === 'G11') return { minGrade: 11, isTtOnly: false };
   const num = Number(raw.replace(/^G/i, ''));
   if (Number.isFinite(num) && num >= 10 && num <= 12) return { minGrade: Math.floor(num), isTtOnly: false };
-  return { minGrade: 10, isTtOnly: false };
+  Logger.log(`[InventoryService] Unrecognized Min Grade "${raw}" — failing closed to TT/Staff-only (minGrade 12, isTtOnly true).`);
+  return { minGrade: 12, isTtOnly: true };
 }
 
 /**
@@ -777,27 +778,46 @@ function resolveStockKey_(stockMap, rawName) {
   return Object.keys(stockMap).find(k => k.toLowerCase() === baseLower) || null;
 }
 
-function deductSlotItemsFromMap_(stockMap, rawJson) {
-  JSON.parse(rawJson || '[]').forEach(item => {
-    if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
-      const key = resolveStockKey_(stockMap, item.name);
-      if (key && stockMap[key] !== 'Unlimited') {
-        const qty = Number(item.qty);
-        if (!Number.isFinite(qty) || qty <= 0) {
-          throw new Error(`VALIDATION_ERROR: Invalid item quantity for "${String((item && item.name) || '').trim()}"`);
+function deductSlotItemsFromMap_(stockMap, rawJson, logCtx) {
+  const ctxBid = (logCtx && logCtx.bookingId) ? String(logCtx.bookingId).trim() : 'unknown';
+  const ctxCat = (logCtx && logCtx.category) ? String(logCtx.category).trim() : 'Items';
+  let parsed;
+  try {
+    parsed = JSON.parse(rawJson || '[]');
+  } catch (parseErr) {
+    Logger.log(`[InventoryService] Corrupt ${ctxCat} JSON in booking ${ctxBid}: ${parseErr.message}`);
+    return;
+  }
+  if (!Array.isArray(parsed)) {
+    Logger.log(`[InventoryService] Non-array ${ctxCat} JSON in booking ${ctxBid}`);
+    return;
+  }
+  parsed.forEach((item, itemIdx) => {
+    try {
+      if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
+        const key = resolveStockKey_(stockMap, item.name);
+        if (key && stockMap[key] !== 'Unlimited') {
+          const qty = Number(item.qty);
+          if (!Number.isFinite(qty) || qty <= 0) {
+            throw new Error(`VALIDATION_ERROR: Invalid item quantity for "${String((item && item.name) || '').trim()}"`);
+          }
+          const remaining = Math.max(0, stockMap[key] - qty);
+          if (!Number.isFinite(remaining)) {
+            throw new Error(`Computed remaining stock is NaN for "${key}"`);
+          }
+          stockMap[key] = remaining;
         }
-        const remaining = Math.max(0, stockMap[key] - qty);
-        if (!Number.isFinite(remaining)) {
-          throw new Error(`VALIDATION_ERROR: Computed remaining stock is NaN for "${key}"`);
-        }
-        stockMap[key] = remaining;
       }
+    } catch (itemErr) {
+      if (itemErr && itemErr.message && itemErr.message.startsWith('VALIDATION_ERROR:')) throw itemErr;
+      Logger.log(`[InventoryService] Corrupt ${ctxCat} item #${itemIdx} in booking ${ctxBid}: ${itemErr.message}`);
     }
   });
 }
 
 /**
  * Validates requested Equipment or Chemical rows against live slot stock.
+ * Clones the stock map and decrements remaining quantity per row to prevent duplicate-row double-spend.
  * Skips Unlimited / unlisted ("Ask the lab") items while failing closed on insufficient stock.
  * @param {Array<Object>} items
  * @param {Object<string, number|string>} currentStock
@@ -805,19 +825,22 @@ function deductSlotItemsFromMap_(stockMap, rawJson) {
  * @param {Function} insufficientMsgFn
  */
 function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientMsgFn) {
+  const remainingStock = Object.assign({}, currentStock || {});
   for (const item of items) {
     const qty = Number(item && item.qty);
     if (!Number.isFinite(qty) || qty <= 0) {
       throw new Error(`VALIDATION_ERROR: Invalid ${nounLabel} quantity for "${String((item && item.name) || '').trim()}"`);
     }
     if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
-      const key = resolveStockKey_(currentStock, item.name);
+      const key = resolveStockKey_(remainingStock, item.name);
       if (!key) continue; // Custom/unlisted item -> reviewed via "Ask the lab"
-      const avail = currentStock[key];
+      const avail = remainingStock[key];
       if (avail === 'Unlimited') continue;
-      if (qty > (avail ?? 0)) {
-        throw new Error(insufficientMsgFn(item, avail));
+      const availNum = avail ?? 0;
+      if (qty > availNum) {
+        throw new Error(insufficientMsgFn(item, availNum));
       }
+      remainingStock[key] = availNum - qty;
     }
   }
 }
@@ -882,10 +905,17 @@ function getAvailableStockForSlot_(dateStr, period, excludeRowNum) {
       const status = String(row[QUEUE_COL.IDX.APPROVAL_STATUS]).trim();
 
       if (rowDate === dateStr && rowBasePeriod === basePeriod && holdStatuses.includes(status)) {
+        const safeBid = String(row[QUEUE_COL.IDX.BOOKING_ID] || `row-${rowNum}`).trim();
         try {
-          deductSlotItemsFromMap_(stockMap, row[QUEUE_COL.IDX.EQUIPMENT_JSON]);
-          deductSlotItemsFromMap_(stockMap, row[QUEUE_COL.IDX.CHEMICALS_JSON]);
-        } catch (e) {}
+          deductSlotItemsFromMap_(stockMap, row[QUEUE_COL.IDX.EQUIPMENT_JSON], { bookingId: safeBid, category: 'Equipment' });
+        } catch (eqErr) {
+          Logger.log(`[InventoryService] Equipment stock deduction warning for ${safeBid}: ${eqErr.message}`);
+        }
+        try {
+          deductSlotItemsFromMap_(stockMap, row[QUEUE_COL.IDX.CHEMICALS_JSON], { bookingId: safeBid, category: 'Chemical' });
+        } catch (chErr) {
+          Logger.log(`[InventoryService] Chemical stock deduction warning for ${safeBid}: ${chErr.message}`);
+        }
       }
     });
   }
@@ -923,13 +953,15 @@ function normalizeEquipmentConditionStatus_(rawVal) {
   if (s === 'under maintenance' || s === 'maintenance' || s === 'repair') return 'Under Maintenance';
   if (s === 'damaged' || s === 'broken') return 'Damaged';
   if (s === 'missing' || s === 'lost') return 'Missing';
-  return 'Available';
+  Logger.log(`[InventoryService] Unrecognized ConditionStatus "${String(rawVal).trim()}" — failing closed to Under Maintenance.`);
+  return 'Under Maintenance';
 }
 
 /**
  * Checks whether a target booking date (yyyy-MM-dd) falls within an optional inclusive
  * maintenance date window [maintenanceStartDate, maintenanceEndDate].
  * When both bounds are blank, returns true (applies to all dates).
+ * Fails closed (returns true / unavailable) if a manual sheet typo yields start > end.
  * @param {string} [dateStr]
  * @param {string} [maintenanceStartDate]
  * @param {string} [maintenanceEndDate]
@@ -939,7 +971,10 @@ function isDateInMaintenanceWindow_(dateStr, maintenanceStartDate, maintenanceEn
   const start = String(maintenanceStartDate || '').trim();
   const end = String(maintenanceEndDate || '').trim();
   if (!start && !end) return true;
-  if (start && end && start > end) return false;
+  if (start && end && start > end) {
+    Logger.log(`[InventoryService] Inverted maintenance window (${start} > ${end}) — failing closed (unavailable).`);
+    return true;
+  }
   let target = String(dateStr || '').trim();
   if (!target) {
     try {

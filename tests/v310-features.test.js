@@ -13,7 +13,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const APP_SCRIPT_DIR = path.join(ROOT_DIR, 'App_Script');
 
 function makeRichDocEnv(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
   const todayFixed = options.todayFixed || '2026-11-25';
   const sentEmails = [];
   const driveApiGrants = [];
@@ -26,10 +26,10 @@ function makeRichDocEnv(options = {}) {
     STUDENT_SHEET_ID: 'STUB_STUDENT',
     BACKEND_SHEET_ID: 'STUB_BACKEND',
     TEMPLATE_DOC_ID: '15t3zceeERnrByaNzc7v2ezr6_fO89ulsTu-4UdeCfy4',
-    TEST_DOC_ID: '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68',
+    TEST_DOC_ID: 'SYNTH_TEST_DOC_ID_00000000000001',
     PROPOSAL_GENERATOR_SHEET_ID: 'STUB_PROP',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   };
@@ -116,11 +116,11 @@ function makeRichDocEnv(options = {}) {
     ]),
     'Projects': makeSheet('Projects', [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Science Teacher', 'Approval', 'Subject', 'Email Addresses', 'Google Doc URL'],
-      ['Dummy', 'Test', 'Mek, Mai', '1301', 'Dr. HoD', 'Approved', 'Science', 'student@student.mahidol.ac.th', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.7dvdqppgj5gm']
+      ['Dummy', 'Test', 'Mek, Mai', '1301', 'Dr. HoD', 'Approved', 'Science', 'student@student.mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.synth_dummy_tab01']
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th'],
       ['Mai', 'TA', 'mai@mahidol.ac.th'],
       ['Fern', 'TA', 'fern@mahidol.ac.th'],
       ['Dr. HoD', 'HoD', 'hod@mahidol.ac.th'],
@@ -142,7 +142,7 @@ function makeRichDocEnv(options = {}) {
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Domains', '2026-11-25 18:00:00'],
       ['WEBAPP_EXEC_URL', options.execUrl !== undefined ? options.execUrl : '', 'STRING', 'Exec URL', '2026-11-25 18:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-11-25 18:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-25 18:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-25 18:00:00']
     ]),
     'Queue': makeSheet('Queue', [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Google Doc URL', 'Feedback']
@@ -265,8 +265,8 @@ function makeRichDocEnv(options = {}) {
     '15t3zceeERnrByaNzc7v2ezr6_fO89ulsTu-4UdeCfy4': [
       { id: 't.tmpl', title: 'Booking Template', children: makeTemplateChildren(), namedRanges: {} }
     ],
-    '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68': [
-      { id: 't.7dvdqppgj5gm', title: 'Dummy Overview', children: [makeParagraph('Overview')], namedRanges: {} }
+    'SYNTH_TEST_DOC_ID_00000000000001': [
+      { id: 't.synth_dummy_tab01', title: 'Dummy Overview', children: [makeParagraph('Overview')], namedRanges: {} }
     ]
   };
 
@@ -368,7 +368,7 @@ function makeRichDocEnv(options = {}) {
     },
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     CacheService: {
       getScriptCache: () => ({
@@ -472,7 +472,7 @@ function makeRichDocEnv(options = {}) {
     },
     DriveApp: {
       getFileById: () => ({
-        getOwner: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' }),
+        getOwner: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' }),
         getEditors: () => [],
         addEditor: (e) => addEditorCalls.push(e)
       })
@@ -518,7 +518,7 @@ function runV310Tests() {
   });
 
   test('TC-V310-02', 'Template table parsing, Wed P8 (30min) tab title, silent Drive share, and Approval dropdown chip sync', () => {
-    const env = makeRichDocEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = makeRichDocEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     // Wed P8 (30min) tab title format
     assert.strictEqual(env.sandbox.formatBookingTabTitle_('2026-11-25', 'P8 (30min)'), 'Wed P8 (30min), Nov-25');
     assert.strictEqual(env.sandbox.formatBookingTabTitle_('2026-11-26', 'P6'), 'Thu P6, Nov-26');
@@ -543,7 +543,7 @@ function runV310Tests() {
     assert.strictEqual(thuRes.data.tabTitle, 'Thu P6, Nov-26');
     env.sandbox.drainOutbox();
 
-    const thuTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
+    const thuTab = env.docsStore['SYNTH_TEST_DOC_ID_00000000000001'][1];
     assert.strictEqual(thuTab.title, 'Thu P6, Nov-26');
     const eqTable = thuTab.children.find(c => c._type === 'TABLE' && c._rows[0][1].includes('Item Name'));
     assert.strictEqual(eqTable._rows.length, 3, 'Header + 2 cloned equipment rows');
@@ -576,7 +576,7 @@ function runV310Tests() {
     assert.strictEqual(friRes.ok, true);
     env.sandbox.CacheService.getScriptCache().remove('THROTTLE_DRAIN_OUTBOX');
     env.sandbox.drainOutbox();
-    const friTab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][2];
+    const friTab = env.docsStore['SYNTH_TEST_DOC_ID_00000000000001'][2];
     const activeTables = friTab.children.filter(c => c._type === 'TABLE' && !c.isRemoved());
     assert.strictEqual(activeTables.length, 1, 'Only Equipment table should remain; Chemicals table must be deleted');
     const chemMarkerPara = friTab.children.find(c => c._type === 'PARAGRAPH' && c.getText() === 'None requested');
@@ -584,7 +584,7 @@ function runV310Tests() {
   });
 
   test('TC-V310-03 & TC-V310-04 & TC-V310-05', 'Required Reject/Clarify feedback, Two-Way Doc Sync, HoD CC, Email Subject/Signature & Portal URL', () => {
-    const env = makeRichDocEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', execUrl: 'https://script.google.com/macros/s/PROD_EXEC/exec' });
+    const env = makeRichDocEnv({ activeEmail: 'admin.test@mahidol.ac.th', execUrl: 'https://script.google.com/macros/s/PROD_EXEC/exec' });
     const subRes = env.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy',
       date: '2026-11-26',
@@ -615,7 +615,7 @@ function runV310Tests() {
       feedback: 'Add volume'
     });
     assert.strictEqual(clarRes.ok, true, clarRes.message);
-    const tab = env.docsStore['1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'][1];
+    const tab = env.docsStore['SYNTH_TEST_DOC_ID_00000000000001'][1];
     assert(tab.children[1].getText().includes('Status: NEEDS CLARIFICATION'));
     assert.strictEqual(tab.children[tab.children.length - 1].getText(), 'Add volume');
 
@@ -642,7 +642,7 @@ function runV310Tests() {
     assert(lastMail.body.includes('Cheers,\nSciFair Lab Booking Portal (https://script.google.com/macros/s/PROD_EXEC/exec)'));
 
     // Digest email falls back to /dev when WEBAPP_EXEC_URL is empty
-    const envDevFallback = makeRichDocEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th', execUrl: '' });
+    const envDevFallback = makeRichDocEnv({ activeEmail: 'admin.test@mahidol.ac.th', execUrl: '' });
     envDevFallback.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'
@@ -656,7 +656,7 @@ function runV310Tests() {
     const nonAdminEnv = makeRichDocEnv({ activeEmail: 'mai@mahidol.ac.th' });
     assert.throws(() => nonAdminEnv.sandbox.resetProductionDatabase(), /AUTH_DENIED/);
 
-    const env = makeRichDocEnv({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = makeRichDocEnv({ activeEmail: 'admin.test@mahidol.ac.th' });
     const sub6 = env.sandbox.apiSubmitStudentBooking({
       projectId: 'Dummy', date: '2026-11-26', period: 'P6',
       equipment: [{ fromLab: 'Yes', name: 'Hotplate stirrer', qty: 1 }], chemicals: [], procedure: 'x', wasteDisposal: 'y'

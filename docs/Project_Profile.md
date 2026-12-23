@@ -2,9 +2,8 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Benchmark Release:** `v3.7.0` — **LIVE on `/exec`** *(Benchmark Release 🚀 — Deployed 2026-12-22, `Config!WEBAPP_EXEC_URL` updated, Dummy Row 34 test data cleaned up; Phases A–D Complete)*  
-**Active Staging Draft:** `v3.7.1a` *(Batch 1 — Security, RBAC, Trigger & Rollover Hardening on `fix/v3.7.1-audit-hardening`; production `/exec` untouched)*  
-**Live Production (`/exec`):** `v3.7.0` (`https://script.google.com/a/macros/mahidol.ac.th/s/AKfycbwGzzeaCBXzcydiIvCFAotMVwQuW2VXzvj8wo8Amk4luneS34f7NkRb7ZOe8jCIxtr61A/exec`)
+**Active Benchmark Release:** `v3.7.1` *(Audit Hardening & Release Hygiene — Batches 1–3 Complete on `fix/v3.7.1-audit-hardening`, ready for `/dev` staging & `/exec` promotion)*  
+**Live Production (`/exec`):** `<PRODUCTION_EXEC_URL>` *(managed via `Backend!Config!WEBAPP_EXEC_URL`)*
 
 ---
 
@@ -28,14 +27,15 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 
 | Persona | Visible Tabs | Project Pill (`#activeProjectBanner`) | Booking / Review / Admin Powers | Tutorial Track |
 | :--- | :--- | :--- | :--- | :--- |
-| **Staff (`Admin`, `TA`, `LabTech`)** | All 8 admin/booking tabs (excludes `My Bookings`) | **Hidden** in Admin Mode | Full booking, Approve/Clarify/Reject (`"Does the lab have?"` pills, `sourceBookingId` context, TALT `BLK-` conflict guard), **Chemical Prep**, Block Lab Classes (17 Subjects + mass-edit), Compact Booking Logs (**Bulk Actions** excl. Bulk Approve, PIN-gated Edits/`BLK-` Deletes, PIN-free `Details`/`Expand ↗`), Stats, Stealth Gateway | `staff` (9 steps) |
-| **Staff in Student Simulator (`Viewing as Student ⇄`)** | **Weekly View**, **Daily View**, **Lab Booking Form**, **My Bookings** + Amber Simulator Banner | **Visible** — click opens selectable project dropdown | Previews grade lunch limits, CLEAPSS grade/conc gates & lead-time rules; switches `?` guide to Student track | `student` (7 steps) |
-| **Observer (`Teacher`, `HoD`)** | **Weekly View**, **Daily View** (read-only 3-room matrix), **Approval Queue** (read-only `View Details`), **Booking Logs** (compact rows + `View Details`/`Expand ↗`), **Stats** | **Hidden** | **Zero mutations:** Blocked UI + server `requireBookableAccess_()` & `requireStaffAccess_()` (`AUTH_DENIED`); selectable supervisor + auto-CC on emails; cannot see `Chemical Prep` or cabinet `stockConc` | `teacher` (6 steps) |
-| **Student / Whitelisted** | **Weekly View**, **Daily View**, **Lab Booking Form**, **My Bookings** | **Visible** — click opens matched project picker | Book grade lunch (**G10→P6**, **G11→P4**, **G12→P5**) or **P8** (`Ask the lab` / `No, Bring your own`), subject to CLEAPSS grade/TT & desired concentration caps; complete 6-topic `"Hazards"` Risk Assessment; answer Clarifications (`EXPIRED` past-date), Edit pending, Cancel owned, Book Again, Auto-Save Draft | `student` (7 steps) |
+| **Admin (`Admin`)** | **12** visible tabs (grouped under `Dashboard`, `Calendar ▾`, `Lab Booking Form`, `Approval Queue`, `Chemical Prep`, `Logs & Blocks ▾`, `Directory & Stats ▾`, `Admin ▾`; excludes `My Bookings`) | **Hidden** in Admin Mode | Full Staff powers + **Message Templates**, **Calendar & Audit** (Impact Preview, Term Archive & Member Redaction), Stealth Gateway / Export / Import, Admin Trigger Installer | `staff` (9 steps) |
+| **TALT Staff (`TA`, `LabTech`)** | **10** visible tabs (same as Admin minus `Admin ▾` (`Message Templates`, `Calendar & Audit`); excludes `My Bookings`) | **Hidden** in Staff Mode | Full booking, Approve/Clarify/Reject (`"Does the lab have?"` pills, `sourceBookingId` context, TALT `BLK-` conflict guard), **Chemical Prep**, Block Lab Classes (17 Subjects + mass-edit), Compact Booking Logs (**Bulk Actions** excl. Bulk Approve, PIN-gated Edits/`BLK-` Deletes, PIN-free `Details`/`Expand ↗`), Projects Directory, Stats | `staff` (9 steps) |
+| **Staff in Student Simulator (`Viewing as Student ⇄`)** | **4** visible tabs (**Weekly View**, **Daily View**, **Lab Booking Form**, **My Bookings**) + Amber Simulator Banner | **Visible** — click opens selectable project dropdown | Previews grade lunch limits, CLEAPSS grade/conc gates & lead-time rules; switches `?` guide to Student track | `student` (7 steps) |
+| **Observer (`Teacher`, `HoD`)** | **5** visible tabs (**Weekly View**, **Daily View**, **Approval Queue**, **Booking Logs**, **Stats**) | **Hidden** | **Zero mutations:** Blocked UI + server `requireBookableAccess_()` & `requireStaffAccess_()` (`AUTH_DENIED`); selectable supervisor + auto-CC on emails; cannot see `Chemical Prep` or cabinet `stockConc` | `teacher` (6 steps) |
+| **Student / Whitelisted** | **4** visible tabs (**Weekly View**, **Daily View**, **Lab Booking Form**, **My Bookings**) | **Visible** — click opens matched project picker | Book grade lunch (**G10→P6**, **G11→P4**, **G12→P5**) or **P8** (`Ask the lab` / `No, Bring your own`), subject to CLEAPSS grade/TT & desired concentration caps; complete 6-topic `"Hazards"` Risk Assessment; answer Clarifications (`EXPIRED` past-date), Edit pending, Cancel owned, Book Again, Auto-Save Draft | `student` (7 steps) |
 
 ---
 
-## 3. Core Functional Rules (`v3.7.0`)
+## 3. Core Functional Rules (`v3.7.1`)
 
 - **UI Feedback Policy (`0` Native OS Dialogs):** Native `alert()` / `confirm()` boxes are forbidden across `.html` modules. Critical validations, errors, booking cancellation, soft-cap overrides, apparatus warnings, and PIN errors use styled **`#appDialogModal`**; routine confirmations use tiered **`showToast()`** (`4500ms` info/success, `8000–8500ms` warn/error, hover-pause, tap-hold, word-wrap, dismiss button).
 - **CLEAPSS Chemical Limits & Privacy Boundary:** Student `Lab Inventory` keeps numeric `Max Conc. Value` / `Stock Conc. Value` separate from `M` / `% w/v` / `% v/v` units. `%` is defined universally as `% w/v` ($C_{\%\text{w/v}} = C_{\text{M}} \times \text{MM} / 10$). Cabinet `stockConcValue`/`stockConcUnit` are stripped for non-staff; Google Docs (`04_DocService.js`) and student views never display TALT stock-prep math. Deterministic equipment completeness warns (non-blocking) if prep or dilution glassware (`Digital Balance`, `Spatula`, `Weighing Paper` or `Pipette/Cylinder`, `Volumetric Flask`, `Beaker`, `Dropper`) is omitted.

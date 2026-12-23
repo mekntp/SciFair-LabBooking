@@ -1222,7 +1222,8 @@ function sendDailyTaltDigest(opts) {
       `[SciFairBooking] Daily Lab Digest: ${todayDisplay} (Day ${dayType}) — ${todayBookings.length} Today, ${pendingOtherDays.length} Pending`,
       plainBody,
       cfg,
-      wrapEmailContainerHtml_(htmlBody)
+      wrapEmailContainerHtml_(htmlBody),
+      { throwOnError: true }
     );
 
     try {

@@ -15,16 +15,16 @@ const {
 } = require('./helpers/gas-sandbox');
 
 function createV330Env(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
   const cacheStore = {};
   const scriptProps = {
     STUDENT_SHEET_ID: 'STUB_STUDENT_V330',
     BACKEND_SHEET_ID: 'STUB_BACKEND_V330',
     TEMPLATE_DOC_ID: '15t3zceeERnrByaNzc7v2ezr6_fO89ulsTu-4UdeCfy4',
-    TEST_DOC_ID: '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68',
+    TEST_DOC_ID: 'SYNTH_TEST_DOC_ID_00000000000001',
     PROPOSAL_GENERATOR_SHEET_ID: 'STUB_PROP',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   };
@@ -43,7 +43,7 @@ function createV330Env(options = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Mai', 'TA', 'mai@mahidol.ac.th', 'Ms.'],
       ['Fay', 'Teacher', 'teacher@mahidol.ac.th', 'Ms.'],
       ['Turner', 'HoD', 'hod@mahidol.ac.th', 'Mr.']
@@ -63,7 +63,7 @@ function createV330Env(options = {}) {
       ['ENABLE_ADVANCE_LEAD_TIME_LOCK', 'false', 'BOOLEAN', 'Lock', '2026-11-25 10:00:00'],
       ['ALLOWED_DOMAINS', 'mahidol.ac.th,student.mahidol.edu,student.mahidol.ac.th', 'COMMA_LIST', 'Domains', '2026-11-25 10:00:00'],
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-11-25 10:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'Admin', '2026-11-25 10:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'Admin', '2026-11-25 10:00:00']
     ]),
     'Queue': makeSheet('Queue', options.queueRows || [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON'],
@@ -96,7 +96,7 @@ function createV330Env(options = {}) {
     },
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     CacheService: {
       getScriptCache: () => ({
@@ -142,7 +142,7 @@ function createV330Env(options = {}) {
   return { sandbox, studentSheets, backendSheets };
 }
 
-(function runV330Tests() {
+async function runV330Tests() {
   const results = [];
   const asyncQueue = [];
   function test(id, name, fn) {
@@ -234,7 +234,7 @@ function createV330Env(options = {}) {
   });
 
   test('TC-V330B-03', 'Project Pill hidden in Admin view, visible in Viewing as Student Simulator with interactive dropdown group switcher', () => {
-    const env = createV330Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const env = createV330Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const appData = env.sandbox.apiGetInitialAppData().data;
     const h = createClientDomHarness();
     h.clientCtx.initForm(appData);
@@ -347,7 +347,7 @@ function createV330Env(options = {}) {
     assert.strictEqual(h.elements['procedureField'].value, 'Step 1');
 
     // 4. Staff Stats Room Utilization + Top 5 Gear + Booking Logs Count Pills
-    const staffEnv = createV330Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const staffEnv = createV330Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const staffData = staffEnv.sandbox.apiGetInitialAppData().data;
     const hStaff = createClientDomHarness();
     hStaff.clientCtx.initForm(staffData);
@@ -362,7 +362,7 @@ function createV330Env(options = {}) {
     assert.strictEqual(stuEnv.sandbox.apiRunInternalSheetAudit().ok, false);
 
     // Staff runs healthy audit across Student + Backend workbooks (zero external DB calls)
-    const staffEnv = createV330Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+    const staffEnv = createV330Env({ activeEmail: 'admin.test@mahidol.ac.th' });
     const okAudit = staffEnv.sandbox.apiRunInternalSheetAudit();
     assert.strictEqual(okAudit.ok, true, okAudit.message);
     assert.strictEqual(okAudit.data.status, 'HEALTHY');
@@ -370,7 +370,7 @@ function createV330Env(options = {}) {
 
     // Corrupt Inventory negative stock + orphan queue project -> detected cleanly
     const warnEnv = createV330Env({
-      activeEmail: 'nattapat.poo@mahidol.ac.th',
+      activeEmail: 'admin.test@mahidol.ac.th',
       inventoryRows: [
         ['Category', 'Item / Chemical Name', 'Type', 'Total Stock', 'Unit', 'Notes'],
         ['Equipment', 'Broken Scale', 'Tool', -5, 'pcs', '']
@@ -389,9 +389,18 @@ function createV330Env(options = {}) {
     assert.strictEqual(hStu.elements['stealthAdminModal'].classList.contains('hidden'), true, 'Student must not open Stealth modal');
   });
 
-  Promise.all(asyncQueue).then(() => {
-    const failed = results.filter(r => !r.passed);
-    console.log(`\nv3.3.0b Features Summary: ${results.length - failed.length}/${results.length} passed.`);
-    if (failed.length > 0) process.exit(1);
+  await Promise.all(asyncQueue);
+  const failed = results.filter(r => !r.passed);
+  console.log(`\nv3.3.0b Features Summary: ${results.length - failed.length}/${results.length} passed.`);
+  if (failed.length > 0) {
+    throw new Error(`v330-features.test.js: ${failed.length} test(s) failed`);
+  }
+}
+
+module.exports = { run: runV330Tests };
+if (require.main === module) {
+  runV330Tests().catch(err => {
+    console.error(err && err.stack ? err.stack : err);
+    process.exit(1);
   });
-})();
+}

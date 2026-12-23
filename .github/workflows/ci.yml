@@ -22,11 +22,12 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Check App_Script/*.js syntax
+      - name: Check App_Script/*.js and Playwright E2E syntax
         run: |
           for f in App_Script/*.js; do
             node --check "$f"
           done
+          node --check tests/e2e-ui.spec.js
 
       - name: Run offline GAS unit test suites (read-only)
         run: node tests/gas-unit.test.js

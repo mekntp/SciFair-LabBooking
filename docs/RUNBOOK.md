@@ -1,47 +1,58 @@
-# Operational Runbook — Setup, Deployment, Audits & Rollback (`v3.7.0`)
+# Operational Runbook — Setup, Deployment, Audits & Rollback (`v3.7.1`)
 
 Applies to **Science Fair Lab Booking Portal** (Project 13, Lab Oops OS).  
-Never commit `App_Script/.clasp.json`, real Google IDs, Stealth PINs, or webhook URLs into Git or `docs/`.
+Never commit `App_Script/.clasp.json`, `.clasprc.json`, `.env`, real Google IDs, personal emails, Stealth PINs, live `/exec` URLs, or webhook URLs into Git or `docs/`.
 
 ---
 
 ## 1. Local Dev Setup & Testing
 
 ```powershell
-# 1. Configure clasp locally (copy template and insert <APPS_SCRIPT_PROJECT_ID>)
+# 1. Install dev dependencies (ESLint, Playwright, GAS types)
+npm install
+
+# 2. Configure clasp locally (copy template and insert YOUR_APPS_SCRIPT_ID_HERE)
 Copy-Item App_Script/.clasp.json.example App_Script/.clasp.json
 
-# 2. Run all offline unit + integration + security tests
-node tests/gas-unit.test.js
+# 3. Run all 24 offline unit + integration + security tests
+npm test
+# or: node tests/gas-unit.test.js
 
-# 3. Check Playwright browser test syntax (before live /dev run)
-node -c tests/e2e-ui.spec.js
+# 4. Run ESLint and check Playwright browser test syntax
+npm run lint
+node --check tests/e2e-ui.spec.js
 ```
 
 ### Live Playwright E2E Staging Run (`/dev`)
-When executing live Playwright tests against `@HEAD` (`/dev`) *(requires `@playwright/test` installed externally; not bundled in this repo without `package.json`, or run live `/dev` browser QA interactively)*:
+Install Chromium once via `npx playwright install chromium`, then execute against `@HEAD` (`/dev`) using **ONLY** Workbook A → `Projects` Row 34 (`Dummy` / `Test`):
 ```powershell
-$env:WEBAPP_DEV_URL = "<WEBAPP_DEV_URL>"
-$env:RUN_BOOKING_E2E = "1"   # Opt-in only; uses Dummy: Test + TEST_DOC_ID
+npx playwright install chromium
+$env:WEBAPP_DEV_URL = "<DEV_URL>"
+$env:E2E_TEST_DOC_URL = "<TEST_SANDBOX_DOC_URL>"   # Optional: verifies Doc tab links
+$env:RUN_BOOKING_E2E = "1"                         # Opt-in only; requires Script Property ENABLE_DESTRUCTIVE_OPS=true for pre-test cleanup
 npx playwright test tests/e2e-ui.spec.js
 ```
 
 ---
 
-## 2. One-Time Apps Script Properties & OAuth Authorization
+## 2. One-Time Apps Script Properties, Triggers & OAuth Authorization
 
-Execute `setupScriptProperties_({...})` once from the bound Backend Apps Script Editor to populate `ScriptProperties`:
+> **Apps Script Editor Note:** Functions ending in `_` (such as `setupScriptProperties_()` in `00_Config.js`) are private helpers and **cannot** be selected from the Apps Script Editor **Run** dropdown. Always set Script Properties directly in the Apps Script Editor via **Project Settings (⚙️) → Script Properties → Edit script properties** (or via a public non-underscored wrapper if present).
+
+Populate the following keys in **Project Settings → Script Properties**:
 - `STUDENT_SHEET_ID` (`<STUDENT_WORKBOOK_ID>`)
 - `BACKEND_SHEET_ID` (`<BACKEND_WORKBOOK_ID>`)
 - `TEMPLATE_DOC_ID` (`<MASTER_TEMPLATE_DOC_ID>`)
 - `TEST_DOC_ID` (`<TEST_SANDBOX_DOC_ID>`)
 - `PROPOSAL_GENERATOR_SHEET_ID` (`<PROPOSAL_GENERATOR_ID>`)
-- `WEBAPP_DEV_URL`, `SUPERADMIN_EMAIL`, `ADMIN_GATEWAY_PIN`, `SUPPORT_CONTACT_EMAIL`
+- `WEBAPP_DEV_URL` (`<DEV_URL>`), `SUPERADMIN_EMAIL` (`<SUPERADMIN_EMAIL>`), `ADMIN_GATEWAY_PIN`, `SUPPORT_CONTACT_EMAIL`
 - Optional webhook secret: `GCHAT_TALT_WEBHOOK_URL` (stored exclusively in `ScriptProperties` — never in `Backend!Config`)
+- Staging/dev only (omit or keep `false` in production): `ENABLE_DESTRUCTIVE_OPS`
 
-Then hard-refresh the Apps Script Editor and run:
-1. `authorizeGmailAliasOnce()` (in `05_NotificationService.js`) — grants `https://mail.google.com/` + `https://www.googleapis.com/auth/script.send_mail` for `talt.muids@mahidol.ac.th`. *(Note: `https://www.googleapis.com/auth/gmail.send` was removed from `appsscript.json` in `v3.4.0`; pushing/deploying `v3.4.0` triggers a one-time OAuth re-consent prompt for the script owner.)*
-2. `testTaltChatWebhookOnce()` (in `05_NotificationService.js`) — verifies outgoing TALT Google Chat card delivery.
+Then hard-refresh the Apps Script Editor (signed in as the **single deploying owner account**) and run these public functions:
+1. `05_NotificationService.js` → `authorizeGmailAliasOnce()` — grants `https://mail.google.com/` + `https://www.googleapis.com/auth/script.send_mail` for `talt.muids@mahidol.ac.th`. *(Note: `https://www.googleapis.com/auth/gmail.send` was removed from `appsscript.json` in `v3.4.0`.)*
+2. `05_NotificationService.js` → `testTaltChatWebhookOnce()` — verifies outgoing TALT Google Chat card delivery.
+3. `02_DatabaseService.js` → `menuInstallManagedTriggers()` — installs all 6 owner-managed triggers (`onBackendEdit`, `hidePastWeekRows`, `sendDailyTaltDigest`, `drainOutbox`, `reconcileOrphanDocTabs`, `runNightlySelfAudit`) under the single deploying owner account so triggers never duplicate across staff accounts.
 
 ---
 
@@ -79,27 +90,31 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
   1. Ensure **Setup Lab Inventory Columns (CLEAPSS)** (`menuSetupLabInventoryColumns()`) and **Convert CLEAPSS Year (Col N) → Min Grade (Col M)** (`menuConvertCleapssYearToMinGrade()`) have been run in **⚙️ Lab Oops OS** after completing CLEAPSS chemical metadata (`Formula`, `Molar Mass`, `Max Conc. Value/Unit`, `Stock Conc. Value/Unit`, `Min Grade`), Hazcard links, and Digital Balance / Volumetric Flask items in `Student!Lab Inventory`.
   2. Open `/dev` across Staff Admin, Viewing-as-Student Simulator, Teacher/HoD Read-Only Observer, and Student accounts (including testing `Booked Lab Class Slots` edit/release in Tab 5 and `Chemical Prep`).
   3. Open Stealth Admin Gateway (`Ctrl + Shift + Q`) -> run **Internal Sheet Health Audit** (`apiRunInternalSheetAudit()`).
-  4. Complete [UAT_Checklist.md](UAT_Checklist.md) (`UAT-01..UAT-94`, using ONLY Workbook A → `Projects` Row 34 `Dummy` / `Test`).
-  5. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2` and `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true` for live cutover.
-- **Production Promotion:**
-  1. Merge `feat/v3.7-ux-overhaul` -> `main` (`git merge --no-ff feat/v3.7-ux-overhaul`) and stamp release tag `v3.7.0`.
-  2. Apps Script Editor -> **Deploy -> Manage deployments -> Edit `@5` -> New version** (`Execute as: Me`; `Access: Anyone within Mahidol University` matching `appsscript.json`).
+  4. Complete [UAT_Checklist.md](UAT_Checklist.md) (using **ONLY** Workbook A → `Projects` Row 34 `Dummy` / `Test`).
+  5. Ensure `Config!MIN_ADVANCE_BOOKING_DAYS` = `2`, `ENABLE_ADVANCE_LEAD_TIME_LOCK` = `true`, and `ScriptProperties!ENABLE_DESTRUCTIVE_OPS` is unset/`false` for live cutover.
+- **Production Promotion (Deployment ID vs. Version Number):**
+  - **Deployment ID** is the permanent identifier in the live `/exec` URL (`<PRODUCTION_EXEC_URL>`, stored in `Backend!Config!WEBAPP_EXEC_URL` and managed by the deploying owner account). Never create a second competing `/exec` deployment unless intentionally rotating URLs.
+  - **Apps Script Version Number** (e.g. `@12`, `@13`) is an immutable code snapshot attached to that Deployment ID.
+  1. Merge the release branch into `main` and tag `v3.7.1`.
+  2. Apps Script Editor -> **Deploy -> Manage deployments -> Edit the sole live `/exec` deployment -> Version: New version** (`Execute as: Me`; `Access: Anyone within Mahidol University` matching `appsscript.json`).
+  3. Confirm `Backend!Config!WEBAPP_EXEC_URL` matches `<PRODUCTION_EXEC_URL>` and run `02_DatabaseService.js` → `menuInitializeConfigSheet()` to sync `APP_VERSION`.
 
 ---
 
-## 5. Rollback Procedure
+## 5. Rollback Procedure (Same-Schema vs. Cross-Schema)
 
-1. **Cloud Web App Instant Rollback:** Apps Script Editor -> **Deploy -> Manage deployments -> Edit** -> revert active deployment back to Version **`@5` (`v3.2.5 Stable`)**:
-   - Production `/exec`: `https://script.google.com/a/macros/mahidol.ac.th/s/<PRODUCTION_DEPLOYMENT_ID>/exec`
-2. **Local Code Rollback:** `git checkout v3.2.5` or copy frozen snapshot from `Archive/v3.2.5/` before running `clasp push --force`.
-3. **Spreadsheet Data Recovery:** Restore pre-cutover Google Drive copies of Student View & Backend workbooks.
+1. **Safe Same-Schema Instant Rollback (`v3.7.1` → prior `v3.7.0` / `v3.6.2`):**
+   - Apps Script Editor -> **Deploy -> Manage deployments -> Edit the live `/exec` deployment** (`<PRODUCTION_EXEC_URL>`) -> switch **Version** back to the prior `v3.7.0` (or `v3.6.2`) version number. Because `v3.6.2`–`v3.7.1` share the same 26-column `Queue` (`A–Z`), 12-column `Outbox` (`A–L`), and 20-column `BookingOps` (`A–T`) schema, no sheet restore is required.
+2. **Cross-Schema Rollback Warning (Reverting to `v3.2.5` or earlier):**
+   - **Do NOT** simply point the live deployment back to a legacy `v3.2.5` version against a live `v3.7.x` workbook — `v3.2.5` predates the 26-column `Queue` (`A–Z`), `Outbox`, and `BookingOps` schema. Reverting across the `v3.2.5` → `v3.7.x` schema boundary requires restoring both Workbook A (`STUDENT_SHEET_ID`) and Workbook B (`BACKEND_SHEET_ID`) from pre-cutover Google Drive backup snapshots alongside restoring `Archive/v3.2.5/`.
+3. **Local Code Rollback:** `git checkout <release-tag>` before running `clasp push --force`.
 
 ---
 
-## 6. End-of-Term Rollover & PDPA Archive Procedure (`v3.6.0` / `v3.6.2`, Admin-Only)
+## 6. End-of-Term Rollover & PDPA Archive Procedure (`v3.6.0` / `v3.7.1`, Admin-Only)
 
 1. **Backup First:** Make a dated Google Drive copy of both Workbook A (`STUDENT_SHEET_ID`) and Workbook B (`BACKEND_SHEET_ID`).
-2. **Open Calendar & Audit Tab:** Sign in as `Admin` (`nattapat.poo@mahidol.ac.th`) and open **Calendar & Audit** (`navCalendarBtn`).
+2. **Open Calendar & Audit Tab:** Sign in as `Admin` (`<ADMIN_EMAIL>`) and open **Calendar & Audit** (`navCalendarBtn`).
 3. **Preview Rollover:** In the **Term Rollover & PDPA Archive** panel, choose a past **Cutoff Date** (`yyyy-MM-dd`, strictly before today), keep **Redact Student Emails (PDPA)** checked (replaces archived `Member Emails`, `Members`, and Col U `Clarification Log` `answeredBy` emails with `[REDACTED_PDPA]`), and click **🔍 Preview Rollover** (`apiTermRolloverArchive({ mode: 'PREVIEW', ... })`). Active `BLK-` lab classes and non-terminal (`PENDING` / `NEEDS CLARIFICATION`) rows are automatically excluded.
 4. **Confirm & Execute:** Verify the eligible row count, type the exact confirmation phrase `ARCHIVE_TERM`, and click **🗄️ Execute Archive Rollover**.
 5. **Verify Audit Trail:** Confirm the new `Archive_<yyyyMMdd-HHmmss>` sheet exists in Workbook B (`BACKEND_SHEET_ID`), archived rows are removed from active `Queue`, matching `Outbox`/`BookingOps` rows are cleaned, affected `Student!Schedule` slots are rebuilt, and a `TERM_ROLLOVER_ARCHIVE` snapshot appears in `Backend!StaffActivityAudit`.

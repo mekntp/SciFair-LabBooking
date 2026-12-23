@@ -79,7 +79,8 @@
     }).sort(function(a, b) { return String(a.period || '').localeCompare(String(b.period || '')); });
 
     var todayBlocks = allRecs.filter(function(r) {
-      return r && r.date === todayStr && String(r.bookingId || '').startsWith('BLK-');
+      return r && r.date === todayStr && String(r.bookingId || '').startsWith('BLK-') &&
+        r.status !== 'REJECTED' && r.status !== 'CANCELLED' && r.status !== 'EXPIRED';
     }).sort(function(a, b) { return String(a.period || '').localeCompare(String(b.period || '')); });
 
     var pendingList = allRecs.filter(function(r) {

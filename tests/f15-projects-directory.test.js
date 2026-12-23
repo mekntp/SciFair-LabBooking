@@ -23,9 +23,9 @@ function createF15Env(opts = {}) {
 
   const defaultProjectsRows = [
     ['Project ID', 'Project Name', 'Members (Nickname)', 'Section', 'Science Teacher', 'Approval', 'Subject', 'Email Addresses', 'Google Docs URL'],
-    ['G10-01', 'Yeast Fermentation', 'Mint, Beam', '10-1', 'Ms.Fay', 'Approved', 'Biology', 'mint@student.mahidol.ac.th, beam@student.mahidol.ac.th', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit'],
-    ['G11-02', 'Acid-Base Titration', 'Ton, Kao', '11-2', 'Mr.Mek', 'Rejected', 'Chemistry', 'ton@student.mahidol.ac.th', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP69/edit'],
-    ['Dummy', 'Test', 'Test Member', '10-1', 'Ms.Fay', 'Approved', 'Biology', 'nattapat.poo@mahidol.ac.th', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP70/edit']
+    ['G10-01', 'Yeast Fermentation', 'Mint, Beam', '10-1', 'Ms.Fay', 'Approved', 'Biology', 'mint@student.mahidol.ac.th, beam@student.mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit'],
+    ['G11-02', 'Acid-Base Titration', 'Ton, Kao', '11-2', 'Mr.Mek', 'Rejected', 'Chemistry', 'ton@student.mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000002/edit'],
+    ['Dummy', 'Test', 'Test Member', '10-1', 'Ms.Fay', 'Approved', 'Biology', 'admin.test@mahidol.ac.th', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000003/edit']
   ];
 
   const studentSheets = {
@@ -38,7 +38,7 @@ function createF15Env(opts = {}) {
       ['Lab', 'LabTech', 'lab.tech@mahidol.ac.th', 'Ms.'],
       ['Fay', 'Teacher', 'fay.teacher@mahidol.ac.th', 'Ms.'],
       ['Boss', 'HoD', 'boss.hod@mahidol.ac.th', 'Dr.'],
-      ['Admin', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.']
+      ['Admin', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.']
     ]),
     'Lab Inventory': makeSheet('Lab Inventory', [
       ['Category', 'Item / Chemical Name', 'Type', 'Total Stock', 'Unit', 'Notes']
@@ -76,7 +76,7 @@ function createF15Env(opts = {}) {
     TEST_DOC_ID: 'TEST_ID',
     PROPOSAL_GENERATOR_SHEET_ID: 'PROP_ID',
     WEBAPP_DEV_URL: 'https://script.google.com/a/macros/mahidol.ac.th/s/TEST/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '123456'
   };
 
@@ -202,7 +202,7 @@ function createF15Env(opts = {}) {
       assert.strictEqual(res.code, 'AUTH_DENIED');
     });
 
-    ['mek.ta@mahidol.ac.th', 'lab.tech@mahidol.ac.th', 'nattapat.poo@mahidol.ac.th'].forEach(em => {
+    ['mek.ta@mahidol.ac.th', 'lab.tech@mahidol.ac.th', 'admin.test@mahidol.ac.th'].forEach(em => {
       const env = createF15Env({ activeEmail: em });
       const res = env.sandbox.apiGetProjectsDirectory({});
       assert.strictEqual(res.ok, true, `Expected allow for ${em}`);
@@ -213,7 +213,7 @@ function createF15Env(opts = {}) {
   test('TC-F15-02', 'Exact 9 headers map, shuffled columns map, and legacy Google Doc URL alias works', () => {
     const shuffledRows = [
       ['Google Doc URL', 'Email Address', 'Subject', 'Approval', 'Science Teacher', 'Section', 'Members (Nickname)', 'Project Name', 'Project ID'],
-      ['https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit', 'a@student.mahidol.ac.th', 'Physics', 'Pending', 'Mr.Mek', '10-2', 'Ali, Bob', 'Optics', 'G10-09']
+      ['https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit', 'a@student.mahidol.ac.th', 'Physics', 'Pending', 'Mr.Mek', '10-2', 'Ali, Bob', 'Optics', 'G10-09']
     ];
     const env = createF15Env({ projectRows: shuffledRows });
     const res = env.sandbox.apiGetProjectsDirectory({});
@@ -227,7 +227,7 @@ function createF15Env(opts = {}) {
     assert.strictEqual(row.approval, 'Pending');
     assert.strictEqual(row.subject, 'Physics');
     assert.strictEqual(row.emails, 'a@student.mahidol.ac.th');
-    assert(row.docUrl.includes('1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'));
+    assert(row.docUrl.includes('SYNTH_TEST_DOC_ID_00000000000001'));
   });
 
   test('TC-F15-03', 'Missing optional column returns warning; missing Project ID fails closed; missing sheet fails closed', () => {
@@ -281,11 +281,11 @@ function createF15Env(opts = {}) {
 
   test('TC-F15-05', 'URL allowlist keeps valid Docs URL and blanks malicious/non-Docs URLs with docUrlInvalid', () => {
     const urls = [
-      ['G10-01', 'Valid', 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit'],
+      ['G10-01', 'Valid', 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit'],
       ['G10-02', 'JS', 'javascript:alert(1)'],
-      ['G10-03', 'HTTP', 'http://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit'],
-      ['G10-04', 'EvilHost', 'https://docs.google.com.evil.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit'],
-      ['G10-05', 'QuerySpoof', 'https://evil.com/?u=https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68'],
+      ['G10-03', 'HTTP', 'http://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit'],
+      ['G10-04', 'EvilHost', 'https://docs.google.com.evil.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit'],
+      ['G10-05', 'QuerySpoof', 'https://evil.com/?u=https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001'],
       ['G10-06', 'DataURI', 'data:text/html,<script>alert(1)</script>']
     ];
     const rows = [['Project ID', 'Project Name', 'Google Docs URL'], ...urls];
@@ -328,7 +328,7 @@ function createF15Env(opts = {}) {
     const env = createF15Env({
       projectRows: [
         ['Project ID', 'Project Name', 'Google Docs URL'],
-        ['G10-01', '=HYPERLINK("https://evil.com","Click")', '=HYPERLINK("https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit","Doc")']
+        ['G10-01', '=HYPERLINK("https://evil.com","Click")', '=HYPERLINK("https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit","Doc")']
       ]
     });
     const res = env.sandbox.apiGetProjectsDirectory({});
@@ -469,7 +469,7 @@ function createF15Env(opts = {}) {
     const prjState = vm.runInContext('PRJDIR_STATE', h.clientCtx);
     prjState.rows = [
       { projectId: 'G10-02', projectName: 'Beta', members: 'Bob', section: '10-2', teacher: 'Mr.Mek', approval: 'Pending', subject: 'Chem', emails: '', docUrl: '', _haystack: 'g10-02 beta bob mr.mek' },
-      { projectId: 'G10-01', projectName: 'Alpha', members: 'Alice', section: '10-1', teacher: 'Ms.Fay', approval: 'Approved', subject: 'Bio', emails: 'a@m', docUrl: 'https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit', _haystack: 'g10-01 alpha alice ms.fay a@m' }
+      { projectId: 'G10-01', projectName: 'Alpha', members: 'Alice', section: '10-1', teacher: 'Ms.Fay', approval: 'Approved', subject: 'Bio', emails: 'a@m', docUrl: 'https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit', _haystack: 'g10-01 alpha alice ms.fay a@m' }
     ];
     h.elements['prjDirSearchInput'] = { value: 'alpha' };
     h.clientCtx.filterAndSortProjectsDirectory();

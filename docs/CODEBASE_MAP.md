@@ -1,4 +1,4 @@
-# Codebase Map — Files, Modules, RPCs & Tests (`v3.7.1a`)
+# Codebase Map — Files, Modules, RPCs & Tests (`v3.7.1`)
 
 All private Apps Script helper functions MUST end in a trailing underscore (`_`) and pass the public function allowlist test in [tests/core-security.test.js](../tests/core-security.test.js).
 
@@ -61,17 +61,18 @@ All private Apps Script helper functions MUST end in a trailing underscore (`_`)
 
 ---
 
-## 4. Test Suite Architecture (`tests/` — 23 Suites)
+## 4. Test Suite Architecture (`tests/` — 24 Suites)
 
 | File | Coverage |
 | :--- | :--- |
-| [tests/helpers/gas-sandbox.js](../tests/helpers/gas-sandbox.js) | Shared Node VM server loader, `Index.html`-ordered client script loader, `makeSheet` / `makeWorkbook`, reusable client DOM harness. |
-| [tests/gas-unit.test.js](../tests/gas-unit.test.js) | Master test runner invoking all offline unit/integration suites + `TC-OAUTH-009` manifest check. |
-| [tests/core-security.test.js](../tests/core-security.test.js) | Security, fail-closed auth, lock contention, formula sanitization, public allowlist (`test/run_tests.js` forwards here). |
+| [tests/helpers/gas-sandbox.js](../tests/helpers/gas-sandbox.js) | Shared Node VM server loader, `Index.html`-ordered role-aware client script loader (`roleMode`: `'admin'` \| `'staff'` \| `'student'`), `makeSheet` / `makeWorkbook`, synthetic test constants, reusable client DOM harness. |
+| [tests/gas-unit.test.js](../tests/gas-unit.test.js) | Async master test runner awaiting all 23 offline unit/integration suites + `TC-OAUTH-009` manifest check (runtime `V8`, timezone `Asia/Bangkok`, `USER_DEPLOYING`, `DOMAIN`, Docs v1 + Drive v3, least-privilege OAuth scopes) — **24 total suites**. |
+| [tests/core-security.test.js](../tests/core-security.test.js) | Security, fail-closed auth, lock contention, formula sanitization, public allowlist. |
 | [tests/booking-workflow.test.js](../tests/booking-workflow.test.js), `v310`, `v311`, `v312`, `v320`, `workflows-e2e.test.js` | Release & E2E simulation coverage (`v3.1.0a`–`v3.3.0a`). |
 | [tests/v330-features.test.js](../tests/v330-features.test.js) | `TC-V330B-01..06`: Observer RBAC, Project Pill switcher, zero native `alert()`/`confirm()`, long-dwell toasts, Book Again, Auto-Save Draft, Today/Your Team highlights, Room Util stats, Internal Sheet Audit. |
 | [tests/v331-features.test.js](../tests/v331-features.test.js) | `TC-V331A-01..06`, `TC-V332A-01`, `TC-V333A-01`, `TC-V334A-01`: CLEAPSS schema setup, unit conversions, solid/liquid prep & multi-flask splits, grade/conc gates, Doc sort & privacy isolation, `ChemicalPrepLog` batch locking, CLEAPSS Year converter + Hazcard extraction, per-execution SS cache & single-pass Doc sync, Booked Lab Class Slot manager, client form/apparatus/review/prep UI. |
 | [tests/v335-features.test.js](../tests/v335-features.test.js) | `TC-V335A-01..07` & `TC-V335B-01`: `v3.3.5b` config/subjects/Hazards risk topics, Bulk Logs actions (no Bulk Approve, PIN-gated `BLK-` delete, 0 notifications), TALT `BLK-` conflict hard-block, unlisted items & `Distilled water`=`BRING OWN` + Ms. Fern note + 3-line Space text, `EXPIRED` auto-transition, Stealth JSON Export/Import + Subject mass-edit, compact Booking Logs with `Expand ↗` auto-scroll, version-scoped tutorial reset & `v3.3+` steps. |
+| [tests/v340-hardening.test.js](../tests/v340-hardening.test.js) | `TC-V340-S5..R4`: Phase 1 (`v3.4.0`) stable `bookingId` row resolution (`STALE_ROW_RELOAD`), optimistic concurrency (`CONFLICT_RELOAD`), locked/validated `onBackendEdit()`, scoped `setupTriggers_()`, input/cell caps, webhook secret isolation, Hazcard allowlist, and idempotency keys (`IDEMP:<requestId>`). |
 | [tests/f15-projects-directory.test.js](../tests/f15-projects-directory.test.js) | `TC-F15-01..16`: Phase 1b (`v3.4.1`) F15 Staff-only read-only Projects Directory RBAC, dynamic 9-header mapping, zero-write/zero-lock invariant, Docs URL allowlist, XSS/`=HYPERLINK()` safety, chunked `< 90 KB` `ScriptCache`, 30s refresh throttle, pagination, telemetry, and client UI/a11y checks. |
 | [tests/v342-queue-foundation.test.js](../tests/v342-queue-foundation.test.js) | `TC-V342-M1A..M1C`, `TC-V342-ID1..ID3`, `TC-V342-UI1`: Phase 1.5 (`v3.4.2`) 26-col `QUEUE_COL` enum & non-destructive Col Z (`SyncStatus`) migration, 26-col write parity, `BK-yyyyMMdd-xxxxxx` IDs decoupled from Docs `tabId`, legacy `t.*` compatibility, and client `"Doc pending"` / `"Doc sync failed"` badge readiness. |
 | [tests/v343-outbox-perf.test.js](../tests/v343-outbox-perf.test.js) | Phase 2 (`v3.4.3`) short-lock `Backend!Outbox`, batch schedule rebuild, cache chunking, student payload slimming, and read-only CI verification (`TC-V343-R1..M3`). |
@@ -81,5 +82,6 @@ All private Apps Script helper functions MUST end in a trailing underscore (`_`)
 | [tests/v362-prerelease-fixes.test.js](../tests/v362-prerelease-fixes.test.js) | Phase A (`v3.6.2`) P0 security/RBAC/`S2` isolation, 12-col `Outbox` (`PayloadJson`), Calendar `previewHash`, PDPA rollover, and client crash regression suite (`TC-V362-01..09`). |
 | [tests/v370a-ux-shell.test.js](../tests/v370a-ux-shell.test.js) | Phase B (`v3.7.0a`) CSS tokens/utility classes, grouped Staff/Admin nav, sticky modals, focus-restore/`Escape`, iPad touch targets, and `👌` ack pills (`TC-V370A-01..04`). |
 | [tests/v370b-ux-surfaces.test.js](../tests/v370b-ux-surfaces.test.js) | Phase C/D2 (`v3.7.0`) Booking Form Hazcard Apply (`AUD-01` no-inline-`onclick` guard), Chem Prep 2-view split, `<768px` mobile cards, synchronous week nav, bell deep-links, `.skeleton` shimmer, uniform `.btn` / 18×18px checkboxes, single `.rev-legend-chip` rule, and `v3.7.x` version sync (`TC-V370B-01..05`). |
-| [tests/v371a-security-hardening.test.js](../tests/v371a-security-hardening.test.js) | Batch 1 (`v3.7.1a`) Security, RBAC, Trigger & Rollover Hardening (`TC-V371A-01..10`): `ScriptProperties`-only `SUPERADMIN_EMAIL`, duplicate supervisor precedence/audit, private `include_()` + `XFrameOptionsMode.DEFAULT` + fail-closed UI gating, Admin-only Stealth Gateway/Export/Import + locked PIN throttle, non-staff supervisor email strip & Observer `projects: []`, trigger caller guards + `apiKickOutbox` throttle + locked morning-window digest, template HTML escaping + webhook origin + error/log masking, safe locked `menuPopulateSchedule()` + Admin-only `menuInstallManagedTriggers()`, and PIN-gated formula-safe Term Archive & Member Redaction. |
-| [tests/e2e-ui.spec.js](../tests/e2e-ui.spec.js) | Playwright live browser smoke (`TC-ONLINE-01..11`) & opt-in sandbox booking tests (`TC-BOOK-E2E-01..03`). |
+| [tests/v371a-security-hardening.test.js](../tests/v371a-security-hardening.test.js) | Batch 1 (`v3.7.1a`) Security, RBAC, Trigger & Rollover Hardening (`TC-V371A-01..10`). |
+| [tests/v371b-integrity-ui.test.js](../tests/v371b-integrity-ui.test.js) | Batch 2–3 (`v3.7.1`) Data Integrity, TOCTOU, Live `v3.7.0` UI Fixes, Student-mode `buildClarifyHistoryRowsHtml` harness, and `apiAcknowledgeTaltAssignment()` VM assertions (`TC-V371B-01..12`). |
+| [tests/e2e-ui.spec.js](../tests/e2e-ui.spec.js) | Playwright live browser smoke (`TC-ONLINE-01..11` with grouped nav + `7`/`6` filter pills) & opt-in sandbox booking tests (`TC-BOOK-E2E-01..03` with dynamic future dates & `E2E_TEST_DOC_URL`). |

@@ -23,8 +23,8 @@ const {
 } = require('./helpers/gas-sandbox');
 
 function createV360Env(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
-  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
+  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'admin.test@mahidol.ac.th';
   const logs = [];
   const sentEmails = [];
   const cacheStore = options.cacheStore || {};
@@ -38,7 +38,7 @@ function createV360Env(options = {}) {
     TEST_DOC_ID: 'SYNTH_TEST_V360',
     PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PROPOSAL_V360',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   }, options.scriptProps || {});
@@ -67,7 +67,7 @@ function createV360Env(options = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.'],
       ['Mai', 'TA', 'ta1@mahidol.ac.th', 'Ms.'],
       ['Kris', 'LabTech', 'labtech1@mahidol.ac.th', 'Mr.'],
       ['TeacherA', 'Teacher', 'teacher1@mahidol.ac.th', 'Mr.']
@@ -93,7 +93,7 @@ function createV360Env(options = {}) {
       ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Whitelist', '2026-12-18 21:00:00'],
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-12-18 21:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-12-18 21:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-18 21:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-12-18 21:00:00']
     ]),
     'Queue': makeSheet('Queue', options.queueRows || [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Booking Tab URL', 'Feedback', 'Booking Tab', 'Procedure', 'Waste Disposal', 'Student Notes', 'Clarification Log JSON', 'Subject', 'Risk Assessment JSON', 'Source Booking ID', 'Open Slots', 'SyncStatus'],
@@ -231,7 +231,7 @@ test('TC-V360-CAL1', 'Calendar Manager enforces Admin RBAC, detects Day-cycle lu
   assert.strictEqual(denied.ok, false, 'TA must be denied Admin Calendar Manager');
 
   // Admin preview: 2026-12-01 shifts Day A -> Day B (where BLK- Lab Class exists on P6) AND Regular -> 45min
-  const adminEnv = createV360Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const adminEnv = createV360Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const proposed = [
     { date: '2026-12-01', dayType: 'B', bellSchedule: '45min' },
     { date: '2026-12-02', dayType: 'B', bellSchedule: 'Wed' }
@@ -412,7 +412,7 @@ test('TC-V360-GOV1', 'Term Rollover requires Admin + ARCHIVE_TERM + audit; Syste
   assert(stuNotif.data.notifications.every(n => !n.title.includes('Team Beta')), 'Student must never see another project notification');
 
   // Admin Term Rollover: missing confirmPhrase must fail
-  const adminEnv = createV360Env({ activeEmail: 'nattapat.poo@mahidol.ac.th' });
+  const adminEnv = createV360Env({ activeEmail: 'admin.test@mahidol.ac.th' });
   const prev = adminEnv.sandbox.apiTermRolloverArchive({ mode: 'PREVIEW', cutoffDate: '2025-11-15', redactPdpa: true });
   assert.strictEqual(prev.ok, true);
   assert.strictEqual(prev.data.eligibleCount, 1, 'Only 2025-11-10 booking is <= 2025-11-15');

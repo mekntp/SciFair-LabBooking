@@ -14,9 +14,9 @@
     "projectName": "Dummy Test",
     "grade": "G10",
     "allowedLunchPeriod": "P6",
-    "docUrl": "https://docs.google.com/document/d/1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68/edit?tab=t.7dvdqppgj5gm",
-    "docId": "1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68",
-    "docTabId": "t.7dvdqppgj5gm"
+    "docUrl": "https://docs.google.com/document/d/SYNTH_TEST_DOC_ID_00000000000001/edit?tab=t.synth_dummy_tab01",
+    "docId": "SYNTH_TEST_DOC_ID_00000000000001",
+    "docTabId": "t.synth_dummy_tab01"
   },
   "offlineSeedInventory": [
     { "category": "Equipment", "name": "Hotplate stirrer", "type": "Tool", "totalStock": 8, "unit": "pcs", "notes": "Live inventory match" },
@@ -46,12 +46,12 @@
           "liveFallbackCategory": "Equipment"
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Digital Kitchen Scale (0.1g)",
           "qty": 1
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Plastic Sample Cups",
           "qty": 6
         }
@@ -67,7 +67,7 @@
           "liveFallbackCategory": "Chemical"
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Sodium Bicarbonate (Baking Soda)",
           "state": "Solid",
           "concentration": "",
@@ -100,7 +100,7 @@
           "liveFallbackCategory": "Equipment"
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Digital Stopwatch",
           "qty": 1
         }
@@ -116,7 +116,7 @@
           "liveFallbackCategory": "Chemical"
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Citric Acid Powder",
           "state": "Solid",
           "concentration": "",
@@ -149,12 +149,12 @@
           "liveFallbackCategory": "Equipment"
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Dry Sample Petri Dishes",
           "qty": 4
         },
         {
-          "fromLab": "No. Bring your own",
+          "fromLab": "No, Bring your own",
           "name": "Metric Ruler & Permanent Marker",
           "qty": 1
         }

@@ -305,7 +305,15 @@ async function run() {
     }
   }
   console.log(`\nSummary: ${passed} passed, ${failed} failed (total ${tests.length})\n`);
-  if (failed > 0) process.exit(1);
+  if (failed > 0) {
+    throw new Error(`v370a-ux-shell.test.js: ${failed} test(s) failed`);
+  }
 }
 
-run();
+module.exports = { run };
+if (require.main === module) {
+  run().catch(err => {
+    console.error(err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
+}

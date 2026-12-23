@@ -1,4 +1,4 @@
-# Schema Contract — Google Sheets & Master Doc Template (`v3.7.0`)
+# Schema Contract — Google Sheets & Master Doc Template (`v3.7.1`)
 
 Canonical database schema across Workbook A (**Student View**) and Workbook B (**TALT Backend**). Columns mapped via `mapHeaders_()` tolerate capitalization/suffix changes; fixed-index columns MUST stay in exact position.
 
@@ -15,8 +15,8 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 `Project ID` | `Project Name` | `Members (Nickname)` *(alias: `Members`)* | `Section` | `Science Teacher` | `Approval` | `Subject` | `Email Addresses` *(alias: `Email Address`)* | `Google Docs URL` *(alias: `Google Doc URL`)*
 - Server-authoritative source of grade (`G10`/`G11`/`G12`), lunch period (`P6`/`P4`/`P5`), member access list, and target Doc ID.
 
-### `Supervisors` (4 Columns — Header-Mapped)
-`Supervisor Name` | `Role` (`TA` | `LabTech` | `Teacher` | `Admin` | `HoD`) | `Email Address` | `Title` *(optional, e.g. `Mr.` / `Ms.` concatenated without space)*
+### `Supervisors` (5 Columns — Header-Mapped)
+`Supervisor Name` | `Role` (`TA` | `LabTech` | `Teacher` | `Admin` | `HoD`) | `Email Address` | `Title` *(optional, e.g. `Mr.` / `Ms.` concatenated without space)* | `ChatUserId` *(optional Google Chat user ID for `<users/USER_ID>` mentions in `cardsV2` alerts; falls back cleanly to display name/email)*
 
 ### `Lab Inventory` (6 Base + 7 Optional CLEAPSS Columns — Header-Mapped)
 - **A–F (Required):** `Category` (`Equipment` | `Chemical`) | `Item / Chemical Name` | `Type` (`Tool` | `Solid` | `Liquid`) | `Total Stock` | `Unit` | `Notes`
@@ -67,9 +67,9 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 ### `Logs` (12 Columns A–L — Append-Only)
 `A: Log Timestamp` | `B: Reviewer Email` | `C: Booking ID` | `D: Date` | `E: Period` | `F: Project Name` | `G: Action / Decision` | `H: Assigned Room` | `I: Assigned Supervisor` | `J: TALT Feedback` | `K: Booking Tab URL` | `L: Booking Tab`
 
-### `ChemicalPrepLog` (14 Columns A–N — Append-Only Prep Batches)
-`A: Batch ID` | `B: Prepared At` | `C: Prepared By` | `D: Chemical Name` | `E: Formula` | `F: Cabinet Type` (`Solid`/`Liquid`) | `G: Target Max Conc` | `H: Total Usage (mL)` | `I: Flask(s) Used` (`[10,100,250,500,1000]` mL split) | `J: Total Prepared (mL)` | `K: Solute / Stock Used` | `L: Remaining (mL)` | `M: Full Prep Note` | `N: Included Requests JSON`
-- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core tab requirement so un-migrated sheets still report `HEALTHY`. Extended non-destructively in `v3.5.0` to 18 columns (`O: Status` [`PLANNED | COMPLETED | CANCELLED`], `P: CompletedBy`, `Q: CompletedAt`, `R: UpdatedAt`).
+### `ChemicalPrepLog` (18 Columns A–R — Prep Batches & Lifecycle)
+`A: Batch ID` | `B: Prepared At` | `C: Prepared By` | `D: Chemical Name` | `E: Formula` | `F: Cabinet Type` (`Solid`/`Liquid`) | `G: Target Max Conc` | `H: Total Usage (mL)` | `I: Flask(s) Used` (`[10,100,250,500,1000]` mL split) | `J: Total Prepared (mL)` | `K: Solute / Stock Used` | `L: Remaining (mL)` | `M: Full Prep Note` | `N: Included Requests JSON` | `O: Status` (`PLANNED` | `COMPLETED` | `CANCELLED`) | `P: CompletedBy` | `Q: CompletedAt` | `R: UpdatedAt`
+- Created lazily on demand by `setupLabInventoryColumns_()`, `menuInitializeConfigSheet()`, or `apiSubmitChemicalPrepBatch()` and intentionally excluded from `apiRunInternalSheetAudit()` core tab requirement so un-migrated sheets still report `HEALTHY`. Non-destructively extends legacy 14-column sheets to 18 columns (`A–R`) matching `CHEM_PREP_LOG_HEADERS_` in `00_Config.js`.
 
 ### `MessageTemplates` (7 Columns A–G — Admin-Editable Comms Overrides, `v3.5.0+`)
 `A: TemplateKey` | `B: Channel` (`WebApp` | `Email` | `Chat`) | `C: TitleOrSubject` | `D: Body` | `E: AllowedPlaceholders` | `F: UpdatedBy` | `G: UpdatedAt`
@@ -95,14 +95,14 @@ Canonical database schema across Workbook A (**Student View**) and Workbook B (*
 
 ### `Config` (5 Columns — 2-Tier Cached 6h TTL)
 `ConfigKey` | `ConfigValue` | `DataType` (`STRING`/`NUMBER`/`BOOLEAN`/`JSON`/`COMMA_LIST`) | `Description` | `LastUpdated`
-- Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL` *(webhook URL `GCHAT_TALT_WEBHOOK_URL` is stored exclusively in `ScriptProperties` since `v3.4.0`)*.
+- Keys: `APP_VERSION`, `MIN_ADVANCE_BOOKING_DAYS`, `ENABLE_ADVANCE_LEAD_TIME_LOCK`, `ALLOWED_DOMAINS`, `WHITELIST_EMAILS`, `MAX_PROJECTS_PER_ROOM`, `DAILY_DIGEST_ENABLED`, `SENDER_ALIAS_EMAIL`, `WEBAPP_EXEC_URL`, `SUPERADMIN_EMAIL`, `SUPPORT_CONTACT_EMAIL`, `LAB_ROOMS`, `LAB_CLASS_SUBJECTS`, `TALT_RADIO_ORDER`, `VIEW_APP_SAMPLE_EVERY` *(webhook URL `GCHAT_TALT_WEBHOOK_URL` is stored exclusively in `ScriptProperties` since `v3.4.0`)*.
 
 ### `Stats` (6 Columns — Telemetry)
 `Timestamp` | `ActorEmail` | `Role` | `EventType` | `TargetView` | `Details` *(includes `CHEM_PREP_BATCH` events)*
 
 ### `TutorialStatus` (8 Columns — 1 Row/User, Version-Scoped + Cached 6h TTL)
 `A: ActorEmail` | `B: Role` | `C: StudentCompleted` | `D: TeacherCompleted` | `E: StaffCompleted` | `F: LastAction` | `G: UpdatedAt` | `H: AppVersion`
-- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.7.0`) so all returning users restart major tutorial updates cleanly.
+- `getTutorialStatusMap_()` resets completion flags to `false` automatically when `AppVersion !== APP_VERSION` (`v3.7.1`) so all returning users restart major tutorial updates cleanly.
 
 ---
 

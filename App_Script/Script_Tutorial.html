@@ -133,7 +133,7 @@
         navBtnId: 'navCalBtn',
         targetSelector: '#dailyTableWrapper',
         title: 'Daily Room Matrix, Green Today & 3-Line Space Alerts',
-        description: 'Inspect Chem Lab 2, Bio Lab 1, and Bio Lab 2 side-by-side using <, green Today, and >. Real-time Google Chat webhooks now post shortened 3-line alerts, while TALT email receives the 7 AM Daily Digest.',
+        description: 'Inspect Chem Lab 2, Bio Lab 1, and Bio Lab 2 side-by-side using <, green Today, and >. Real-time Google Chat webhooks now post shortened 3-line alerts, while TALT email receives the 6:45 AM Daily Digest.',
         tip: 'Click "+ Book / Manage" in any room cell to pre-select that date, period, and room, or hit Refresh (\u21bb) next to ?.'
       },
       {
@@ -150,7 +150,7 @@
         targetSelector: '#chemPrepTab',
         title: 'Chemical Prep Batch Calculator & Locking',
         description: 'Aggregate approved chemical requests across groups with cabinet Stock Conc dilution math, automatic [10, 100, 250, 500, 1000] mL flask splitting, and Pending forecast previews.',
-        tip: 'Click "Mark Prepared & Lock Selected" to log the batch in Backend!ChemicalPrepLog and lock requests against double preparation.'
+        tip: 'Click "Create Prep Batch & Lock Selected" to log the batch in Backend!ChemicalPrepLog and lock requests against double preparation.'
       },
       {
         tabId: 'taltTab',
@@ -269,7 +269,8 @@
   function getTutorialLocalStorageKey(track) {
     const data = window.APP_DATA || {};
     const email = String(data.userEmail || 'anonymous').toLowerCase().trim();
-    return ("scifair_tut_v2:" + (email) + ":" + (track));
+    const ver = String(data.appVersion || 'v3').trim();
+    return ("scifair_tut_" + (ver) + ":" + (email) + ":" + (track));
   }
 
   function hasCompletedTutorial(track) {

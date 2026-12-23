@@ -25,8 +25,8 @@ const {
 } = require('./helpers/gas-sandbox');
 
 function createV361bEnv(options = {}) {
-  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'nattapat.poo@mahidol.ac.th';
-  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'nattapat.poo@mahidol.ac.th';
+  const activeEmail = options.activeEmail !== undefined ? options.activeEmail : 'admin.test@mahidol.ac.th';
+  const effectiveEmail = options.effectiveEmail !== undefined ? options.effectiveEmail : 'admin.test@mahidol.ac.th';
   const cacheStore = options.cacheStore || {};
   const chatPayloads = [];
 
@@ -37,7 +37,7 @@ function createV361bEnv(options = {}) {
     TEST_DOC_ID: 'SYNTH_TEST_V361B',
     PROPOSAL_GENERATOR_SHEET_ID: 'SYNTH_PROPOSAL_V361B',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '9999',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th',
     GCHAT_TALT_WEBHOOK_URL: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
@@ -52,11 +52,11 @@ function createV361bEnv(options = {}) {
     ]),
     'Projects': makeSheet('Projects', [
       ['Project ID', 'Project Name', 'Members', 'Section', 'Science Teacher', 'Approval', 'Subject', 'Email Addresses', 'Google Doc URL'],
-      ['DUMMY-34', 'Dummy / Test', 'Test Student', '1001', 'Mr. TeacherA', 'Approved', 'Biology', 'nattapat.poo@mahidol.ac.th', 'https://docs.google.com/document/d/1dummytestdoc00000000000000034/edit']
+      ['DUMMY-34', 'Dummy / Test', 'Test Student', '1001', 'Mr. TeacherA', 'Approved', 'Biology', 'admin.test@mahidol.ac.th', 'https://docs.google.com/document/d/1dummytestdoc00000000000000034/edit']
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address', 'Title', 'ChatUserId'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th', 'Mr.', '100001'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th', 'Mr.', '100001'],
       ['Mai', 'TA', 'ta1@mahidol.ac.th', 'Ms.', '100002'],
       ['Kris', 'LabTech', 'labtech1@mahidol.ac.th', 'Mr.', '100003'],
       ['TeacherA', 'Teacher', 'teacher1@mahidol.ac.th', 'Mr.', '']
@@ -90,9 +90,9 @@ function createV361bEnv(options = {}) {
       queueHeader,
       [
         'BKG-V361B-01', '2026-04-10 09:00:00', '2026-04-27', 'P4', 'DUMMY-34: Dummy / Test', 'G10', 'Test Student',
-        'nattapat.poo@mahidol.ac.th', 'Mr. TeacherA', 'Lab 204', 'Mr. Mek',
+        'admin.test@mahidol.ac.th', 'Mr. TeacherA', 'Lab 204', 'Mr. Mek',
         'APPROVED', JSON.stringify([{ name: 'Compound Microscope', qty: 1, fromLab: 'Yes', approval: 'Approved' }]),
-        '[]', 'Test procedure', 'Sink', 'Dummy test', '', '', 'Apr-27 (P4)', '[]', '[]', 'DOC:OK', '', '2026-04-10 09:00:00', 'nattapat.poo@mahidol.ac.th'
+        '[]', 'Test procedure', 'Sink', 'Dummy test', '', '', 'Apr-27 (P4)', '[]', '[]', 'DOC:OK', '', '2026-04-10 09:00:00', 'admin.test@mahidol.ac.th'
       ]
     ]),
     'Logs': makeSheet('Logs', [['Timestamp', 'ActorEmail', 'ActionType', 'Status', 'RecordsAffected', 'Details']]),
@@ -290,7 +290,7 @@ test('TC-V361B-B2', 'Review modal Prep pills match Supervisor pills, mirror unti
     labRoom: 'Bio Lab 1',
     supervisor: 'Mr. Mek',
     prepAssignee: 'Ms. Mai',
-    actorEmail: 'nattapat.poo@mahidol.ac.th',
+    actorEmail: 'admin.test@mahidol.ac.th',
     actionTimestamp: '2026-04-10T09:00:00+07:00'
   }, cfg);
   assert(Array.isArray(card.buttons) && card.buttons.length === 2, 'APPROVED Chat card must include 2 ack buttons');

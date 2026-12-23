@@ -2,7 +2,7 @@
   /**
    * @file Script_State.html
    * @purpose Core global state, Promise callServer() RPC bridge, withButtonLock() watchdog, in-app dialog modal, long-dwell toasts, role/observer RBAC UI, interactive project pill dropdown, and app bootstrap.
-   * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, safeDocUrl, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, getActiveSchoolWeekMonday, formatDateYMD, findClientInventoryMeta, getClientInventoryUnits, formatClientItemQtyWithUnit, sortClientItemsByInventoryOrder, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab, maskSupervisorEmailsInText, isClientDistilledWater, hasClientAutoclaveOrIncubator, isClientInventoryListed, parseClientWasteDisposal, renderClientWasteDisposalHtml, handleClarifyTextareaKeydown, formatClientItemAvailability, renderClientRiskAssessmentTable, refreshAppFromHeader
+   * @exports isObserverView, effectiveIsTalt, getAllowedBookableDates, getSlotCardClass, escapeHtml, sanitizeRawDocUrl, safeDocUrl, stripRevisionHash, formatActorTimestampMeta, buildClarifyHistoryRowsHtml, getSupervisorDisplayName, isIosDevice, toGoogleDocsAppUrl, openDocSmart, renderBookingIdBadge, callServer, withButtonLock, showGlobalSpinner, hideGlobalSpinner, setGlobalLoading, showToast, showAlertModal, showConfirmModal, resolveAppDialog, formatFrontendDate, getMondayOfDate, getActiveSchoolWeekMonday, formatDateYMD, findClientInventoryMeta, getClientInventoryUnits, formatClientItemQtyWithUnit, sortClientItemsByInventoryOrder, toggleViewMode, toggleProjectPillDropdown, closeProjectPillDropdown, selectProjectFromPill, updateProjectBanner, applyRoleUIState, loadInitialData, initForm, switchTab, maskSupervisorEmailsInText, isClientDistilledWater, hasClientAutoclaveOrIncubator, isClientInventoryListed, parseClientWasteDisposal, renderClientWasteDisposalHtml, handleClarifyTextareaKeydown, formatClientItemAvailability, renderClientRiskAssessmentTable, refreshAppFromHeader
    * @dependencies Modals.html (#appDialogModal, #toastContainer, #globalLoadingOverlay), Header.html (#userBadge, #activeProjectPillWrap, #studentSimBanner)
    * @project Lab Oops OS - Project 13: Science Fair Lab Booking & Document Automation System (v3.4.3)
    */
@@ -36,9 +36,74 @@
       .replace(/'/g, '&#39;');
   }
 
-  function safeDocUrl(url) {
+  function sanitizeRawDocUrl(url) {
     const clean = String(url || '').trim();
-    return /^https:\/\/docs\.google\.com\//i.test(clean) ? escapeHtml(clean) : '#';
+    return /^https:\/\/docs\.google\.com\//i.test(clean) ? clean : '#';
+  }
+
+  function safeDocUrl(url) {
+    const raw = sanitizeRawDocUrl(url);
+    return raw === '#' ? '#' : escapeHtml(raw);
+  }
+
+  function stripRevisionHash(ts) {
+    return String(ts == null ? '' : ts).trim().replace(/\|r[0-9a-f]+$/i, '').trim();
+  }
+
+  function formatActorTimestampMeta(actor, ts, opts) {
+    const cleanActor = String(actor == null ? '' : actor).trim();
+    const cleanTs = stripRevisionHash(ts);
+    if (!cleanActor && !cleanTs) return '';
+    let formattedTs = cleanTs;
+    if (cleanTs && opts && opts.formatDate && typeof formatFrontendDate === 'function') {
+      formattedTs = formatFrontendDate(cleanTs);
+    }
+    if (cleanTs && opts && opts.suffix) {
+      formattedTs = formattedTs + opts.suffix;
+    }
+    if (cleanActor && formattedTs) {
+      return (opts && opts.parenTs)
+        ? (escapeHtml(cleanActor) + ' (' + escapeHtml(formattedTs) + ')')
+        : (escapeHtml(cleanActor) + ' &bull; ' + escapeHtml(formattedTs));
+    }
+    return escapeHtml(cleanActor || formattedTs);
+  }
+
+  function buildClarifyHistoryRowsHtml(logs) {
+    if (!Array.isArray(logs) || logs.length === 0) return '';
+    const rows = [];
+    logs.forEach((r, idx) => {
+      const roundNo = r.round || (idx + 1);
+      const askedTag = ("Round " + (roundNo) + (r.askedAt ? ' \u2014 ' + stripRevisionHash(r.askedAt) : ''));
+      const ansTag = r.answeredAt ? ("Answered" + (r.answeredAt ? ' \u2014 ' + stripRevisionHash(r.answeredAt) : '')) : '';
+      const items = Array.isArray(r.items) ? r.items : [];
+      const answers = Array.isArray(r.answers) ? r.answers : [];
+
+      const renderRow = (label, question, answerText) => {
+        const leftHtml = ("<div style=\"font-size:11px; color:#9a3412; font-weight:700;\">" + (escapeHtml(askedTag)) + "<\/div>") +
+          ("<div style=\"font-weight:700; color:#0f3d68; margin-top:2px;\">" + (escapeHtml(label)) + "<\/div>") +
+          ("<div style=\"margin-top:2px; white-space:pre-wrap;\">" + (escapeHtml(question || '-')) + "<\/div>");
+        const rightHtml = r.answeredAt
+          ? ("<div style=\"font-size:11px; color:#166534; font-weight:700;\">" + (escapeHtml(ansTag)) + "<\/div>") +
+            ("<div style=\"margin-top:2px; white-space:pre-wrap;\">" + (escapeHtml(answerText || '-')) + "<\/div>")
+          : '<span style="color:#b45309; font-style:italic;">Awaiting student response...<\/span>';
+        rows.push(("<tr><td>" + (leftHtml) + "<\/td><td>" + (rightHtml) + "<\/td><\/tr>"));
+      };
+
+      items.forEach(it => {
+        const matchedAns = answers.find(a => (it.key && a.key === it.key) || a.label === it.label);
+        renderRow(it.label || 'Item', it.question || '-', matchedAns ? matchedAns.answer : '-');
+      });
+
+      if (r.generalQuestion || r.generalAnswer || items.length === 0) {
+        renderRow(
+          r.generalQuestion ? 'General Question' : 'Additional Note',
+          r.generalQuestion || '(Optional student clarification note)',
+          r.generalAnswer || '-'
+        );
+      }
+    });
+    return rows.join('');
   }
 
   function getSupervisorDisplayName(rawSup) {
@@ -258,9 +323,9 @@
   function renderBookingIdBadge(bookingId, docUrl, syncStatus) {
     const idText = String(bookingId || '').trim() || '-';
     const safeUrl = safeDocUrl(docUrl);
-    const isBlk = idText.startsWith('BLK-');
+    const isNonDocId = idText.startsWith('BLK-') || idText.startsWith('PREP-') || idText.startsWith('MSG_TEMPLATE_') || idText === '-';
     const normSync = String(syncStatus || '').trim().toUpperCase();
-    if (isBlk || idText === '-') {
+    if (isNonDocId) {
       return ("<span class=\"booking-id-badge booking-id-muted\">" + (escapeHtml(idText)) + "<\/span>");
     }
     if (normSync === 'DOC:FAILED') {
@@ -1200,7 +1265,7 @@
             openSlotDetailModal(match);
           }
           if (String(rawOpenDoc) === '1' && match.docUrl && typeof window.open === 'function') {
-            const safeDoc = safeDocUrl(match.docUrl);
+            const safeDoc = sanitizeRawDocUrl(match.docUrl);
             if (safeDoc && safeDoc !== '#') {
               try {
                 const docTab = window.open(safeDoc, '_blank');

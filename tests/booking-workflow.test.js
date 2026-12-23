@@ -127,7 +127,7 @@ function createBookingTestEnv(mockData, options = {}) {
     TEST_DOC_ID: mockData.project.docId,
     PROPOSAL_GENERATOR_SHEET_ID: 'STUB_PROPOSAL_SHEET',
     WEBAPP_DEV_URL: 'https://script.google.com/macros/s/STUB_DEV/dev',
-    SUPERADMIN_EMAIL: 'nattapat.poo@mahidol.ac.th',
+    SUPERADMIN_EMAIL: 'admin.test@mahidol.ac.th',
     ADMIN_GATEWAY_PIN: '2026',
     SUPPORT_CONTACT_EMAIL: 'support@mahidol.ac.th'
   };
@@ -162,7 +162,7 @@ function createBookingTestEnv(mockData, options = {}) {
     ]),
     'Supervisors': makeSheet('Supervisors', [
       ['Supervisor Name', 'Role', 'Email Address'],
-      ['Mek', 'Admin', 'nattapat.poo@mahidol.ac.th'],
+      ['Mek', 'Admin', 'admin.test@mahidol.ac.th'],
       ['Mai', 'TA', 'ta1@mahidol.ac.th'],
       ['Ms. Science Teacher', 'Teacher', 'teacher1@mahidol.ac.th']
     ]),
@@ -179,7 +179,7 @@ function createBookingTestEnv(mockData, options = {}) {
       ['WHITELIST_EMAILS', '', 'COMMA_LIST', 'Whitelist', '2026-11-25 10:00:00'],
       ['MAX_PROJECTS_PER_ROOM', '3', 'NUMBER', 'Soft cap', '2026-11-25 10:00:00'],
       ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Digest', '2026-11-25 10:00:00'],
-      ['SUPERADMIN_EMAIL', 'nattapat.poo@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-25 10:00:00']
+      ['SUPERADMIN_EMAIL', 'admin.test@mahidol.ac.th', 'STRING', 'SuperAdmin', '2026-11-25 10:00:00']
     ]),
     'Queue': makeSheet('Queue', [
       ['Booking ID', 'Timestamp', 'Date', 'Period', 'Project Name', 'Grade', 'Members', 'Member Emails', 'Science Teacher', 'Lab Room', 'Assigned Supervisor', 'Approval Status', 'Equipment JSON', 'Chemicals JSON', 'Google Doc URL', 'Feedback']
@@ -230,7 +230,7 @@ function createBookingTestEnv(mockData, options = {}) {
     },
     Session: {
       getActiveUser: () => ({ getEmail: () => activeEmail }),
-      getEffectiveUser: () => ({ getEmail: () => 'nattapat.poo@mahidol.ac.th' })
+      getEffectiveUser: () => ({ getEmail: () => 'admin.test@mahidol.ac.th' })
     },
     CacheService: {
       getScriptCache: () => ({
@@ -350,7 +350,7 @@ function runBookingWorkflowTests() {
   // TC-BOOK-01: JSON Mock Structure Validation
   test('TC-BOOK-01', 'Mock bookings JSON covers Dummy Test Thu Nov 26 P6 & P8 (equip + chem) and Fri Nov 27 P6 (no chem)', () => {
     assert(mockData.project.lookupName.startsWith('Dummy'), 'lookupName must match Dummy / Dummy: Test');
-    assert.strictEqual(mockData.project.docId, '1Ks8m9IUK_dBdFyqrX732p7uAT6TgJ69qGgW5cWAvP68');
+    assert.strictEqual(mockData.project.docId, 'SYNTH_TEST_DOC_ID_00000000000001');
     assert.strictEqual(mockData.bookings.length, 3);
 
     const expectedSlots = [
@@ -366,9 +366,9 @@ function runBookingWorkflowTests() {
       assert.strictEqual(b.requiresChemical, exp.requiresChemical);
 
       const hasBorrowedEq = b.equipment.some(e => e.fromLab === 'Yes' && Number(e.qty) > 0);
-      const hasOwnEq = b.equipment.some(e => e.fromLab === 'No. Bring your own' && Number(e.qty) > 0);
+      const hasOwnEq = b.equipment.some(e => e.fromLab === 'No, Bring your own' && Number(e.qty) > 0);
       assert(hasBorrowedEq, `${b.caseId} must include borrowed equipment (fromLab='Yes')`);
-      assert(hasOwnEq, `${b.caseId} must include non-borrowed equipment (fromLab='No. Bring your own')`);
+      assert(hasOwnEq, `${b.caseId} must include non-borrowed equipment (fromLab='No, Bring your own')`);
 
       if (exp.requiresChemical) {
         assert(b.chemicals.length >= 1, `${b.caseId} must include chemical(s)`);
@@ -519,7 +519,7 @@ function runBookingWorkflowTests() {
 
   // TC-BOOK-05: Owner Account Simulated as Student (Client VM + Server Submission)
   test('TC-BOOK-05', 'Owner account toggled to Viewing as Student restricts periods to P6/P8 and submits all 3 mock payloads', () => {
-    const ownerEnv = createBookingTestEnv(mockData, { activeEmail: 'nattapat.poo@mahidol.ac.th', minAdvanceDays: '0' });
+    const ownerEnv = createBookingTestEnv(mockData, { activeEmail: 'admin.test@mahidol.ac.th', minAdvanceDays: '0' });
     const initRes = ownerEnv.sandbox.apiGetInitialAppData();
     assert.strictEqual(initRes.ok, true);
     assert.strictEqual(initRes.data.isStaff, true);

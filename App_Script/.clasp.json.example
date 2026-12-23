@@ -1,4 +1,4 @@
 {
-  "scriptId": "<APPS_SCRIPT_PROJECT_ID>",
+  "scriptId": "YOUR_APPS_SCRIPT_ID_HERE",
   "rootDir": "."
 }
