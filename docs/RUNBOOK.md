@@ -1,9 +1,12 @@
-# Operational Runbook — Setup, Deployment, Audits & Rollback (`v3.7.1`)
+# Operational Runbook — Setup, Deployment, Audits & Rollback (`v3.7.2c`)
 
 Applies to **Science Fair Lab Booking Portal** (Project 13, Lab Oops OS).  
 Never commit `App_Script/.clasp.json`, `.clasprc.json`, `.env`, real Google IDs, personal emails, Stealth PINs, live `/exec` URLs, or webhook URLs into Git or `docs/`.
 
 ---
+
+## 0. Local Tooling Requirement
+- **Node.js:** Requires `>=20.0.0 <23.0.0` (enforced in `package.json` `engines.node`).
 
 ## 1. Local Dev Setup & Testing
 
@@ -62,16 +65,16 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 
 | Menu Item | Backing Function | When to Run |
 | :--- | :--- | :--- |
-| **Initialize / Refresh Config & Stats Sheets** | `menuInitializeConfigSheet()` | After version bumps (`APP_VERSION`), ensuring `Config`, `Stats`, `TutorialStatus`, and `ChemicalPrepLog` exist and stay synced. |
+| **Initialize / Refresh Config & Stats Sheets** | `00_Config.js` → `menuInitializeConfigSheet()` | After version bumps (`APP_VERSION`), ensuring `Config`, `Stats`, `TutorialStatus`, and `ChemicalPrepLog` exist and stay synced. |
 | **Restructure Sheets & Migrate Headers** | `menuRestructureSheets()` | Schema upgrades (ensures 26-col `Queue A–Z` including automatic non-destructive Col Z `SyncStatus` header append, 12-col `Logs`, clears `Student!Schedule` G:H validations, and runs `setupLabInventoryColumns_()`). Note: `getValidatedQueueSheet_()` / `ensureBackendHeaders_()` also auto-appends the Col Z `SyncStatus` header non-destructively on the first Queue mutation without altering existing `A–Y` rows. |
 | **Setup Lab Inventory Columns (CLEAPSS)** | `menuSetupLabInventoryColumns()` | Pre-Cutover Chemical Setup: non-destructively appends `Lab Inventory` cols G–M, backfills `-`, adds `M`/`% w/v`/`% v/v`/`-` and `10`/`11`/`12`/`TT`/`-` dropdowns, and ensures `Backend!ChemicalPrepLog`. |
 | **Convert CLEAPSS Year (Col N) → Min Grade (Col M)** | `menuConvertCleapssYearToMinGrade()` | After pasting CLEAPSS standard year labels (`Y7`–`Y9`, `Y10`–`Y12`, `Y13`, `TT`) into `Lab Inventory` Col N: batch-converts them into MUIDS `Min Grade` (`10`, `11`, `12`, `TT`) in Col M while preserving blanks/`-`. |
-| **Re-Populate Schedule from Temp** | `menuPopulateSchedule()` | After editing `Student!Temp` dates (requires Staff role; clears and rebuilds `Student!Schedule` directly—make a manual Drive backup beforehand if needed). Re-registers all 6 managed triggers: `onBackendEdit`, `hidePastWeekRows` (Sat 8 AM), `sendDailyTaltDigest` (Day A–E 6:45 AM), `drainOutbox` (every 1 minute), `reconcileOrphanDocTabs` (daily 2:00 AM), and `runNightlySelfAudit` (daily 3:00 AM). |
+| **Re-Populate Schedule from Temp** | `02_DatabaseService.js` → `menuPopulateSchedule()` | After editing `Student!Temp` dates (requires Staff role; clears and rebuilds `Student!Schedule` directly—make a manual Drive backup beforehand if needed). Does **not** install triggers; run `02_DatabaseService.js` → `menuInstallManagedTriggers()` separately to register all 6 managed triggers: `onBackendEdit`, `hidePastWeekRows` (Sat 8 AM), `sendDailyTaltDigest` (Day A–E 6:45 AM), `drainOutbox` (every 5 minutes), `reconcileOrphanDocTabs` (daily 2:00 AM), and `runNightlySelfAudit` (daily 3:00 AM). |
 | **Re-Apply Data Validations** | `menuApplyValidations()` | Repairs dropdown validations on `Queue` & `Schedule` while keeping `Schedule` G:H unvalidated. (Note: `v3.4.3+` no longer runs `applyDataValidations_()` per booking/block write.) |
 | **Flush RAM Cache** | `menuFlushAndSync()` | Immediately after manual `Config`, `TutorialStatus`, `Supervisors`, `Lab Inventory`, or `Projects` adjustments. |
 
 ### Outbox Background Sync, Nightly Self-Audit & Manual Recovery (`v3.4.3+` / `v3.6.2`)
-- **1-Minute Managed Drain Trigger (`drainOutbox` in `02_DatabaseService.js`):** Registered by `setupTriggers_()` (via `menuPopulateSchedule()` in `02_DatabaseService.js`). Clamps batch size to `<= 10`, enforces a 30s `ScriptCache` throttle against console spam, claims `Backend!Outbox` (12 cols `A–L`, Col L = `PayloadJson`) jobs under a 5-minute lease, creates/syncs Google Doc tabs and dispatches emails/Chat outside `ScriptLock`, verifies `(JobId, Status=RUNNING, Attempts)` before finalizing, backs off `1 / 5 / 15 / 60` minutes on transient failures, and posts a Google Chat alert (`fields`/`buttons`) if a job becomes `DEAD` after 6 attempts.
+- **5-Minute Managed Drain Trigger (`drainOutbox` in `02_DatabaseService.js`):** Registered by `setupTriggers_()` (via `02_DatabaseService.js` → `menuInstallManagedTriggers()`). Clamps batch size to `<= 10`, short-circuits idle ticks via the `OUTBOX_HAS_WORK` `ScriptCache` dirty flag, enforces a 30s `ScriptCache` throttle against console spam, claims `Backend!Outbox` (12 cols `A–L`, Col L = `PayloadJson`) jobs under a 5-minute lease, creates/syncs Google Doc tabs and dispatches emails/Chat outside `ScriptLock`, verifies `(JobId, Status=RUNNING, Attempts)` before finalizing, backs off `1 / 5 / 15 / 60` minutes on transient failures, and posts a Google Chat alert (`fields`/`buttons`) if a job becomes `DEAD` after 6 attempts.
 - **Nightly Orphan-Tab Check (`reconcileOrphanDocTabs` in `02_DatabaseService.js`):** Runs daily at 2:00 AM (with 30s `ScriptCache` throttle) to re-enqueue `DOC_CREATE` / `DOC_SYNC` for any active booking stuck in `DOC:FAILED`, stale `DOC:PENDING`, missing `Booking Tab URL`, or missing `?tab=` ID (`resolveDocTabId_()`).
 - **Nightly Sheet Self-Audit (`runNightlySelfAudit` in `06_Router.js`):** Runs daily at 3:00 AM (ignores external arguments, enforces 30s `ScriptCache` throttle + daily `LAST_NIGHTLY_AUDIT_DATE` dedupe). Silent on `HEALTHY`; posts a Google Chat `cardsV2` alert on `WARN` / `ERROR`.
 - **Manual Retry Sync (Staff UI):** In **Approval Queue** or **Booking Logs**, any booking with `Doc pending` or `Doc sync failed` displays an inline **↻ Retry Sync** button (`apiRetryBookingSync`) that resets `SyncStatus` to `DOC:PENDING`, queues a fresh job, and immediately runs internal `drainOutbox_(3)`.
@@ -79,6 +82,15 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 ---
 
 ## 4. Pushing Code to `@HEAD` (`/dev`) vs Promoting `/exec`
+
+> **⚠️ `@HEAD` Trigger & Staging Isolation Warning:** All 6 installable triggers (`onBackendEdit`, `hidePastWeekRows`, `sendDailyTaltDigest`, `drainOutbox`, `reconcileOrphanDocTabs`, `runNightlySelfAudit`) execute against `@HEAD` — **not** the pinned `/exec` version. When running `ENABLE_DESTRUCTIVE_OPS=true` or `/dev` E2E verification, use a **cloned staging Apps Script project and staging workbooks** to prevent unintended mutations against live production data.
+
+## Owner Transfer, Dedicated Service Account & Secret Rotation
+- **`USER_DEPLOYING` & OAuth Blast Radius:** The web app executes as the deploying owner (`USER_DEPLOYING`) with broad scopes including `https://mail.google.com/` and `https://www.googleapis.com/auth/drive`. Use a dedicated departmental service account (not a personal staff account) for long-term ownership.
+- **Single Trigger-Owner Audit:** Before transferring ownership, delete all existing installable triggers on the departing account and run `02_DatabaseService.js` → `menuInstallManagedTriggers()` under the new owner account only.
+- **Gmail Alias Re-Authorization:** After ownership transfer, configure the Send-As alias in Gmail Settings on the new owner account and run `05_NotificationService.js` → `authorizeGmailAliasOnce()` (Admin-only; returns masked status).
+- **Secret Rotation:** Rotate `ADMIN_GATEWAY_PIN` and `GCHAT_TALT_WEBHOOK_URL` in **Project Settings → Script Properties** whenever staff leave or credentials may have been exposed. Never store `SUPERADMIN_EMAIL` in `Backend!Config`.
+- **`DEAD` Outbox Job Remediation:** Inspect `Backend!Outbox` rows with `STATUS = DEAD`, fix the root cause (e.g., invalid Doc URL or missing Drive share), reset `STATUS` to `PENDING` and `ATTEMPTS` to `0`, and run `02_DatabaseService.js` → `drainOutbox()` or wait for the next 5-minute trigger tick.
 
 - **Staging push (safe — does NOT affect live `/exec` users):**
   ```powershell
@@ -97,7 +109,7 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
   - **Apps Script Version Number** (e.g. `@12`, `@13`) is an immutable code snapshot attached to that Deployment ID.
   1. Merge the release branch into `main` and tag `v3.7.1`.
   2. Apps Script Editor -> **Deploy -> Manage deployments -> Edit the sole live `/exec` deployment -> Version: New version** (`Execute as: Me`; `Access: Anyone within Mahidol University` matching `appsscript.json`).
-  3. Confirm `Backend!Config!WEBAPP_EXEC_URL` matches `<PRODUCTION_EXEC_URL>` and run `02_DatabaseService.js` → `menuInitializeConfigSheet()` to sync `APP_VERSION`.
+  3. Confirm `Backend!Config!WEBAPP_EXEC_URL` matches `<PRODUCTION_EXEC_URL>` and run `00_Config.js` → `menuInitializeConfigSheet()` to sync `APP_VERSION`.
 
 ---
 
@@ -118,3 +130,7 @@ In Workbook B (**TALT Backend**), open **⚙️ Lab Oops OS**:
 3. **Preview Rollover:** In the **Term Rollover & PDPA Archive** panel, choose a past **Cutoff Date** (`yyyy-MM-dd`, strictly before today), keep **Redact Student Emails (PDPA)** checked (replaces archived `Member Emails`, `Members`, and Col U `Clarification Log` `answeredBy` emails with `[REDACTED_PDPA]`), and click **🔍 Preview Rollover** (`apiTermRolloverArchive({ mode: 'PREVIEW', ... })`). Active `BLK-` lab classes and non-terminal (`PENDING` / `NEEDS CLARIFICATION`) rows are automatically excluded.
 4. **Confirm & Execute:** Verify the eligible row count, type the exact confirmation phrase `ARCHIVE_TERM`, and click **🗄️ Execute Archive Rollover**.
 5. **Verify Audit Trail:** Confirm the new `Archive_<yyyyMMdd-HHmmss>` sheet exists in Workbook B (`BACKEND_SHEET_ID`), archived rows are removed from active `Queue`, matching `Outbox`/`BookingOps` rows are cleaned, affected `Student!Schedule` slots are rebuilt, and a `TERM_ROLLOVER_ARCHIVE` snapshot appears in `Backend!StaffActivityAudit`.
+
+## v3.7.2b Part 2 Operational Notes (2026-12-24)
+- **`drainOutbox` Trigger Cadence:** Runs every **5 minutes** (`everyMinutes(5)`) with `ScriptCache` dirty flag `OUTBOX_HAS_WORK` to skip idle Sheet/Lock ticks. Immediate best-effort drain runs outside `ScriptLock` after mutation RPCs.
+- **Booking Log Edit PIN Policy Change:** `ADMIN_GATEWAY_PIN` is no longer required for Booking Log edits (`apiUpdateBookingFromLog` / `submitEditBookingFromLog`); Staff RBAC (`requireStaffAccess_()`) plus an explicit confirmation modal apply instead. `DELETE_FROM_LOGS` remains Admin-only (`requireAdminAccess_()` + Admin PIN/token).

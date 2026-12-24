@@ -233,6 +233,13 @@ function include_(filename, templateVars) {
  */
 function invalidateAllAppCaches_() {
   try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+      const sp = PropertiesService.getScriptProperties();
+      const nextEpoch = String((Number(sp.getProperty('TUT_CACHE_EPOCH') || 0) || 0) + 1);
+      sp.setProperty('TUT_CACHE_EPOCH', nextEpoch);
+    }
+  } catch (e) {}
+  try {
     const cache = CacheService.getScriptCache();
     if (cache && typeof cache.remove === 'function') {
       cache.remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
@@ -398,7 +405,7 @@ function runInternalSheetAuditCore_() {
       const rec = parseQueueRow_(r, idx + 2);
       if (!rec.bookingId) return;
       const isBlock = isLabClassBlock_(rec);
-      const isActive = rec.status !== 'REJECTED';
+      const isActive = rec.status !== 'REJECTED' && rec.status !== 'EXPIRED';
       const baseP = basePeriod_(rec.period);
 
       if (!isBlock && isActive) {
@@ -603,15 +610,20 @@ function runNightlySelfAuditCore_(opts) {
     const flagged = (audit.checks || []).filter(c => c && (c.status === 'WARN' || c.status === 'ERROR'));
     const issueSummary = flagged.map(c => `${c.area || c.label || c.id}: ${c.summary || c.detail || c.status}`).join(' | ') || `${status} detected`;
     const ts = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+    const escHtml = (typeof escapeEmailHtml_ === 'function')
+      ? escapeEmailHtml_
+      : (v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'));
+    const safeStatus = escHtml(status);
+    const safeIssueSummary = escHtml(issueSummary);
     const tpl = typeof resolveMessageTemplate_ === 'function'
       ? resolveMessageTemplate_('CHAT_NIGHTLY_AUDIT_ALERT', {
           overallStatus: status,
           issueSummary: issueSummary,
           timestamp: ts
-        }, { escapeHtml: false })
+        }, { escapeHtml: true })
       : {
           titleOrSubject: `Nightly Sheet Audit Alert: ${status}`,
-          body: `Automated nightly sheet audit detected ${status} at ${ts}: ${issueSummary}`
+          body: `Automated nightly sheet audit detected ${safeStatus} at ${ts}: ${safeIssueSummary}`
         };
     const cfg = getConfigMap_();
     const portalUrl = typeof getPortalWebAppUrl_ === 'function' ? getPortalWebAppUrl_(cfg) : '';
@@ -621,7 +633,7 @@ function runNightlySelfAuditCore_(opts) {
         title: tpl.titleOrSubject || `Nightly Sheet Audit Alert: ${status}`,
         subtitle: `Lab Oops OS • ${ECOSYSTEM_CONFIG.APP_VERSION} • ${ts}`,
         paragraphs: [
-          `<b>Status:</b> ${status}`,
+          `<b>Status:</b> ${safeStatus}`,
           `<b>Flagged Checks:</b> ${flagged.length}`,
           `<b>Details:</b> ${tpl.body}`
         ],
@@ -1513,10 +1525,23 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
         if (cat === 'student_bookings' || cat === 'lab_classes') {
           const qSheet = getValidatedQueueSheet_(backendSS);
           ensureBackendHeaders_(qSheet, BACKEND_QUEUE_HEADERS_);
+          const allowedRooms = getActiveLabRooms_();
           const rebuildPairs = new Set();
           evalRes.toAdd.forEach(({ record: rec }) => {
             const d = formatCellDateIso_(rec.date);
             const p = String(rec.period || '').trim();
+            const rawStatus = String(rec.status || (cat === 'lab_classes' ? 'UNAVAILABLE (Lab Class)' : 'PENDING')).trim();
+            if (cat === 'student_bookings' && !ECOSYSTEM_CONFIG.QUEUE_STATUSES.includes(rawStatus)) {
+              throw new Error(`VALIDATION_ERROR: Invalid booking import status "${rawStatus}".`);
+            }
+            const rawRoom = String(rec.labRoom || '').trim();
+            if (rawRoom && allowedRooms.length > 0 && !allowedRooms.includes(rawRoom)) {
+              throw new Error(`VALIDATION_ERROR: Invalid booking import lab room "${rawRoom}".`);
+            }
+            const rawDocUrl = String(rec.docUrl || '').trim();
+            if (rawDocUrl && !/^https:\/\/docs\.google\.com\/document\/d\//i.test(rawDocUrl)) {
+              throw new Error(`VALIDATION_ERROR: Invalid booking import Doc URL "${rawDocUrl}".`);
+            }
             const qRow = buildQueueRowValues_({
               bookingId: String(rec.bookingId || '').trim(),
               timestamp: rec.timestamp || new Date(),
@@ -1527,12 +1552,12 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
               members: String(rec.members || ''),
               memberEmails: String(rec.memberEmails || ''),
               teacher: String(rec.teacher || ''),
-              labRoom: String(rec.labRoom || '').trim(),
+              labRoom: rawRoom,
               supervisor: String(rec.supervisor || '').trim(),
-              status: String(rec.status || (cat === 'lab_classes' ? 'UNAVAILABLE (Lab Class)' : 'PENDING')).trim(),
+              status: rawStatus,
               equipmentJson: JSON.stringify(Array.isArray(rec.equipment) ? rec.equipment : []),
               chemicalsJson: JSON.stringify(Array.isArray(rec.chemicals) ? rec.chemicals : []),
-              docUrl: String(rec.docUrl || '').trim(),
+              docUrl: rawDocUrl,
               feedback: String(rec.feedback || ''),
               tabTitle: String(rec.tabTitle || '').trim(),
               procedure: String(rec.procedure || ''),
@@ -1590,17 +1615,40 @@ function apiAdminCommitImportData(adminToken, category, jsonText) {
         } else if (cat === 'inventory') {
           const invSheet = studentSS.getSheetByName('Lab Inventory');
           if (!invSheet) throw new Error('Lab Inventory sheet not found');
-          evalRes.toAdd.forEach(({ record: it }) => {
-            invSheet.appendRow(sanitizeImportRow_([
-              String(it.category || 'Equipment'),
-              String(it.name || ''),
-              String(it.type || 'Tool'),
-              it.isUnlimited ? 'Unlimited' : (it.totalStock != null ? it.totalStock : 0),
-              String(it.unit || ''),
-              String(it.notes || '')
-            ]));
-            addedCount++;
-          });
+          const lastCol = Math.max(invSheet.getLastColumn(), 6);
+          const rawHeaders = invSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || '').trim());
+          const invFieldVal_ = (it, headerName, colIdx) => {
+            const h = String(headerName || '').toLowerCase().trim();
+            if (colIdx === 0 || h === 'category') return String(it.category || 'Equipment');
+            if (colIdx === 1 || h.includes('name')) return String(it.name || '');
+            if (colIdx === 2 || h === 'type') return String(it.type || 'Tool');
+            if (colIdx === 3 || h.includes('stock') || h.includes('total')) return it.isUnlimited ? 'Unlimited' : (it.totalStock != null ? it.totalStock : 0);
+            if (colIdx === 4 || h === 'unit') return String(it.unit || '');
+            if (colIdx === 5 || h === 'notes' || h === 'formula') return String(it.notes || it.formula || '');
+            if (h.includes('hazcard')) return String(it.hazcard || '');
+            if (h.includes('formula')) return String(it.formula || '');
+            if (h.includes('cleapss') && h.includes('max')) return String(it.maxConc || '');
+            if (h.includes('max conc')) return String(it.maxConc || '');
+            if (h.includes('min grade')) return String(it.minGrade || '');
+            if (h.includes('tt only') || h.includes('tt-only') || h.includes('teacher only')) return it.isTtOnly ? 'Yes' : '';
+            if (h.includes('cabinet') || h.includes('storage')) return String(it.cabinetType || '');
+            if (h.includes('condition') || h.includes('status')) return String(it.condition || '');
+            if (h.includes('hazard') || h.includes('ghs')) return String(it.hazard || it.ghs || '');
+            if (h.includes('disposal') || h.includes('waste')) return String(it.disposal || '');
+            if (h.includes('alt') || h.includes('unit 2')) return String(it.altUnit || '');
+            if (h.includes('mw') || h.includes('molar')) return String(it.molarMass || '');
+            if (h.includes('density')) return String(it.density || '');
+            if (h.includes('sds')) return String(it.sdsUrl || '');
+            return (it[headerName] !== undefined && it[headerName] !== null) ? it[headerName] : '';
+          };
+          const rowsToWrite = evalRes.toAdd.map(({ record: it }) =>
+            sanitizeImportRow_(rawHeaders.map((h, idx) => invFieldVal_(it, h, idx)))
+          );
+          if (rowsToWrite.length > 0) {
+            const startRow = invSheet.getLastRow() + 1;
+            invSheet.getRange(startRow, 1, rowsToWrite.length, rawHeaders.length).setValues(rowsToWrite);
+            addedCount += rowsToWrite.length;
+          }
         } else if (cat === 'projects') {
           const pSheet = studentSS.getSheetByName('Projects');
           if (!pSheet) throw new Error('Projects sheet not found');

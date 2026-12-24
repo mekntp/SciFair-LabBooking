@@ -778,7 +778,7 @@ function resolveStockKey_(stockMap, rawName) {
   return Object.keys(stockMap).find(k => k.toLowerCase() === baseLower) || null;
 }
 
-function deductSlotItemsFromMap_(stockMap, rawJson, logCtx) {
+function deductSlotItemsFromMap_(stockMap, rawJson, logCtx, stockMetaMap) {
   const ctxBid = (logCtx && logCtx.bookingId) ? String(logCtx.bookingId).trim() : 'unknown';
   const ctxCat = (logCtx && logCtx.category) ? String(logCtx.category).trim() : 'Items';
   let parsed;
@@ -786,12 +786,21 @@ function deductSlotItemsFromMap_(stockMap, rawJson, logCtx) {
     parsed = JSON.parse(rawJson || '[]');
   } catch (parseErr) {
     Logger.log(`[InventoryService] Corrupt ${ctxCat} JSON in booking ${ctxBid}: ${parseErr.message}`);
-    return;
+    if (logCtx && logCtx.corruptCategories) logCtx.corruptCategories.push({ bookingId: ctxBid, category: ctxCat, error: parseErr.message });
+    if (stockMap && typeof stockMap === 'object' && stockMap.__corruptCategories) {
+      stockMap.__corruptCategories.push({ bookingId: ctxBid, category: ctxCat, error: parseErr.message });
+    }
+    throw new Error(`CORRUPT_RESERVATION_JSON: Corrupt ${ctxCat} JSON in booking ${ctxBid}`);
   }
   if (!Array.isArray(parsed)) {
     Logger.log(`[InventoryService] Non-array ${ctxCat} JSON in booking ${ctxBid}`);
-    return;
+    if (logCtx && logCtx.corruptCategories) logCtx.corruptCategories.push({ bookingId: ctxBid, category: ctxCat, error: 'NON_ARRAY' });
+    if (stockMap && typeof stockMap === 'object' && stockMap.__corruptCategories) {
+      stockMap.__corruptCategories.push({ bookingId: ctxBid, category: ctxCat, error: 'NON_ARRAY' });
+    }
+    throw new Error(`CORRUPT_RESERVATION_JSON: Non-array ${ctxCat} JSON in booking ${ctxBid}`);
   }
+  const metaMap = stockMetaMap || (stockMap && stockMap.__meta) || null;
   parsed.forEach((item, itemIdx) => {
     try {
       if (isLabRequest_(item) && item.approval !== 'Declined' && item.approval !== 'Bring own') {
@@ -800,6 +809,22 @@ function deductSlotItemsFromMap_(stockMap, rawJson, logCtx) {
           const qty = Number(item.qty);
           if (!Number.isFinite(qty) || qty <= 0) {
             throw new Error(`VALIDATION_ERROR: Invalid item quantity for "${String((item && item.name) || '').trim()}"`);
+          }
+          const meta = metaMap && metaMap[key] ? metaMap[key] : null;
+          if (meta) {
+            const reqUnit = String((item && item.unit) || '').trim().toLowerCase();
+            const baseUnit = String(meta.unit || '').trim().toLowerCase();
+            // CLEAPSS diluted chemical: skip raw liquid-volume deduction against solid gram stock
+            const isDilutedLiquidVsSolid = meta.maxConcValue !== null && meta.maxConcValue !== undefined &&
+              /^(ml|l|milliliter|milliliters|liter|liters)$/i.test(reqUnit) &&
+              /^(g|kg|gram|grams)$/i.test(baseUnit);
+            if (isDilutedLiquidVsSolid) {
+              return;
+            }
+            // Multi-unit mismatch: only deduct numeric cap when units match
+            if (reqUnit && baseUnit && reqUnit !== baseUnit) {
+              return;
+            }
           }
           const remaining = Math.max(0, stockMap[key] - qty);
           if (!Number.isFinite(remaining)) {
@@ -823,9 +848,17 @@ function deductSlotItemsFromMap_(stockMap, rawJson, logCtx) {
  * @param {Object<string, number|string>} currentStock
  * @param {string} nounLabel
  * @param {Function} insufficientMsgFn
+ * @param {Object<string, Object>} [stockMetaMap]
  */
-function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientMsgFn) {
+function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientMsgFn, stockMetaMap) {
   const remainingStock = Object.assign({}, currentStock || {});
+  const metaMap = stockMetaMap || (currentStock && currentStock.__meta) || null;
+  if (currentStock && Array.isArray(currentStock.__corruptCategories) && currentStock.__corruptCategories.length > 0) {
+    const match = currentStock.__corruptCategories.find(c => String(c.category || '').toLowerCase() === String(nounLabel || '').toLowerCase());
+    if (match) {
+      throw new Error(`CORRUPT_RESERVATION_JSON: Cannot verify ${nounLabel} stock due to corrupt record in booking ${match.bookingId}`);
+    }
+  }
   for (const item of items) {
     const qty = Number(item && item.qty);
     if (!Number.isFinite(qty) || qty <= 0) {
@@ -836,6 +869,16 @@ function assertItemsCategoryStock_(items, currentStock, nounLabel, insufficientM
       if (!key) continue; // Custom/unlisted item -> reviewed via "Ask the lab"
       const avail = remainingStock[key];
       if (avail === 'Unlimited') continue;
+      const meta = metaMap && metaMap[key] ? metaMap[key] : null;
+      if (meta) {
+        const reqUnit = String((item && item.unit) || '').trim().toLowerCase();
+        const baseUnit = String(meta.unit || '').trim().toLowerCase();
+        const isDilutedLiquidVsSolid = meta.maxConcValue !== null && meta.maxConcValue !== undefined &&
+          /^(ml|l|milliliter|milliliters|liter|liters)$/i.test(reqUnit) &&
+          /^(g|kg|gram|grams)$/i.test(baseUnit);
+        if (isDilutedLiquidVsSolid) continue;
+        if (reqUnit && baseUnit && reqUnit !== baseUnit) continue;
+      }
       const availNum = avail ?? 0;
       if (qty > availNum) {
         throw new Error(insufficientMsgFn(item, availNum));

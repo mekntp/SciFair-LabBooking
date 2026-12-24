@@ -1047,31 +1047,54 @@
     const submitEl = btn || document.getElementById('submitBlockBtn');
     showGlobalSpinner('Blocking Lab Class Slots...', 'Updating Schedule & Live Inventory');
 
-    withButtonLock(submitEl, '\u23f3 Blocking Slots...', () =>
-      callServer('apiBlockLabClassSlots', {
-        classTitle: title,
-        subject: subject,
-        labRoom: labRoom,
-        slots: BLOCK_SLOTS,
-        equipment: equipment,
-        remark: document.getElementById('blockRemark').value
-      })
-    ).then(res => {
-      hideGlobalSpinner();
-      if (res && res.ok) {
-        const cnt = (res.data && res.data.count) || res.count;
-        showToast(("Blocked " + (cnt) + " curriculum slot(s) on the Schedule."), 'success', 9000);
-        BLOCK_SLOTS = [];
-        renderBlockSlots();
-        renderBlockWeekGrid();
-        loadInitialData();
-      } else {
-        showAlertModal('Block Error', (res ? res.message : 'Unknown error'), 'error');
-      }
-    }).catch(err => {
-      hideGlobalSpinner();
-      showAlertModal('Server Error', (err && err.message) || err || 'Unknown error', 'error');
-    });
+    const reqId = 'blk_' + new Date().getTime() + '_' + Math.floor(Math.random() * 100000);
+    const blockPayload = {
+      requestId: reqId,
+      classTitle: title,
+      subject: subject,
+      labRoom: labRoom,
+      slots: BLOCK_SLOTS,
+      equipment: equipment,
+      remark: document.getElementById('blockRemark').value
+    };
+
+    const submitBlockRequest = function(payloadToSend) {
+      return withButtonLock(submitEl, '\u23f3 Blocking Slots...', function() {
+        return callServer('apiBlockLabClassSlots', payloadToSend);
+      }).then(function(res) {
+        hideGlobalSpinner();
+        if (res && res.needsConfirm && res.code === 'SLOT_CONFLICT' && !payloadToSend.allowOverride) {
+          const conflictLines = (Array.isArray(res.conflicts) ? res.conflicts : []).map(function(c) {
+            return (c.date || '') + ' ' + (c.period || '') + ' - ' + (c.bookingId || '') + ' (' + (c.projectName || c.type || '') + ')';
+          }).join('; ');
+          const confirmMsg = 'Existing block(s) or active booking(s) found in ' + labRoom + ': ' + conflictLines + '. Override and continue?';
+          return showConfirmModal('Slot Conflict Detected', confirmMsg, { isConfirm: true, okText: 'Override & Block', tone: 'warn' }).then(function(confirmed) {
+            if (!confirmed) return;
+            showGlobalSpinner('Blocking Lab Class Slots...', 'Overriding conflict & updating Schedule');
+            const overridePayload = {};
+            Object.keys(payloadToSend).forEach(function(k) { overridePayload[k] = payloadToSend[k]; });
+            overridePayload.allowOverride = true;
+            overridePayload.requestId = reqId + '_ov';
+            return submitBlockRequest(overridePayload);
+          });
+        }
+        if (res && res.ok) {
+          const cnt = (res.data && res.data.count) || res.count;
+          showToast(("Blocked " + (cnt) + " curriculum slot(s) on the Schedule."), 'success', 9000);
+          BLOCK_SLOTS = [];
+          renderBlockSlots();
+          renderBlockWeekGrid();
+          loadInitialData();
+        } else {
+          showAlertModal('Block Error', (res ? res.message : 'Unknown error'), 'error');
+        }
+      }).catch(function(err) {
+        hideGlobalSpinner();
+        showAlertModal('Server Error', (err && err.message) || err || 'Unknown error', 'error');
+      });
+    };
+
+    submitBlockRequest(blockPayload);
   }
 
   function shiftBlockWeek(delta) {
@@ -1801,7 +1824,7 @@
         ? ("<button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">View Details<\/button>")
         : (isBlkRow
           ? ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openLabClassManageModal(" + (rNum) + ")\">Manage Class<\/button><\/div>")
-          : ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openEditBookingModal(" + (rNum) + ")\">Edit (PIN)<\/button>" + retryBtnHtml + "<\/div>"));
+          : ("<div style=\"display:flex; flex-direction:column; gap:4px;\"><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openObserverQueueDetail(" + (rNum) + ")\">Details<\/button><button type=\"button\" class=\"btn btn-secondary btn-compact\" onclick=\"openEditBookingModal(" + (rNum) + ")\">Edit<\/button>" + retryBtnHtml + "<\/div>"));
       const logActor = String(r.actorEmail || r.updatedBy || r.submittedBy || '').trim();
       const logTs = String(r.updatedAt || r.timestamp || '').trim();
       const logPrepName = r.prepAssignee ? (getSupervisorDisplayName(r.prepAssignee) || r.prepAssignee) : '';
@@ -1982,6 +2005,11 @@
       const ok = await showConfirmModal('Bulk Release Lab Classes?', ("Release " + (rowNums.length) + " Lab Class slot(s) back to OPEN (no notifications sent)?"), { isConfirm: true, okText: 'Release Slots', tone: 'warn' });
       if (!ok) return;
     } else if (action === 'DELETE_FROM_LOGS') {
+      const roleUpper = (window.APP_DATA && window.APP_DATA.userRoleLabel) ? String(window.APP_DATA.userRoleLabel).toUpperCase() : '';
+      if (roleUpper !== 'ADMIN') {
+        showAlertModal('Admin Only', 'Only Admin users can delete Lab Class rows from Booking Logs.', 'error');
+        return;
+      }
       const pin = await promptBulkInlineInput(("Delete " + (rowNums.length) + " Lab Class row(s) from Queue (Admin Password required):"), 'Enter Admin PIN...', true);
       if (!pin) return;
       payload.adminPin = pin;
@@ -2200,12 +2228,6 @@
     const state = collectEditBookingFormState();
     if (!state) return;
     const fbEl = document.getElementById('editBookingFeedback');
-    if (!state.adminPin) {
-      const pinEl = document.getElementById('editBookingAdminPin');
-      if (pinEl && typeof pinEl.focus === 'function') pinEl.focus();
-      showAlertModal('Admin Password Required', 'Enter the Admin PIN to authorize editing this Booking Log entry.', 'warn');
-      return;
-    }
     if (state.status === 'APPROVED' && (!state.labRoom || !state.supervisor)) {
       showAlertModal('Room & Supervisor Required', 'Approved bookings require both an Assigned Lab Room and a Supervisor.', 'warn');
       return;
@@ -2220,7 +2242,16 @@
     }
     const sendChk = document.getElementById('editSendDiffEmailChk');
     const sendEmail = sendChk ? Boolean(sendChk.checked) : true;
-    saveEditBookingFromLog(sendEmail);
+    const confirmMsg = sendEmail
+      ? 'Save changes to this Booking Log entry and send a change summary email?'
+      : 'Save changes to this Booking Log entry silently (no email)?';
+    if (typeof showConfirmModal === 'function') {
+      showConfirmModal('Confirm Booking Log Edit', confirmMsg, { isConfirm: true, okText: 'Save Changes', tone: 'primary' }).then(function(ok) {
+        if (ok) saveEditBookingFromLog(sendEmail);
+      });
+    } else {
+      saveEditBookingFromLog(sendEmail);
+    }
   }
 
   function promptEditBookingEmailChoice() {
@@ -3062,8 +3093,12 @@
       bodyEl.innerHTML = ("\n        <div class=\"review-meta-grid\">\n          <div><div class=\"meta-label\">Project / Grade<\/div><div class=\"meta-val\">" + (escapeHtml(rec.projectId)) + " (" + (escapeHtml(rec.grade || '-')) + ")<\/div><\/div>\n          <div><div class=\"meta-label\">Teacher / Advisor<\/div><div class=\"meta-val\">" + (escapeHtml(rec.teacher || '-')) + "<\/div><\/div>\n          <div><div class=\"meta-label\">Students<\/div><div class=\"meta-val\">" + (escapeHtml(rec.members || '-')) + "<\/div><\/div>\n          <div><div class=\"meta-label\">Status<\/div><div class=\"meta-val\"><span class=\"status-tag " + (getStatusTagClass(rec.status)) + "\">" + (escapeHtml(rec.status)) + "<\/span><\/div><\/div>\n        <\/div>\n        <div class=\"review-section-card\" style=\"margin-bottom:8px;\">\n          <div class=\"review-sec-title\">Equipment<\/div>\n          <ul style=\"margin:4px 0 0 18px; padding:0;\">" + (eqRows) + "<\/ul>\n        <\/div>\n        <div class=\"review-section-card\" style=\"margin-bottom:8px;\">\n          <div class=\"review-sec-title\">Chemicals<\/div>\n          <ul style=\"margin:4px 0 0 18px; padding:0;\">" + (chRows) + "<\/ul>\n        <\/div>\n        <div class=\"grid-2\" style=\"margin-bottom:0;\">\n          <div class=\"review-section-card\"><div class=\"review-sec-title\">Procedure<\/div><div class=\"review-sec-body\">" + (escapeHtml(rec.procedure || '-')) + "<\/div><\/div>\n          <div class=\"review-section-card\"><div class=\"review-sec-title\">Waste Disposal &amp; Notes<\/div><div class=\"review-sec-body\">" + (renderClientWasteDisposalHtml(rec.wasteDisposal)) + (rec.notes ? ("<div style=\"margin-top:6px;\"><b>Notes:<\/b> " + (escapeHtml(rec.notes)) + "<\/div>") : '') + "<\/div><\/div>\n        <\/div>\n      ");
     }
 
-    const modal = document.getElementById('chemPrepReceiptModal');
-    if (modal && modal.classList) modal.classList.remove('hidden');
+    if (typeof openModalEl === 'function') {
+      openModalEl('chemPrepReceiptModal');
+    } else {
+      const modal = document.getElementById('chemPrepReceiptModal');
+      if (modal && modal.classList) modal.classList.remove('hidden');
+    }
   }
 
   function closeChemPrepReceiptModal() {

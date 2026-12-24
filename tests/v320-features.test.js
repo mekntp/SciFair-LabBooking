@@ -700,7 +700,7 @@ function makeClientVm() {
     const env1 = loadGasEnv();
     assert.match(env1.sandbox.ECOSYSTEM_CONFIG.APP_VERSION, /^v\d+\.\d+\.\d+[a-z]?$/);
     const authRes = env1.sandbox.authorizeGmailAliasOnce();
-    assert(authRes.ok && authRes.aliases.includes('talt.muids@mahidol.ac.th'));
+    assert(authRes.ok && authRes.aliasConfigured === true && typeof authRes.maskedAlias === 'string');
 
     env1.sandbox.sendDailyTaltDigest({ force: true });
     assert.strictEqual(env1.sentGmail.length, 1, 'Digest must send 1 email via GmailApp');

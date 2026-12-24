@@ -112,6 +112,7 @@ function createV311Env(options = {}) {
       ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'],
       ['2026-11-24', 'E', 'Regular', 'P6', '', 'OPEN', '', '', ''],
       ['2026-11-25', 'A', 'Wed', 'P8 (30min)', '', 'OPEN', '', '', ''],
+      ['2026-11-26', 'B', 'Regular', 'P4', '', 'OPEN', '', '', ''],
       ['2026-11-26', 'B', 'Regular', 'P6', '', 'OPEN', '', '', ''],
       ['2026-11-27', 'C', 'Regular', 'P6', '', 'OPEN', '', '', '']
     ]),
@@ -521,7 +522,7 @@ function runV311Tests() {
     // applyDataValidations_ clears G2:H on Student!Schedule while preserving F2:F
     env.sandbox.applyDataValidations_();
     const sched = env.studentSheets.Schedule;
-    assert(sched._validations['F2:F5'], 'Status validation F2:F must remain');
+    assert(sched._validations['F2:F6'], 'Status validation F2:F must remain');
     assert(sched._clearedValidations.some(r => r.startsWith('G2:H')), 'Schedule cols G & H validations must be cleared');
 
     // Client UI Daily View navigation across allSchoolDates & Thu, Nov-27 formatting

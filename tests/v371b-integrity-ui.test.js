@@ -699,8 +699,8 @@ test('TC-V371B-10', 'Staff edit strict validation, printDayOfPrepSheet reuse, Ad
   assert(tplHtml.includes('impactReason:') && !tplHtml.includes("P'Mek") && !tplHtml.includes("P'Fern"));
   assert(tutHtml.includes('data.appVersion') && tutHtml.includes('6:45 AM Daily Digest') && tutHtml.includes('Create Prep Batch & Lock Selected'));
 
-  assert(configJs.includes("APP_VERSION: 'v3.7.1'"), '00_Config.js APP_VERSION must be v3.7.1');
-  assert(footerHtml.includes("'v3.7.1'"), 'Footer.html fallback APP_VERSION must be v3.7.1');
+  assert(/APP_VERSION:\s*'v3\.7\.\d+[a-z]?'/.test(configJs), '00_Config.js APP_VERSION must match v3.7.x');
+  assert(/'v3\.7\.\d+[a-z]?'/.test(footerHtml), 'Footer.html fallback APP_VERSION must match v3.7.x');
 });
 
 // TC-V371B-11: Student-mode client harness executes buildClarifyHistoryRowsHtml without Script_StaffWorkflows.html

@@ -439,7 +439,7 @@ test('TC-V370B-05', 'Global checkbox uniform 18x18px rule, single .rev-legend-ch
   const verMatch = configJs.match(/APP_VERSION:\s*'(v3\.7\.\d+[a-z]?)'/);
   assert(verMatch && verMatch[1], '00_Config.js APP_VERSION must be v3.7.x');
   assert(footerHtml.includes("'" + verMatch[1] + "'"), 'Footer.html fallback version must match 00_Config.js APP_VERSION');
-  assert(/^3\.7\.\d+$/.test(pkgJson.version), 'package.json version must be 3.7.x');
+  assert(/^3\.7\.\d+[a-z]?$/.test(pkgJson.version), 'package.json version must be 3.7.x');
 });
 
 async function run() {

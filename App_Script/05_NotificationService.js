@@ -14,16 +14,18 @@ const PORTAL_SENDER_NAME_ = 'SciFair Lab Booking Portal';
  * to trigger OAuth consent for https://mail.google.com/ and confirm configured Gmail aliases.
  */
 function authorizeGmailAliasOnce() {
-  requireStaffAccess_();
-  const aliases = GmailApp.getAliases();
+  requireAdminAccess_();
+  const aliases = GmailApp.getAliases() || [];
   const cfg = getConfigMap_(true);
   const want = String(cfg.SENDER_ALIAS_EMAIL || ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS || '').trim().toLowerCase();
-  const maskedAliases = (aliases || []).map(a => (typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(a) : '[redacted]'));
+  const maskedAliases = aliases.map(a => (typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(a) : '[redacted]'));
+  const maskedWant = want ? (typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(want) : '[configured]') : '';
+  const aliasConfigured = want ? aliases.some(a => String(a || '').trim().toLowerCase() === want) : aliases.length > 0;
   Logger.log('[Auth] Gmail aliases visible to script owner: ' + JSON.stringify(maskedAliases));
-  if (want && !aliases.some(a => String(a || '').trim().toLowerCase() === want)) {
-    throw new Error(`Alias "${want}" was NOT found in GmailApp.getAliases() (${aliases.join(', ') || 'none'}). Check Gmail Settings -> Accounts -> Send mail as.`);
+  if (want && !aliasConfigured) {
+    throw new Error(`Configured sender alias (${maskedWant}) was NOT found in GmailApp.getAliases(). Check Gmail Settings -> Accounts -> Send mail as.`);
   }
-  return { ok: true, aliases: aliases };
+  return { ok: true, aliasConfigured: aliasConfigured, maskedAlias: maskedWant || (maskedAliases[0] || ''), aliasCount: aliases.length };
 }
 
 function escapeEmailHtml_(val) {
@@ -173,6 +175,11 @@ function sendEmailWithAliasFallback_(recipients, subject, plainBody, cfg, htmlBo
     } catch (aliasErr) {
       const maskedAliasErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(aliasErr.message) : String(aliasErr.message || '');
       Logger.log('[NotificationService] GmailApp alias send warning (falling back to MailApp): ' + maskedAliasErr);
+      try {
+        if (typeof recordStat_ === 'function') {
+          recordStat_('ALIAS_FALLBACK_USED', 'SYSTEM', 'MailApp fallback: ' + maskedAliasErr);
+        }
+      } catch (statErr) {}
     }
   }
 
@@ -688,7 +695,9 @@ function dispatchOutboxDeadJobAlert_(job, errMsg) {
  * @param {Object} info
  */
 function dispatchBookingDecisionNotification_(info) {
-  const recipients = String(info.memberEmails || '').split(',').map(e => e.trim()).filter(Boolean);
+  const recipients = typeof parseEmailList_ === 'function'
+    ? parseEmailList_(info.memberEmails)
+    : String(info.memberEmails || '').split(/[,;\n]+/).map(e => e.toLowerCase().trim()).filter(Boolean);
   let supervisorDisplay = String(info.supervisor || '').trim();
   const cfg = getConfigMap_();
   const directory = readSupervisorsDirectory_();
@@ -715,9 +724,11 @@ function dispatchBookingDecisionNotification_(info) {
     ? '<br><b>Clarification Items:</b><br>' + clarItems.map(it => `• <b>${escapeEmailHtml_(it.label)}:</b> ${escapeEmailHtml_(it.question)}`).join('<br>')
     : '';
 
-  // Always notify TALT Google Chat Space (cardsV2 5-line template)
-  const spaceKey = info.cancelledByStudent ? 'CANCELLED' : info.status;
-  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(spaceKey, info, cfg), cfg);
+  // Always notify TALT Google Chat Space (cardsV2 5-line template) unless caller dispatches Chat via separate Outbox job
+  if (!info.skipChat) {
+    const spaceKey = info.cancelledByStudent ? 'CANCELLED' : info.status;
+    sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(spaceKey, info, cfg), cfg);
+  }
 
   if (recipients.length === 0) return;
 
@@ -817,7 +828,9 @@ function dispatchBookingEditDiffEmail_(info) {
     dispatchBookingEditDiffChat_(info);
   }
 
-  const recipients = String(info.memberEmails || '').split(',').map(e => e.trim()).filter(Boolean);
+  const recipients = typeof parseEmailList_ === 'function'
+    ? parseEmailList_(info.memberEmails)
+    : String(info.memberEmails || '').split(/[,;\n]+/).map(e => e.toLowerCase().trim()).filter(Boolean);
   const directory = readSupervisorsDirectory_();
 
   if (info.supervisor) {
@@ -911,8 +924,10 @@ function dispatchStudentClarificationEmail_(info) {
     .join('<br>');
   const sessionText = `${formattedDate} — ${info.period} (${tabTitle})`;
 
-  // Notify TALT Google Chat Space (cardsV2 5-line template)
-  sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('CLARIFY_ANSWERED', info, cfg), cfg);
+  // Notify TALT Google Chat Space (cardsV2 5-line template) unless caller dispatches Chat via separate Outbox job
+  if (!info.skipChat) {
+    sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('CLARIFY_ANSWERED', info, cfg), cfg);
+  }
 
   // Email only assigned non-staff supervisor (Teacher / HoD)
   const recipients = [];
@@ -1065,7 +1080,11 @@ function getBangkokHourNow_() {
  * @param {{ force?: boolean }} [opts]
  */
 function sendDailyTaltDigest(opts) {
-  const caller = requireTriggerOrStaffCaller_();
+  const caller = requireTriggerOrStaffCaller_(opts);
+  const requestedForce = Boolean(opts && typeof opts === 'object' && opts.force === true);
+  if (requestedForce && (!caller || !caller.isStaff || !caller.actorEmail)) {
+    throw new Error('AUTH_DENIED: force option on sendDailyTaltDigest is restricted to verified Staff/Admin callers');
+  }
   const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
   const cache = CacheService.getScriptCache();
   const props = PropertiesService.getScriptProperties();
@@ -1074,7 +1093,7 @@ function sendDailyTaltDigest(opts) {
     return { ok: true, skipped: true, reason: 'ALREADY_SENT_TODAY' };
   }
 
-  const forceWindow = Boolean(opts && typeof opts === 'object' && opts.force === true && caller && caller.isStaff);
+  const forceWindow = Boolean(requestedForce && caller && caller.isStaff && caller.actorEmail);
   const bkkHour = getBangkokHourNow_();
   if (!forceWindow && (bkkHour < 6 || bkkHour > 9)) {
     Logger.log(`[Digest] Outside Asia/Bangkok morning window (06:00-09:59, hour=${bkkHour}). Skipped.`);
@@ -1086,6 +1105,12 @@ function sendDailyTaltDigest(opts) {
   }
   try { cache.put('THROTTLE_DAILY_DIGEST', '1', 30); } catch (e) {}
 
+  try {
+    expireStaleClarificationRows_(getBackendSS_(), todayStr);
+  } catch (expErr) {
+    Logger.log('[Digest] Auto-expire warning: ' + expErr.message);
+  }
+
   return withScriptLock_(15000, () => {
     if (cache.get('DIGEST_LAST_SENT_DATE') === todayStr || props.getProperty('DIGEST_LAST_SENT_DATE') === todayStr) {
       Logger.log(`[Digest] Daily digest already sent for ${todayStr}. Duplicate execution skipped.`);
@@ -1096,12 +1121,6 @@ function sendDailyTaltDigest(opts) {
     if (cfg.DAILY_DIGEST_ENABLED === false) {
       Logger.log('[Digest] Daily digest disabled in Config.');
       return;
-    }
-
-    try {
-      expireStaleClarificationRows_(getBackendSS_(), todayStr);
-    } catch (expErr) {
-      Logger.log('[Digest] Auto-expire warning: ' + expErr.message);
     }
 
     const studentSS = getStudentSS_();
@@ -1158,6 +1177,7 @@ function sendDailyTaltDigest(opts) {
       if (rDate === todayStr && status === 'APPROVED') {
         todayBookings.push(r);
       } else if (status === 'PENDING' || status === 'NEEDS CLARIFICATION') {
+        if (status === 'PENDING' && rDate && rDate < todayStr) return;
         pendingOtherDays.push(r);
       }
     });

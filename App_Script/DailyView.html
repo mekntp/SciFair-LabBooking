@@ -8,7 +8,7 @@
         <button type="button" id="dailyTodayBtn" class="btn btn-nav-green btn-compact" onclick="jumpToDailyToday()" title="Jump to Today">Today</button>
         <button type="button" id="dailyNextBtn" class="btn btn-secondary btn-compact" onclick="navigateDailyDate(1)" title="Next School Date">&gt;</button>
         <div>
-          <label style="margin:0 0 3px 0; font-size:12px;">Select School Date:</label>
+          <label for="calDateFilter" style="margin:0 0 3px 0; font-size:12px;">Select School Date:</label>
           <select id="calDateFilter" onchange="renderCalendarGrid()" style="width:270px; max-width:100%;"></select>
         </div>
       </div>
@@ -24,11 +24,7 @@
 
   <div id="dailyPrintPrepBar" class="daily-print-bar hidden">
     <span style="font-size:12.5px; font-weight:700; color:#0f3d68;">🖨️ Print Daily Room Prep Sheet (Approved Student Bookings):</span>
-    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-      <button type="button" class="btn btn-secondary btn-compact" onclick="printRoomDailyPrepSheet('Chem Lab 2')">🖨️ Chem Lab 2</button>
-      <button type="button" class="btn btn-secondary btn-compact" onclick="printRoomDailyPrepSheet('Bio Lab 1')">🖨️ Bio Lab 1</button>
-      <button type="button" class="btn btn-secondary btn-compact" onclick="printRoomDailyPrepSheet('Bio Lab 2')">🖨️ Bio Lab 2</button>
-    </div>
+    <div id="dailyPrintPrepBtns" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
   </div>
 
   <div id="dailyTableWrapper" class="table-responsive">

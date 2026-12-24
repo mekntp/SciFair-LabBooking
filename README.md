@@ -6,7 +6,7 @@
 **Development Web App (`/dev`, `@HEAD`):** `<DEV_URL>` *(managed via `ScriptProperties!WEBAPP_DEV_URL`)*  
 **TALT Google Chat Space:** `<GCHAT_SPACE_URL>` *(webhook stored exclusively in `ScriptProperties!GCHAT_TALT_WEBHOOK_URL`)*  
 **Tester Protocol Note (Stealth Admin):** `Ctrl + Shift + Q` opens Stealth Admin Mode (Admin-only); in automated/browser tests inside the nested Apps Script iframe where key shortcuts may not dispatch, click the developer signature (`#devSignature`) in the bottom footer branding to open the same modal.  
-**Active Benchmark Release (`v3.7.1`):** Audit Hardening & Release Hygiene *(Security/RBAC hardening, data-integrity & TOCTOU guards, live `v3.7.0` UI fixes, async test runner, Playwright E2E repair, privacy scrub, and 6-pillar doc sync; 24 offline QA suites)*
+**Active Benchmark Release (`v3.7.2c`):** UI/A11y Polish, Security Hygiene & Ops Runbook (Bucket C, C-01–C-05) *(WCAG 2.1 AA contrast/focus/nav/modal fixes, client booking form & calendar state guards, Admin-only maintenance & reset hygiene, Doc NamedRange/cache-epoch/digest/template-cap fixes, Owner Transfer & `@HEAD` trigger runbook)*
 
 > **Strict Database Isolation:** Data operates exclusively between Workbook A (**Student View**) and Workbook B (**TALT Backend**). Never wire external/Nexus databases into Project 13.
 

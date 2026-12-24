@@ -11,7 +11,9 @@ const BOOKING_DOC_RANGES_ = {
   STATUS: 'BOOKING_STATUS',
   LAB_ROOM: 'BOOKING_LAB_ROOM',
   SUPERVISOR: 'BOOKING_SUPERVISOR',
-  TALT_COMMENTS: 'BOOKING_TALT_COMMENTS'
+  TALT_COMMENTS: 'BOOKING_TALT_COMMENTS',
+  PROCEDURE: 'BOOKING_PROCEDURE',
+  NOTES: 'BOOKING_NOTES'
 };
 
 /**
@@ -262,20 +264,26 @@ function appendBookingTabToProjectDoc_(bookingId, payload) {
     const targetBody = docTab.getBody();
 
     const templateDoc = DocumentApp.openById(ECOSYSTEM_CONFIG.TEMPLATE_DOC_ID);
-    const templateTabs = templateDoc.getTabs();
-    const sourceTemplateTab = templateTabs[0];
-    const sourceBody = sourceTemplateTab.asDocumentTab().getBody();
+    try {
+      const templateTabs = templateDoc.getTabs();
+      const sourceTemplateTab = templateTabs[0];
+      const sourceBody = sourceTemplateTab.asDocumentTab().getBody();
 
-    for (let i = 0; i < sourceBody.getNumChildren(); i++) {
-      const child = sourceBody.getChild(i).copy();
-      const type = child.getType();
-      if (type === DocumentApp.ElementType.PARAGRAPH) {
-        targetBody.appendParagraph(child.asParagraph());
-      } else if (type === DocumentApp.ElementType.TABLE) {
-        targetBody.appendTable(child.asTable());
-      } else if (type === DocumentApp.ElementType.LIST_ITEM) {
-        targetBody.appendListItem(child.asListItem());
+      for (let i = 0; i < sourceBody.getNumChildren(); i++) {
+        const child = sourceBody.getChild(i).copy();
+        const type = child.getType();
+        if (type === DocumentApp.ElementType.PARAGRAPH) {
+          targetBody.appendParagraph(child.asParagraph());
+        } else if (type === DocumentApp.ElementType.TABLE) {
+          targetBody.appendTable(child.asTable());
+        } else if (type === DocumentApp.ElementType.LIST_ITEM) {
+          targetBody.appendListItem(child.asListItem());
+        }
       }
+    } finally {
+      try {
+        if (templateDoc && typeof templateDoc.saveAndClose === 'function') templateDoc.saveAndClose();
+      } catch (tplCloseErr) {}
     }
     if (targetBody.getNumChildren() > 1 && targetBody.getChild(0).getText() === '') {
       targetBody.removeChild(targetBody.getChild(0));
@@ -933,6 +941,18 @@ function syncBookingDocTab_(docUrl, opts) {
         bindRow: fillClarifyDocRow_
       });
     }
+    if (opts && opts.procedure !== undefined) {
+      const nextProc = String(opts.procedure || '').trim() || '-';
+      if (!replaceNamedRangeText_(docTab, BOOKING_DOC_RANGES_.PROCEDURE, nextProc)) {
+        replaceFieldByContextFallback_(body, 'Procedure:', '', nextProc);
+      }
+    }
+    if (opts && opts.notes !== undefined) {
+      const nextNotes = String(opts.notes || '').trim() || '-';
+      if (!replaceNamedRangeText_(docTab, BOOKING_DOC_RANGES_.NOTES, nextNotes)) {
+        replaceFieldByContextFallback_(body, 'Notes:', '', nextNotes);
+      }
+    }
     if (opts && opts.wasteDisposal !== undefined) {
       populateWasteDisposalTable_(body, opts.wasteDisposal);
     }
@@ -999,7 +1019,11 @@ function addRangeOnMatchedToken_(docTab, paragraph, token, rangeName) {
   const txt = paragraph.getText();
   const offset = txt.lastIndexOf(token);
   if (offset < 0) return;
-  const found = paragraph.findText(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let found = paragraph.findText(escaped);
+  while (found && found.getStartOffset() !== offset) {
+    found = paragraph.findText(escaped, found);
+  }
   if (!found) return;
   const builder = docTab.newRange();
   builder.addElement(found.getElement(), found.getStartOffset(), found.getEndOffsetInclusive());
@@ -1130,6 +1154,7 @@ function replaceFieldByContextFallback_(body, prefix, prevVal, newVal) {
  * @param {string} memberEmailsCsv
  */
 function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
+  const result = { ok: true, granted: [], failed: [] };
   try {
     const docFile = DriveApp.getFileById(projectDocId);
     const existingSet = new Set();
@@ -1147,7 +1172,9 @@ function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
     }
 
     const targets = new Set(
-      String(memberEmailsCsv || '').split(',').map(e => e.trim()).filter(Boolean)
+      typeof parseEmailList_ === 'function'
+        ? parseEmailList_(memberEmailsCsv)
+        : String(memberEmailsCsv || '').split(/[,;\n]+/).map(e => e.toLowerCase().trim()).filter(Boolean)
     );
     readSupervisorsDirectory_().forEach(s => {
       if (ECOSYSTEM_CONFIG.STAFF_ROLES.includes(s.roleNorm) && s.email) {
@@ -1161,11 +1188,15 @@ function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
       if (typeof isEmailAllowed_ !== 'function' || !isEmailAllowed_(norm)) {
         const maskedNorm = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(norm) : '[redacted]';
         Logger.log(`[DocService] Blocked silent Doc share for disallowed domain/email: ${maskedNorm}`);
+        result.failed.push({ email: norm, reason: 'DISALLOWED_DOMAIN' });
         return false;
       }
       return true;
     });
-    if (missing.length === 0) return;
+    if (missing.length === 0) {
+      result.ok = result.failed.length === 0;
+      return result;
+    }
 
     const useSilentDriveApi = typeof Drive !== 'undefined' && Drive.Permissions && typeof Drive.Permissions.create === 'function';
     missing.forEach(email => {
@@ -1179,14 +1210,22 @@ function grantSilentDocEditors_(projectDocId, memberEmailsCsv) {
         } else {
           docFile.addEditor(email);
         }
+        result.granted.push(email);
       } catch (e) {
         const maskedEmail = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(email) : '[redacted]';
         const maskedErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(e.message) : String(e.message || '');
         Logger.log(`[DocService] Skipped adding editor (${maskedEmail}): ${maskedErr}`);
+        result.failed.push({ email: email, reason: String(e.message || 'SHARE_FAILED') });
       }
     });
+    result.ok = result.failed.length === 0;
+    if (!result.ok) {
+      Logger.log(`[DocService] Partial sharing warning for ${projectDocId}: granted=${result.granted.length}, failed=${result.failed.length}`);
+    }
+    return result;
   } catch (err) {
     const maskedErr = typeof maskEmailForLog_ === 'function' ? maskEmailForLog_(err.message) : String(err.message || '');
     Logger.log('[DocService] Auto-share warning: ' + maskedErr);
+    return { ok: false, granted: result.granted, failed: result.failed.concat([{ email: '*', reason: String(err.message || 'AUTO_SHARE_ERROR') }]) };
   }
 }

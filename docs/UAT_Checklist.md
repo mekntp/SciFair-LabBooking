@@ -1,4 +1,4 @@
-# User Acceptance Testing (UAT) Checklist (`v3.7.1`)
+# User Acceptance Testing (UAT) Checklist (`v3.7.2`)
 
 Deduplicated UAT matrix (`UAT-01..UAT-106`) for MUIDS Science Fair Lab Booking Portal (**Lab Oops OS — Project 13**).  
 Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting production **`/exec`** using **ONLY Workbook A → `Projects` Row 34 (`Dummy` / `Test`)**.
@@ -215,3 +215,16 @@ Test staging runs against Apps Script **`@HEAD` (`/dev`)** before promoting prod
 - [ ] **UAT-104 (Booking Doc Link `&` Preservation & Day-of Prep Sheet):** Click **Open Booking Tab in Google Docs →** in Slot Detail / Review / Edit modals and confirm URL query parameters (`&`) are preserved without `&amp;`. Click **Print Prep Sheet** on **Chemical Prep → Day-of Operations** and verify Bring-Own / Declined items are excluded from the lab pull list while Overnight Hold and Incident Notes display.
 - [ ] **UAT-105 (Admin Calendar `callServer` UX & Impact Invalidation):** Open **Admin ▾ → Calendar & Audit**, preview an impact, then edit or add a row — confirm `#adminCalImpactPanel` automatically hides until Preview Impact is re-run, and verify Execute Term Rollover blocks empty cutoff dates cleanly.
 - [ ] **UAT-106 (Dashboard/Stats/Audit Filters & `v3.7.1` Version Sync):** Confirm header/footer badges show `v3.7.1` on `/dev`, Staff Dashboard excludes `REJECTED` `BLK-` rows, Stats excludes `EXPIRED` rows and `CANCELLED` prep batches, Audit Logs never show `Doc pending` on `PREP-*` / `MSG_TEMPLATE_*` rows, and offline suite `tests/v371b-integrity-ui.test.js` (`TC-V371B-01..12`) passes.
+
+## v3.7.2b Part 2 UAT Additions (2026-12-24)
+- [ ] **B-01 Outbox Decoupling:** On the Dummy/Test project Row 34, approve/edit/cancel a booking and verify Queue updates immediately while Doc sync, Email, and Google Chat run via `Backend!Outbox`.
+- [ ] **B-02 Chat Dedup & In-Flight Edit:** Confirm email retry does not post duplicate Google Chat cards, and editing a `PENDING` booking during `DOC_CREATE` preserves post-edit content.
+- [ ] **B-04 Room Blocker & Entity Rules:** Try blocking a slot over an existing `BLK-` or active booking in the same room/period and verify the `SLOT_CONFLICT` override confirmation modal appears.
+- [ ] **B-06 UI Policy:** Open Booking Log Edit as TA/LabTech and confirm no Admin PIN is requested (confirm modal only). Verify `DELETE_FROM_LOGS` is blocked for non-Admin and Stealth Admin Gateway tutorial step is hidden for non-Admin.
+
+
+## v3.7.2c Part 3 UAT Additions (2026-12-24)
+- **UAT-C01 (A11y & Modals):** Verify dark button contrast, pill keyboard focus outlines, grouped navigation accessibility, and Escape/focus-trap inside Chemical Prep Receipt modal.
+- **UAT-C02 (Booking Form & Daily Print):** Verify clicking an open slot exits Student Edit mode, blank/`<=0` qty rows trigger validation alert, and Daily View print buttons render dynamically from `APP_DATA.rooms`.
+- **UAT-C03 (Admin Security):** Verify `05_NotificationService.js -> authorizeGmailAliasOnce()` returns masked status for Admin and rejects non-Admin callers.
+- **UAT-C04 (Doc & Templates):** Verify booking confirmation shows queued copy when Doc URL is pending and 11th saved template per project is rejected.

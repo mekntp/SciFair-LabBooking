@@ -164,9 +164,9 @@
         tabId: 'logsTab',
         navBtnId: 'navLogsBtn',
         targetSelector: '#logsTab',
-        title: 'Booking Logs: Compact Rows, Bulk Actions & PIN Edits',
-        description: 'Rows clamp Equipment/Chemicals/Feedback to 2\u20133 lines \u2014 click Expand \u2197 or PIN-free Details to jump directly to that section in the modal. Use checkboxes for Bulk Assign TALT / Set Subject / Release (BLK- only) or Bulk Reject (0 notifications; NO Bulk Approve).',
-        tip: 'Deleting BLK- Lab Classes & inline Booking Log edits require the Admin PIN (student bookings cannot be deleted). Past-date NEEDS CLARIFICATION auto-expires to EXPIRED.'
+        title: 'Booking Logs: Compact Rows, Bulk Actions & Confirm Edits',
+        description: 'Rows clamp Equipment/Chemicals/Feedback to 2\u20133 lines \u2014 click Expand \u2197 or Details to jump directly to that section in the modal. Use checkboxes for Bulk Assign TALT / Set Subject / Release (BLK- only) or Bulk Reject (0 notifications; NO Bulk Approve).',
+        tip: 'Deleting BLK- Lab Classes requires Admin role + Admin PIN (student bookings cannot be deleted). Inline Booking Log edits use a confirmation modal. Past-date NEEDS CLARIFICATION auto-expires to EXPIRED.'
       },
       {
         tabId: 'statsTab',
@@ -188,6 +188,7 @@
         tabId: 'weekTab',
         navBtnId: 'navWeekBtn',
         targetSelector: '#devSignature',
+        adminOnly: true,
         title: 'Stealth Admin Gateway (Ctrl+Shift+Q)',
         description: 'Open Stealth Gateway via Ctrl+Shift+Q or footer signature to check Internal Sheet Health Audit, RAM cache, GChat webhook, and JSON Export / PIN-gated Missing-Only Import.',
         tip: 'Missing-Only JSON Import requires the Admin PIN and never overwrites existing records.'
@@ -325,7 +326,10 @@
     const data = window.APP_DATA || {};
     const hasProjects = Array.isArray(data.projects) && data.projects.length > 0;
 
+    const isAdminUser = Boolean(data.isAdmin || String(data.userRoleLabel || '').toUpperCase() === 'ADMIN');
+
     return rawList.filter(step => {
+      if (step.adminOnly && !isAdminUser) return false;
       if (step.requiresProject && !hasProjects) return false;
       const navBtn = step.navBtnId ? document.getElementById(step.navBtnId) : null;
       if (navBtn && navBtn.classList && navBtn.classList.contains('hidden')) return false;

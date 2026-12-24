@@ -715,7 +715,21 @@ function apiBlockLabClassSlots(blockPayload) {
       const dateMetaMap = schedSheet ? extractScheduleDateMeta_(schedSheet).dateMetaMap : {};
       const allowedBlockPeriods = ['P4', 'P5', 'P6', 'P8', 'P8 (30min)'];
 
-      const normalizedSlots = blockPayload.slots.map(slot => {
+      // B-04: requestId idempotency guard
+      const requestId = String(blockPayload.requestId || '').trim();
+      if (requestId) {
+        try {
+          const idemCache = CacheService.getScriptCache();
+          const cachedRes = idemCache && idemCache.get('REQ_BLK_' + requestId);
+          if (cachedRes) {
+            return JSON.parse(cachedRes);
+          }
+        } catch (idemErr) {}
+      }
+
+      const seenSlotKeys = new Set();
+      const normalizedSlots = [];
+      blockPayload.slots.forEach(slot => {
         const slotDate = String((slot && slot.date) || '').trim();
         if (!isValidIsoDate_(slotDate)) {
           throw new Error(`VALIDATION_ERROR: Invalid slot date "${slotDate}" (expected YYYY-MM-DD)`);
@@ -724,19 +738,81 @@ function apiBlockLabClassSlots(blockPayload) {
         if (!allowedBlockPeriods.includes(slotPeriod)) {
           throw new Error(`VALIDATION_ERROR: Unsupported slot period "${slotPeriod}"`);
         }
-        const meta = dateMetaMap[slotDate];
-        const isWed = meta
-          ? Boolean(meta.isWed || (Array.isArray(meta.periods) && meta.periods.includes('P8 (30min)')))
-          : (new Date(new Date(slotDate + 'T00:00:00+07:00').getTime() + 7 * 3600000).getUTCDay() === 3);
-        if (slotPeriod === 'P8' && isWed) {
-          slotPeriod = 'P8 (30min)';
-        }
         const rawOpen = (slot.openSlots !== undefined && slot.openSlots !== null && slot.openSlots !== '')
           ? slot.openSlots
           : blockPayload.openSlots;
         const openSlotsVal = validateOpenSlots_(slotPeriod, rawOpen, 2);
-        return { date: slotDate, period: slotPeriod, openSlotsVal: openSlotsVal };
+        // B-04: Require every slotDate to exist in active Student!Schedule
+        const meta = dateMetaMap[slotDate];
+        if (!meta) {
+          throw new Error(`VALIDATION_ERROR: Date "${slotDate}" is not in active Student!Schedule`);
+        }
+        const isWed = Boolean(meta.isWed || (Array.isArray(meta.periods) && meta.periods.includes('P8 (30min)')));
+        if (slotPeriod === 'P8' && isWed) {
+          slotPeriod = 'P8 (30min)';
+        }
+        if (Array.isArray(meta.periods) && meta.periods.length > 0 && !meta.periods.includes(slotPeriod)) {
+          throw new Error(`VALIDATION_ERROR: Period "${slotPeriod}" is not scheduled on "${slotDate}"`);
+        }
+        // B-04: Deduplicate submitted slots
+        const dedupKey = `${slotDate}|${slotPeriod}`;
+        if (seenSlotKeys.has(dedupKey)) return;
+        seenSlotKeys.add(dedupKey);
+        normalizedSlots.push({ date: slotDate, period: slotPeriod, openSlotsVal: openSlotsVal });
       });
+
+      if (normalizedSlots.length === 0) {
+        throw new Error('VALIDATION_ERROR: At least one valid date/period slot is required');
+      }
+
+      // B-04: Check under lock for existing BLK- blocks and active student bookings in same (date, period, labRoom)
+      const allowOverride = Boolean(blockPayload.allowOverride);
+      const existingLastRow = queueSheet.getLastRow();
+      if (existingLastRow >= 2) {
+        const existingRows = queueSheet.getRange(2, 1, existingLastRow - 1, getQueueReadWidth_(queueSheet)).getValues();
+        const conflicts = [];
+        normalizedSlots.forEach(slot => {
+          existingRows.forEach(r => {
+            const rId = String(r[QUEUE_COL.IDX.BOOKING_ID] || '').trim();
+            const rDate = formatCellDateIso_(r[QUEUE_COL.IDX.DATE]);
+            const rPeriod = String(r[QUEUE_COL.IDX.PERIOD] || '').trim();
+            const rRoom = String(r[QUEUE_COL.IDX.LAB_ROOM] || '').trim();
+            const rStatus = String(r[QUEUE_COL.IDX.APPROVAL_STATUS] || '').trim();
+            if (rDate === slot.date && rPeriod === slot.period && rRoom === labRoom) {
+              if (rId.startsWith('BLK-') && rStatus === 'UNAVAILABLE (Lab Class)') {
+                conflicts.push({
+                  type: 'EXISTING_BLOCK',
+                  bookingId: rId,
+                  date: rDate,
+                  period: rPeriod,
+                  labRoom: rRoom,
+                  projectName: String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim()
+                });
+              } else if (!rId.startsWith('BLK-') && ['PENDING', 'APPROVED', 'NEEDS CLARIFICATION'].includes(rStatus)) {
+                conflicts.push({
+                  type: 'ACTIVE_BOOKING',
+                  bookingId: rId,
+                  date: rDate,
+                  period: rPeriod,
+                  labRoom: rRoom,
+                  status: rStatus,
+                  projectName: String(r[QUEUE_COL.IDX.PROJECT_NAME] || '').trim()
+                });
+              }
+            }
+          });
+        });
+        if (conflicts.length > 0 && !allowOverride) {
+          return {
+            ok: true,
+            success: false,
+            needsConfirm: true,
+            code: 'SLOT_CONFLICT',
+            conflicts: conflicts,
+            message: `SLOT_CONFLICT: Found ${conflicts.length} existing block(s)/booking(s) in ${labRoom}. Confirm override to proceed.`
+          };
+        }
+      }
 
       const tsPart = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd-HHmmss');
       const slotsToRebuild = [];
@@ -779,8 +855,18 @@ function apiBlockLabClassSlots(blockPayload) {
 
       rebuildScheduleSlotsBatch_(slotsToRebuild);
       SpreadsheetApp.flush();
-      return blockPayload.slots.length;
+      const createdCount = normalizedSlots.length;
+      if (requestId) {
+        try {
+          CacheService.getScriptCache().put('REQ_BLK_' + requestId, JSON.stringify(createdCount), 300);
+        } catch (idemPutErr) {}
+      }
+      return createdCount;
     });
+
+    if (resultCount && typeof resultCount === 'object' && resultCount.needsConfirm) {
+      return resultCount;
+    }
 
     recordUsageStat_('BLOCK_SLOTS', 'RoomBlocker', `${blockPayload.slots.length} slots in ${labRoom}`, roleInfo.role, email);
     try {
@@ -1032,7 +1118,7 @@ function apiProcessTaltDecision(decisionPayload) {
       clarificationItems: clarItems
     });
 
-    return withScriptLock_(15000, () => {
+    const decisionResult = withScriptLock_(15000, () => {
       const backendSS = getBackendSS_();
       const queueSheet = getValidatedQueueSheet_(backendSS);
       const existingRec = loadOwnedBookingRow_(queueSheet, row, [], true, 'review', reqBookingId);
@@ -1047,16 +1133,30 @@ function apiProcessTaltDecision(decisionPayload) {
         feedback: existingRec.feedback
       };
 
+      const mergePrepLocks_ = (nextItems, existingItems) => {
+        if (!Array.isArray(nextItems) || !Array.isArray(existingItems) || existingItems.length === 0) return nextItems;
+        return nextItems.map((it, idx) => {
+          if (!it || typeof it !== 'object') return it;
+          const match = existingItems.find(ex => ex && String(ex.name || '').trim().toLowerCase() === String(it.name || '').trim().toLowerCase() && (ex.prepBatchId || ex.preparedBy || ex.preparedAt)) || existingItems[idx];
+          if (!match) return it;
+          const outItem = Object.assign({}, it);
+          if (!outItem.prepBatchId && match.prepBatchId) outItem.prepBatchId = match.prepBatchId;
+          if (!outItem.preparedBy && match.preparedBy) outItem.preparedBy = match.preparedBy;
+          if (!outItem.preparedAt && match.preparedAt) outItem.preparedAt = match.preparedAt;
+          return outItem;
+        });
+      };
+
       const invList = getLabInventoryList_();
       const nextEquip = sortItemsByInventoryOrder_(
         Array.isArray(decisionPayload.equipment)
-          ? normalizeItemMultiUnit_(normalizeBookingItemsPayload_(decisionPayload.equipment, false), 'Equipment', invList)
+          ? mergePrepLocks_(normalizeItemMultiUnit_(normalizeBookingItemsPayload_(decisionPayload.equipment, false), 'Equipment', invList), existingRec.equipment)
           : existingRec.equipment,
         'Equipment',
         invList
       );
       let nextChem = Array.isArray(decisionPayload.chemicals)
-        ? normalizeItemMultiUnit_(normalizeBookingItemsPayload_(decisionPayload.chemicals, false), 'Chemical', invList)
+        ? mergePrepLocks_(normalizeItemMultiUnit_(normalizeBookingItemsPayload_(decisionPayload.chemicals, false), 'Chemical', invList), existingRec.chemicals)
         : existingRec.chemicals;
 
       if (Array.isArray(decisionPayload.equipment)) {
@@ -1188,6 +1288,10 @@ function apiProcessTaltDecision(decisionPayload) {
 
       return { data: {}, message: `อัปเดตสถานะเป็น ${status} เรียบร้อยแล้ว` };
     });
+    if (decisionResult && !decisionResult.needsConfirm && typeof drainOutbox_ === 'function') {
+      try { drainOutbox_(10); } catch (drainErr) { Logger.log('[Router] Decision Outbox drain warning: ' + drainErr.message); }
+    }
+    return decisionResult;
   });
 }
 
@@ -1202,10 +1306,9 @@ function apiUpdateBookingFromLog(editPayload) {
     if (!editPayload || typeof editPayload !== 'object') {
       throw new Error('VALIDATION_ERROR: Invalid booking edit payload');
     }
+    // B-06: requireStaffAccess_() governs Booking Log edits; shared ADMIN_GATEWAY_PIN removed.
     if (editPayload.adminToken) {
       verifyAdminSessionToken_(editPayload.adminToken, email);
-    } else {
-      verifyAdminGatewayPin_(editPayload.adminPin, email);
     }
 
     const hasRow = editPayload.rowNum !== undefined && editPayload.rowNum !== null && editPayload.rowNum !== '';
@@ -1261,6 +1364,13 @@ function apiUpdateBookingFromLog(editPayload) {
       const prevFeedback = existingRec.feedback;
 
       const isBlk = isLabClassBlock_(existingRec);
+      // B-04: Enforce entity status rules
+      if (!isBlk && status === 'UNAVAILABLE (Lab Class)') {
+        throw new Error('VALIDATION_ERROR: Student booking (BK-*) cannot be set to UNAVAILABLE (Lab Class)');
+      }
+      if (isBlk && (status === 'APPROVED' || status === 'PENDING')) {
+        throw new Error(`VALIDATION_ERROR: Lab Class block (${bookingId}) cannot be set to ${status}`);
+      }
       if (status === 'APPROVED' && !isBlk) {
         const allQueueRows = queueSheet.getDataRange().getValues().slice(1);
         if (supervisor) {
@@ -1280,14 +1390,28 @@ function apiUpdateBookingFromLog(editPayload) {
         }
       }
 
+      const mergePrepLocks_ = (nextItems, existingItems) => {
+        if (!Array.isArray(nextItems) || !Array.isArray(existingItems) || existingItems.length === 0) return nextItems;
+        return nextItems.map((it, idx) => {
+          if (!it || typeof it !== 'object') return it;
+          const match = existingItems.find(ex => ex && String(ex.name || '').trim().toLowerCase() === String(it.name || '').trim().toLowerCase() && (ex.prepBatchId || ex.preparedBy || ex.preparedAt)) || existingItems[idx];
+          if (!match) return it;
+          const outItem = Object.assign({}, it);
+          if (!outItem.prepBatchId && match.prepBatchId) outItem.prepBatchId = match.prepBatchId;
+          if (!outItem.preparedBy && match.preparedBy) outItem.preparedBy = match.preparedBy;
+          if (!outItem.preparedAt && match.preparedAt) outItem.preparedAt = match.preparedAt;
+          return outItem;
+        });
+      };
+
       const invList = getLabInventoryList_();
       validateBookingEquipmentRules_(period, equipment);
       const normEquip = sortItemsByInventoryOrder_(
-        normalizeItemMultiUnit_(normalizeBookingItemsPayload_(equipment, false), 'Equipment', invList),
+        mergePrepLocks_(normalizeItemMultiUnit_(normalizeBookingItemsPayload_(equipment, false), 'Equipment', invList), prevEquip),
         'Equipment',
         invList
       );
-      const normChems = normalizeItemMultiUnit_(normalizeBookingItemsPayload_(chemicals, false), 'Chemical', invList);
+      const normChems = mergePrepLocks_(normalizeItemMultiUnit_(normalizeBookingItemsPayload_(chemicals, false), 'Chemical', invList), prevChem);
       const activeChems = normChems.filter(c => c.approval !== 'Declined');
       const declinedChems = normChems.filter(c => c.approval === 'Declined');
       const validatedChems = validateBookingChemicalRules_(activeChems, existingRec.grade, true);
@@ -1350,26 +1474,17 @@ function apiUpdateBookingFromLog(editPayload) {
       rebuildScheduleSlotRow_(existingRec.date, period);
       SpreadsheetApp.flush();
 
-      if (docUrl) {
+      if (docUrl && !isBlk) {
         try {
-          syncBookingDocTab_(docUrl, {
+          queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+          enqueueOutboxJob_(backendSS, {
+            jobType: 'DOC_SYNC',
             bookingId: bookingId,
-            equipment: normEquip,
-            chemicals: finalChems,
-            reviewUpdates: {
-              status: status, labRoom: labRoom, supervisor: supervisor, feedback: feedback,
-              prevStatus: prevStatus, prevRoom: prevRoom,
-              prevSupervisor: prevSup, prevFeedback: prevFeedback
-            }
+            dedupeKey: `DOC_SYNC|${bookingId}|STAFF_EDIT|${Date.now()}`,
+            payload: { status: status }
           });
-          if (!String(bookingId || '').startsWith('BLK-')) {
-            queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
-          }
-        } catch (docErr) {
-          Logger.log('[Router] Staff edit Doc sync warning: ' + docErr.message);
-          if (!String(bookingId || '').startsWith('BLK-')) {
-            try { queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
-          }
+        } catch (enqDocErr) {
+          Logger.log('[Router] Staff edit DOC_SYNC enqueue warning: ' + enqDocErr.message);
         }
       }
 
@@ -1388,40 +1503,38 @@ function apiUpdateBookingFromLog(editPayload) {
       const newChStr = summarizeItemsList_(finalChems, true);
       if (oldChStr !== newChStr) changes.push({ label: 'Chemicals', fromVal: oldChStr, toVal: newChStr });
 
-      if (changes.length > 0) {
+      if (changes.length > 0 && bookingId) {
+        const diffStamp = Date.now();
         try {
-          const updatedRec = Object.assign({}, existingRec, {
-            dateStr: existingRec.date,
-            labRoom: labRoom, supervisor: supervisor, status: status, feedback: feedback,
-            equipment: normEquip, chemicals: finalChems, changes: changes,
-            editedBy: 'staff', actorEmail: email
-          });
           if (sendEmail) {
-            dispatchBookingEditDiffEmail_(updatedRec);
-          } else {
-            dispatchBookingEditDiffChat_(updatedRec);
-          }
-          if ((prepChanged || supChanged) && status === 'APPROVED' && typeof sendTaltGoogleChatCard_ === 'function' && typeof buildSpaceStatusCardOpts_ === 'function') {
-            const cfg = getConfigMap_();
-            const cardOpts = buildSpaceStatusCardOpts_('APPROVED', {
+            enqueueOutboxJob_(backendSS, {
+              jobType: 'NOTIFY_DIFF',
               bookingId: bookingId,
-              projectName: existingRec.projectName,
-              members: existingRec.members,
-              section: existingRec.section || existingRec.grade,
-              dateStr: existingRec.date,
-              period: period,
-              labRoom: labRoom,
-              supervisor: supervisor,
-              prepAssignee: hasPrepField ? prepAssignee : (prevPrep || supervisor),
-              docUrl: docUrl,
-              actorEmail: email,
-              actionTimestamp: new Date()
-            }, cfg);
-            cardOpts.title = '🔄 Assignment Updated (Re-acknowledge)';
-            sendTaltGoogleChatCard_(cardOpts, cfg);
+              dedupeKey: `NOTIFY_DIFF|${bookingId}|STAFF|${diffStamp}`,
+              payload: { changes: changes, editedBy: 'staff', actorEmail: email, skipChat: true }
+            });
           }
-        } catch (mailErr) {
-          Logger.log('[Router] Staff edit notification warning: ' + mailErr.message);
+          enqueueOutboxJob_(backendSS, {
+            jobType: 'CHAT_DIFF',
+            bookingId: bookingId,
+            dedupeKey: `CHAT_DIFF|${bookingId}|STAFF|${diffStamp}`,
+            payload: { changes: changes, editedBy: 'staff', actorEmail: email }
+          });
+          if ((prepChanged || supChanged) && status === 'APPROVED') {
+            enqueueOutboxJob_(backendSS, {
+              jobType: 'CHAT_DECISION',
+              bookingId: bookingId,
+              dedupeKey: `CHAT_DECISION|${bookingId}|REASSIGN|${diffStamp}`,
+              payload: {
+                status: 'APPROVED',
+                prepAssignee: hasPrepField ? prepAssignee : (prevPrep || supervisor),
+                actionTimestamp: new Date().toISOString(),
+                actorEmail: email
+              }
+            });
+          }
+        } catch (enqNotifErr) {
+          Logger.log('[Router] Staff edit notification enqueue warning: ' + enqNotifErr.message);
         }
       }
 
@@ -1454,6 +1567,9 @@ function apiUpdateBookingFromLog(editPayload) {
       recordUsageStat_('STAFF_EDIT', projectName, `${bookingId} updated`, roleInfo.role, email);
       return { bookingId: bookingId, prepAssignee: hasPrepField ? prepAssignee : prevPrep };
     });
+    if (typeof drainOutbox_ === 'function') {
+      try { drainOutbox_(10); } catch (drainErr) { Logger.log('[Router] Staff edit Outbox drain warning: ' + drainErr.message); }
+    }
     return { data: out, message: 'Booking updated successfully.' };
   }, false);
 }
@@ -1577,10 +1693,19 @@ function apiSubmitStudentClarification(clarPayload) {
         jobType: 'NOTIFY_CLARIFY',
         dedupeKey: `${rec.bookingId}|PENDING|CLARIFY_R${openRound.round || clarLog.length}`
       });
+      enqueueOutboxJob_(backendSS, {
+        bookingId: rec.bookingId,
+        jobType: 'CHAT_CLARIFY',
+        dedupeKey: `${rec.bookingId}|PENDING|CHAT_CLARIFY_R${openRound.round || clarLog.length}`
+      });
       SpreadsheetApp.flush();
 
       return { bookingId: rec.bookingId, status: 'PENDING', syncStatus: rec.docUrl ? 'DOC:PENDING' : rec.syncStatus };
     });
+
+    if (typeof drainOutbox_ === 'function') {
+      try { drainOutbox_(10); } catch (drainErr) { Logger.log('[Router] Clarification Outbox drain warning: ' + drainErr.message); }
+    }
 
     recordUsageStat_('SUBMIT_CLARIFICATION', 'SlotDetailModal', `${out.bookingId} returned to PENDING`, roleInfo.role, userEmail);
 
@@ -1642,6 +1767,9 @@ function apiStudentCancelBooking(cancelPayload) {
       recordUsageStat_('STUDENT_CANCEL', rec.projectName, `${rec.bookingId} cancelled`, roleInfo.role, userEmail);
       return { bookingId: rec.bookingId, date: rec.date, period: rec.period, projectName: rec.projectName };
     });
+    if (typeof drainOutbox_ === 'function') {
+      try { drainOutbox_(10); } catch (drainErr) { Logger.log('[Router] Student cancel Outbox drain warning: ' + drainErr.message); }
+    }
     return { data: out, message: 'Booking cancelled and slot released.' };
   }, false);
 }
@@ -1738,18 +1866,15 @@ function apiStudentUpdateBooking(editPayload) {
 
       if (rec.docUrl) {
         try {
-          syncBookingDocTab_(rec.docUrl, {
+          queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+          enqueueOutboxJob_(backendSS, {
+            jobType: 'DOC_SYNC',
             bookingId: rec.bookingId,
-            equipment: normEquip,
-            chemicals: validatedChems,
-            wasteDisposal: nextWaste,
-            riskAssessment: nextRisk,
-            requireTabId: true
+            dedupeKey: `DOC_SYNC|${rec.bookingId}|STUDENT_EDIT|${Date.now()}`,
+            payload: { status: rec.status }
           });
-          queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
-        } catch (docErr) {
-          Logger.log('[Router] Student edit Doc sync warning: ' + docErr.message);
-          try { queueSheet.getRange(targetRow, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
+        } catch (enqDocErr) {
+          Logger.log('[Router] Student edit DOC_SYNC enqueue warning: ' + enqDocErr.message);
         }
       }
 
@@ -1764,27 +1889,31 @@ function apiStudentUpdateBooking(editPayload) {
       if (String(rec.wasteDisposal || '').trim() !== nextWaste) changes.push({ label: 'Waste Disposal', fromVal: rec.wasteDisposal || '-', toVal: nextWaste });
       if (String(rec.notes || '').trim() !== notes) changes.push({ label: 'Student Notes', fromVal: rec.notes || '-', toVal: notes });
 
-      if (changes.length > 0) {
+      if (changes.length > 0 && rec.bookingId) {
+        const stuDiffStamp = Date.now();
         try {
-          const updatedRec = Object.assign({}, rec, {
-            dateStr: rec.date,
-            equipment: normEquip,
-            chemicals: validatedChems,
-            procedure: proc,
-            wasteDisposal: nextWaste,
-            notes: notes,
-            changes: changes,
-            editedBy: 'student',
-            actorEmail: userEmail
+          enqueueOutboxJob_(backendSS, {
+            jobType: 'NOTIFY_DIFF',
+            bookingId: rec.bookingId,
+            dedupeKey: `NOTIFY_DIFF|${rec.bookingId}|STUDENT|${stuDiffStamp}`,
+            payload: { changes: changes, editedBy: 'student', actorEmail: userEmail, skipChat: true }
           });
-          dispatchBookingEditDiffEmail_(updatedRec);
-        } catch (mailErr) {
-          Logger.log('[Router] Student edit diff email warning: ' + mailErr.message);
+          enqueueOutboxJob_(backendSS, {
+            jobType: 'CHAT_DIFF',
+            bookingId: rec.bookingId,
+            dedupeKey: `CHAT_DIFF|${rec.bookingId}|STUDENT|${stuDiffStamp}`,
+            payload: { changes: changes, editedBy: 'student', actorEmail: userEmail }
+          });
+        } catch (enqNotifErr) {
+          Logger.log('[Router] Student edit notification enqueue warning: ' + enqNotifErr.message);
         }
       }
       recordUsageStat_('STUDENT_EDIT', rec.projectName, `${rec.bookingId} updated`, roleInfo.role, userEmail);
       return { bookingId: rec.bookingId };
     });
+    if (typeof drainOutbox_ === 'function') {
+      try { drainOutbox_(10); } catch (drainErr) { Logger.log('[Router] Student edit Outbox drain warning: ' + drainErr.message); }
+    }
     return { data: out, message: 'Booking updated successfully.' };
   }, false);
 }
@@ -1920,9 +2049,11 @@ function apiBulkManageBookingLogs(bulkPayload) {
     }
 
     if (action === 'DELETE_FROM_LOGS') {
+      // B-06: Restrict DELETE_FROM_LOGS to verified Admin role
+      requireAdminAccess_();
       if (bulkPayload.adminToken) {
         verifyAdminSessionToken_(bulkPayload.adminToken, email);
-      } else {
+      } else if (bulkPayload.adminPin) {
         verifyAdminGatewayPin_(bulkPayload.adminPin, email);
       }
     }
@@ -1995,6 +2126,18 @@ function apiBulkManageBookingLogs(bulkPayload) {
         }
       });
 
+      // B-04: Intra-batch (date, period) TALT double-booking guard for ASSIGN_TALT
+      if (action === 'ASSIGN_TALT' && supervisorDisplay.toLowerCase() !== 'staff') {
+        const seenAssignSlots = new Set();
+        records.forEach(({ rec }) => {
+          const slotKey = `${rec.date}|${rec.period}`;
+          if (seenAssignSlots.has(slotKey)) {
+            throw new Error(`VALIDATION_ERROR: Intra-batch TALT double-booking: ${supervisorDisplay} cannot be assigned to multiple Lab Classes during ${rec.date} (${rec.period}).`);
+          }
+          seenAssignSlots.add(slotKey);
+        });
+      }
+
       const slotsToRebuild = new Set();
       if (action === 'DELETE_FROM_LOGS') {
         records.slice().sort((a, b) => b.rowNum - a.rowNum).forEach(({ rowNum, rec }) => {
@@ -2048,18 +2191,15 @@ function apiBulkManageBookingLogs(bulkPayload) {
             slotsToRebuild.add(`${rec.date}|${rec.period}`);
             if (!isBlk && rec.docUrl) {
               try {
-                syncBookingDocTab_(rec.docUrl, {
+                queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+                enqueueOutboxJob_(backendSS, {
+                  jobType: 'DOC_SYNC',
                   bookingId: rec.bookingId,
-                  reviewUpdates: {
-                    status: 'REJECTED', labRoom: rec.labRoom, supervisor: rec.supervisor,
-                    feedback: rejNote, prevStatus: rec.status, prevRoom: rec.labRoom,
-                    prevSupervisor: rec.supervisor, prevFeedback: rec.feedback
-                  }
+                  dedupeKey: `DOC_SYNC|${rec.bookingId}|BULK_REJECT|${Date.now()}`,
+                  payload: { status: 'REJECTED' }
                 });
-                queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
-              } catch (docErr) {
-                Logger.log('[BulkReject] Doc sync warning: ' + docErr.message);
-                try { queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
+              } catch (enqErr) {
+                Logger.log('[BulkReject] DOC_SYNC enqueue warning: ' + enqErr.message);
               }
             }
             appendAuditLogRow_(backendSS, email, {
@@ -2609,6 +2749,11 @@ function apiSaveBookingTemplate(payload) {
     return withScriptLock_(15000, () => {
       const backendSS = getBackendSS_();
       const sheet = ensureBookingTemplatesSheet_(backendSS);
+      const existingRows = sheet.getLastRow() > 1 ? sheet.getDataRange().getValues().slice(1) : [];
+      const projCount = existingRows.filter(r => String(r[2] || '').trim() === projectKey).length;
+      if (projCount >= 10) {
+        throw new Error('VALIDATION_ERROR: Maximum of 10 saved booking templates reached for this project. Delete an existing template first.');
+      }
       const templateId = 'TPL-' + Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyyMMdd') + '-' +
         String(Utilities.getUuid() || Math.random().toString(36).slice(2)).replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase();
       const nowStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');

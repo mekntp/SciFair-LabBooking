@@ -457,8 +457,12 @@ test('TC-V371A-07', 'Non-staff browser callers blocked on triggers; unattended t
   assert.throws(() => stuEnv.sandbox.runNightlySelfAudit(), /AUTH_DENIED/);
   assert.throws(() => stuEnv.sandbox.onBackendEdit({}), /AUTH_DENIED/);
 
-  // Unattended time-driven trigger (empty activeEmail) succeeds
-  const trigEnv = createV371aEnv({ activeEmail: '', fixedHour: '07' });
+  // Blank activeEmail without verified trigger event fails closed (v3.7.2b B-07)
+  const blankEnv = createV371aEnv({ activeEmail: '', fixedHour: '07' });
+  assert.throws(() => blankEnv.sandbox.drainOutbox(), /AUTH_DENIED/);
+
+  // Unattended owner trigger (activeEmail === effectiveEmail) succeeds
+  const trigEnv = createV371aEnv({ activeEmail: 'admin.test@mahidol.ac.th', fixedHour: '07' });
   const drainOk = trigEnv.sandbox.drainOutbox();
   assert.strictEqual(drainOk.processed, 0);
 

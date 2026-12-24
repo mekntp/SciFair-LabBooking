@@ -224,7 +224,7 @@
   .btn-primary:hover:not(:disabled) { background: #164e83; }
   .btn-success { background: #15803d; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
   .btn-success:hover:not(:disabled) { background: #166534; }
-  .btn-warn { background: #d97706; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
+  .btn-warn { background: #b45309; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
   .btn-warn:hover:not(:disabled) { background: #b45309; }
   .btn-danger { background: #dc2626; color: #fff; padding: 8px 14px; min-height: 44px; font-size: 12.5px; }
   .btn-danger:hover:not(:disabled) { background: #b91c1c; }
@@ -714,7 +714,7 @@
   .slot-approved { background: #dcfce7; border-color: #4ade80; color: #166534; }
   .slot-approved:hover { background: #bbf7d0; }
   .slot-booked { background: #fee2e2; border-color: #fca5a5; color: #7f1d1d; }
-  .slot-disabled { background: #f1f5f9; color: #94a3b8; border-color: #e2e8f0; cursor: default; }
+  .slot-disabled { background: #f1f5f9; color: #475569; border-color: #e2e8f0; cursor: default; }
   .slot-chip {
     display: inline-flex;
     align-items: center;
@@ -1558,9 +1558,9 @@
   }
 
   .btn-nav-green {
-    background: #16a34a;
+    background: #15803d;
     color: #ffffff;
-    border: 1px solid #15803d;
+    border: 1px solid #166534;
   }
   .btn-nav-green:hover {
     background: #15803d;
@@ -1820,6 +1820,11 @@
     content: "✓";
     font-size: 11px;
     font-weight: 800;
+  }
+  .radio-pill input:focus-visible + span,
+  .stealth-pill input:focus-visible + span {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
   }
   .stealth-file-input {
     width: 100%;

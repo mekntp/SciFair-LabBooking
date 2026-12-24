@@ -5,7 +5,7 @@
     <div>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
         <span style="color:#047857; font-weight:800; font-size:12.5px;">Science Fair Lab Booking System</span>
-        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= typeof appVersion !== 'undefined' ? appVersion : 'v3.7.1' ?></span>
+        <span class="version-pill" id="footerVersionBadge" style="font-size:10px;"><?= typeof appVersion !== 'undefined' ? appVersion : 'v3.7.2c' ?></span>
       </div>
       <div>
         <span style="font-weight:600; color:#475569;">Lab Oops OS Ecosystem</span> • 
@@ -231,20 +231,6 @@
     } else {
       window.location.reload();
     }
-  }
-
-  function downloadTextAsFile(fileName, contentText, mimeType) {
-    const blob = new Blob([contentText], { type: mimeType || 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }, 100);
   }
 
   function toggleAllStealthExportCategories(checked) {

@@ -156,7 +156,7 @@ function prepareDummyTestEnvironment() {
   const actorEmail = getActiveUserEmailOrThrow_();
   const superAdmin = String(ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
   if (!superAdmin || actorEmail !== superAdmin) {
-    throw new Error(`AUTH_DENIED: Only SuperAdmin (${superAdmin || 'configured SuperAdmin'}) may run prepareDummyTestEnvironment().`);
+    throw new Error('AUTH_DENIED: Only configured SuperAdmin may run prepareDummyTestEnvironment().');
   }
   if (PropertiesService.getScriptProperties().getProperty('ENABLE_DESTRUCTIVE_OPS') !== 'true') {
     throw new Error('AUTH_DENIED: Destructive operations are disabled (ENABLE_DESTRUCTIVE_OPS !== "true").');
@@ -181,7 +181,7 @@ function resetProductionDatabase() {
   const actorEmail = getActiveUserEmailOrThrow_();
   const superAdmin = String(ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL || '').toLowerCase().trim();
   if (!superAdmin || actorEmail !== superAdmin) {
-    throw new Error(`AUTH_DENIED: Only SuperAdmin (${superAdmin || 'configured SuperAdmin'}) may run resetProductionDatabase().`);
+    throw new Error('AUTH_DENIED: Only configured SuperAdmin may run resetProductionDatabase().');
   }
   if (PropertiesService.getScriptProperties().getProperty('ENABLE_DESTRUCTIVE_OPS') !== 'true') {
     throw new Error('AUTH_DENIED: Destructive operations are disabled (ENABLE_DESTRUCTIVE_OPS !== "true").');
@@ -251,7 +251,8 @@ function resetProductionDatabase() {
       }
       clearSheetDataRows_(logsSheet);
       if (preservedBlockLogs.length > 0) {
-        logsSheet.getRange(2, 1, preservedBlockLogs.length, lWidth).setValues(preservedBlockLogs);
+        const sanitizedLogs = preservedBlockLogs.map(r => r.map(v => typeof sanitizeFormulaCell_ === 'function' ? sanitizeFormulaCell_(v) : v));
+        logsSheet.getRange(2, 1, sanitizedLogs.length, lWidth).setValues(sanitizedLogs);
       }
     }
 
@@ -277,7 +278,8 @@ function resetProductionDatabase() {
       }
       clearSheetDataRows_(sheet);
       if (kept.length > 0) {
-        sheet.getRange(2, 1, kept.length, width).setValues(kept);
+        const sanitizedKept = kept.map(r => r.map(v => typeof sanitizeFormulaCell_ === 'function' ? sanitizeFormulaCell_(v) : v));
+        sheet.getRange(2, 1, sanitizedKept.length, width).setValues(sanitizedKept);
       }
       return cleared;
     };
@@ -308,7 +310,11 @@ function resetProductionDatabase() {
     applyDataValidations_();
     SpreadsheetApp.flush();
 
-    CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+    if (typeof invalidateAllAppCaches_ === 'function') {
+      invalidateAllAppCaches_();
+    } else {
+      CacheService.getScriptCache().remove(ECOSYSTEM_CONFIG.CACHE_KEY_CONFIG);
+    }
     const refreshedCfg = getConfigMap_(true);
 
     const summary = {

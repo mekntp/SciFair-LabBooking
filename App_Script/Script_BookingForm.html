@@ -528,7 +528,9 @@
     return Object.keys(stockMap || {}).find(k => k.toLowerCase() === baseLower) || null;
   }
 
+  var REFRESH_STOCK_SEQ_ = 0;
   function refreshSlotStock() {
+    const seq = ++REFRESH_STOCK_SEQ_;
     const dateEl = document.getElementById('dateSelect');
     const periodEl = document.getElementById('periodSelect');
     const date = dateEl ? dateEl.value : '';
@@ -548,10 +550,12 @@
       : callServer('apiGetAvailableStockForSlot', date, period);
     stockReq
       .then(res => {
+        if (seq !== REFRESH_STOCK_SEQ_) return;
         LIVE_STOCK = (res && res.ok) ? res.data : (res || {});
         document.querySelectorAll('#equipBody .eq-name').forEach(inp => updateRowStockHint(inp));
       })
       .catch(() => {
+        if (seq !== REFRESH_STOCK_SEQ_) return;
         document.querySelectorAll('#equipBody .stock-hint').forEach(hint => { hint.innerText = ''; });
       });
   }
@@ -1253,7 +1257,10 @@
       const fernBanner = hasFernNote
         ? "<div style=\"margin-top:10px; padding:8px 10px; background:#fef3c7; border-left:4px solid #d97706; border-radius:6px; font-size:12.5px; color:#92400e;\"><strong>\u26a0\ufe0f Availability Check:<\/strong> Includes Autoclave / Incubator \u2014 please check availability with <b>Ms. Fern<\/b>.<\/div>"
         : '';
-      bodyEl.innerHTML = ("\n        <p style=\"margin-top:0;\">Your booking request has been queued as <strong>PENDING<\/strong> and added to your Project Google Doc.<\/p>\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(bookingId, docUrl, syncStatus)) + "<\/span><\/div>\n        " + (tabTitle ? ("<div class=\"detail-row\"><strong>Doc Tab Title:<\/strong><span>" + (escapeHtml(tabTitle)) + "<\/span><\/div>") : '') + "\n        " + (fernBanner) + "\n      ");
+      const docQueuedMsg = (docUrl && rawDocUrl !== '#')
+        ? 'and added to your Project Google Doc.'
+        : '— Doc tab queued (syncing shortly).';
+      bodyEl.innerHTML = ("\n        <p style=\"margin-top:0;\">Your booking request has been queued as <strong>PENDING<\/strong> " + (docQueuedMsg) + "<\/p>\n        <div class=\"detail-row\"><strong>Booking ID:<\/strong><span>" + (renderBookingIdBadge(bookingId, docUrl, syncStatus)) + "<\/span><\/div>\n        " + (tabTitle ? ("<div class=\"detail-row\"><strong>Doc Tab Title:<\/strong><span>" + (escapeHtml(tabTitle)) + "<\/span><\/div>") : '') + "\n        " + (fernBanner) + "\n      ");
     }
     const linkBtn = document.getElementById('resultDocLinkBtn');
     if (linkBtn) {
@@ -1319,7 +1326,14 @@
       const fromLab = tr.querySelector('.eq-from').value;
       let rawName = tr.querySelector('.eq-name').value.trim();
       const qty = tr.querySelector('.eq-qty').value.trim();
-      if (rawName === '' || qty === '' || Number(qty) <= 0) continue;
+      if (rawName === '') continue;
+      if (qty === '' || Number(qty) <= 0) {
+        if (validateAutoclave) {
+          showAlertModal('Quantity Required', ("Please enter a valid quantity (> 0) for equipment \"" + (rawName) + "\" or remove the row."), 'warn');
+          return null;
+        }
+        continue;
+      }
 
       if (isAutoclaveName(rawName)) {
         autoclaveCount++;
@@ -1368,7 +1382,14 @@
       const fromLab = fromEl ? fromEl.value : 'No, Bring your own';
       const name = nameEl ? String(nameEl.value || '').trim() : '';
       const qty = qtyEl ? String(qtyEl.value || '').trim() : '';
-      if (!name || !qty || Number(qty) <= 0) continue;
+      if (!name) continue;
+      if (!qty || Number(qty) <= 0) {
+        if (strictValidate) {
+          showAlertModal('Quantity Required', ("Please enter a valid quantity (> 0) for chemical \"" + (name) + "\" or remove the row."), 'warn');
+          return null;
+        }
+        continue;
+      }
 
       const meta = findClientChemMeta(name);
       const stateSel = tr.querySelector('.ch-state');

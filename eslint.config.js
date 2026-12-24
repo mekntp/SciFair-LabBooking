@@ -6,6 +6,8 @@
  * so cross-file function references and entry-point declarations are allowed cleanly while still flagging
  * duplicate keys, unreachable code, invalid regexes, and broken control flow.
  */
+const noUnsanitized = require('eslint-plugin-no-unsanitized');
+
 const gasGlobals = {
   SpreadsheetApp: 'readonly',
   DocumentApp: 'readonly',
@@ -56,12 +58,17 @@ module.exports = [
   },
   {
     files: ['App_Script/*.js'],
+    plugins: {
+      'no-unsanitized': noUnsanitized
+    },
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
       globals: gasGlobals
     },
     rules: {
+      'no-unsanitized/method': 'warn',
+      'no-unsanitized/property': 'warn',
       'no-dupe-keys': 'error',
       'no-dupe-args': 'error',
       'no-duplicate-case': 'error',

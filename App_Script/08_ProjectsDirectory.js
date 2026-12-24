@@ -29,6 +29,9 @@ function isAllowedGoogleDocUrl_(url) {
  * @returns {Array<string>}
  */
 function parseProjectEmailList_(rawEmails) {
+  if (typeof parseEmailList_ === 'function') {
+    return parseEmailList_(rawEmails);
+  }
   return String(rawEmails || '')
     .split(/[,;\n]+/)
     .map(e => e.toLowerCase().trim())

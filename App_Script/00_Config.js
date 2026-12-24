@@ -43,6 +43,24 @@ function getRiskTopics_() {
 }
 
 /**
+ * Splits a raw email-list string on commas, semicolons, or newlines into normalized lowercase unique emails.
+ * @param {string} rawEmails
+ * @returns {Array<string>}
+ */
+function parseEmailList_(rawEmails) {
+  const seen = new Set();
+  const out = [];
+  String(rawEmails || '').split(/[,;\n]+/).forEach(part => {
+    const e = String(part || '').toLowerCase().trim();
+    if (e && !seen.has(e)) {
+      seen.add(e);
+      out.push(e);
+    }
+  });
+  return out;
+}
+
+/**
  * Retrieves a required configuration property from PropertiesService.getScriptProperties().
  * Fails closed with CONFIG_MISSING_PROP:<key> if not configured.
  * @param {string} key
@@ -102,7 +120,7 @@ function getTaltChatWebhookUrl_() {
 
 const ECOSYSTEM_CONFIG = {
   APP_NAME: 'Science Fair Lab Booking & Document Automation System',
-  APP_VERSION: 'v3.7.1',
+  APP_VERSION: 'v3.7.2c',
   ORGANIZATION: 'MUIDS — Science Department',
   TIMEZONE: 'Asia/Bangkok',
   DEFAULT_SENDER_ALIAS: 'talt.muids@mahidol.ac.th',
@@ -463,7 +481,6 @@ function createConfigSheetIfMissing_(backendSS) {
     ['DAILY_DIGEST_ENABLED', 'true', 'BOOLEAN', 'Whether to send 6:45 AM daily digest email to lab staff on school days', nowStr],
     ['SENDER_ALIAS_EMAIL', ECOSYSTEM_CONFIG.DEFAULT_SENDER_ALIAS, 'STRING', 'Gmail Send-As alias used for outgoing notifications', nowStr],
     ['WEBAPP_EXEC_URL', ECOSYSTEM_CONFIG.DEFAULT_WEBAPP_EXEC_URL, 'STRING', 'Production Web App /exec URL used in automated emails (falls back to /dev if blank)', nowStr],
-    ['SUPERADMIN_EMAIL', ECOSYSTEM_CONFIG.SUPERADMIN_EMAIL, 'STRING', 'Primary architect and emergency fallback email', nowStr],
     ['SUPPORT_CONTACT_EMAIL', optionalSupport, 'STRING', 'Support contact email shown on Access Denied / unregistered notices', nowStr],
     ['LAB_ROOMS', ECOSYSTEM_CONFIG.LAB_ROOMS.join(','), 'COMMA_LIST', 'Active science lab rooms available for booking and scheduling', nowStr],
     ['LAB_CLASS_SUBJECTS', ECOSYSTEM_CONFIG.LAB_CLASS_SUBJECTS.join(','), 'COMMA_LIST', 'Valid Lab Class subjects for Room Blocker and bulk assignment', nowStr],
@@ -472,44 +489,54 @@ function createConfigSheetIfMissing_(backendSS) {
   ];
 
   if (!sheet) {
-    sheet = backendSS.insertSheet('Config', 0);
-    const headers = ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'];
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
-      .setFontWeight('bold')
-      .setBackground('#1e293b')
-      .setFontColor('#ffffff');
-    sheet.setFrozenRows(1);
-
-    sheet.getRange(2, 1, defaultRows.length, 5).setValues(defaultRows);
-    sheet.autoResizeColumns(1, 5);
-    SpreadsheetApp.flush();
-    return sheet;
+    const createFn = function() {
+      let s = backendSS.getSheetByName('Config');
+      if (s) return s;
+      s = backendSS.insertSheet('Config', 0);
+      const headers = ['ConfigKey', 'ConfigValue', 'DataType', 'Description', 'LastUpdated'];
+      s.getRange(1, 1, 1, headers.length).setValues([headers])
+        .setFontWeight('bold')
+        .setBackground('#1e293b')
+        .setFontColor('#ffffff');
+      s.setFrozenRows(1);
+      s.getRange(2, 1, defaultRows.length, 5).setValues(defaultRows);
+      s.autoResizeColumns(1, 5);
+      SpreadsheetApp.flush();
+      return s;
+    };
+    return typeof withScriptLock_ === 'function' ? withScriptLock_(15000, createFn) : createFn();
   }
 
   const existing = sheet.getDataRange().getValues();
   const seenKeys = new Set();
-  let updated = false;
+  let appVerRowIdx = -1;
 
   for (let i = 1; i < existing.length; i++) {
     const k = String(existing[i][0] || '').trim();
     if (!k) continue;
     seenKeys.add(k);
     if (k === 'APP_VERSION' && String(existing[i][1] || '').trim() !== ECOSYSTEM_CONFIG.APP_VERSION) {
-      sheet.getRange(i + 1, 2).setValue(ECOSYSTEM_CONFIG.APP_VERSION);
-      sheet.getRange(i + 1, 5).setValue(nowStr);
-      updated = true;
+      appVerRowIdx = i + 1;
     }
   }
 
-  defaultRows.forEach(defRow => {
-    if (!seenKeys.has(defRow[0])) {
-      sheet.appendRow(defRow);
-      updated = true;
+  const missingRows = defaultRows.filter(defRow => !seenKeys.has(defRow[0]));
+  if (appVerRowIdx > 0 || missingRows.length > 0) {
+    const patchFn = function() {
+      if (appVerRowIdx > 0) {
+        sheet.getRange(appVerRowIdx, 2).setValue(ECOSYSTEM_CONFIG.APP_VERSION);
+        sheet.getRange(appVerRowIdx, 5).setValue(nowStr);
+      }
+      missingRows.forEach(defRow => {
+        sheet.appendRow(defRow);
+      });
+      SpreadsheetApp.flush();
+    };
+    if (typeof withScriptLock_ === 'function') {
+      withScriptLock_(15000, patchFn);
+    } else {
+      patchFn();
     }
-  });
-
-  if (updated) {
-    SpreadsheetApp.flush();
   }
 
   return sheet;
@@ -846,8 +873,17 @@ function utf8ByteLength_(str) {
  * @param {string} cleanEmail
  * @returns {string}
  */
+function getTutorialCacheEpoch_() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+      return String(PropertiesService.getScriptProperties().getProperty('TUT_CACHE_EPOCH') || '0');
+    }
+  } catch (e) {}
+  return '0';
+}
+
 function getTutorialUserCacheKey_(cleanEmail) {
-  return ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL_USER_PREFIX + String(cleanEmail || '').toLowerCase().trim();
+  return ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL_USER_PREFIX + getTutorialCacheEpoch_() + '_' + String(cleanEmail || '').toLowerCase().trim();
 }
 
 /**
@@ -1040,12 +1076,16 @@ function setUserTutorialStatus_(userEmail, roleLabel, track, action) {
   SpreadsheetApp.flush();
 
   const nextStatus = { studentDone, teacherDone, staffDone };
-  const cache = CacheService.getScriptCache();
-  if (cache && typeof cache.remove === 'function') {
-    cache.remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
-  }
-  if (cache && typeof cache.put === 'function') {
-    cache.put(getTutorialUserCacheKey_(cleanEmail), JSON.stringify(nextStatus), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache && typeof cache.remove === 'function') {
+      cache.remove(ECOSYSTEM_CONFIG.CACHE_KEY_TUTORIAL);
+    }
+    if (cache && typeof cache.put === 'function') {
+      cache.put(getTutorialUserCacheKey_(cleanEmail), JSON.stringify(nextStatus), ECOSYSTEM_CONFIG.CACHE_TTL_SECONDS);
+    }
+  } catch (cacheErr) {
+    Logger.log('[TutorialCache] Best-effort cache write skipped: ' + cacheErr.message);
   }
   getTutorialStatusMap_(true);
   return nextStatus;
@@ -1085,8 +1125,10 @@ function menuInitializeConfigSheet() {
 }
 
 function menuSetupLabInventoryColumns() {
-  requireStaffAccess_();
-  const res = setupLabInventoryColumns_();
+  requireAdminAccess_();
+  const res = typeof withScriptLock_ === 'function'
+    ? withScriptLock_(15000, function() { return setupLabInventoryColumns_(); })
+    : setupLabInventoryColumns_();
   SpreadsheetApp.getUi().alert(
     `✅ Lab Inventory CLEAPSS Setup Complete:\n` +
     `• Canonical Columns G–M: Formula, Molar Mass, Max Conc. Value, Max Conc. Unit, Stock Conc. Value, Stock Conc. Unit, Min Grade\n` +
@@ -1098,8 +1140,10 @@ function menuSetupLabInventoryColumns() {
 }
 
 function menuConvertCleapssYearToMinGrade() {
-  requireStaffAccess_();
-  const res = convertCleapssYearToMinGrade_();
+  requireAdminAccess_();
+  const res = typeof withScriptLock_ === 'function'
+    ? withScriptLock_(15000, function() { return convertCleapssYearToMinGrade_(); })
+    : convertCleapssYearToMinGrade_();
   SpreadsheetApp.getUi().alert(
     `✅ CLEAPSS Year (Col N) → Min Grade (Col M) Conversion Complete:\n` +
     `• Updated: ${res.updatedCount} row(s)\n` +

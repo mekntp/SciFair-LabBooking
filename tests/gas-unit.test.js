@@ -30,7 +30,10 @@ const suites = [
   'v370a-ux-shell.test.js',
   'v370b-ux-surfaces.test.js',
   'v371a-security-hardening.test.js',
-  'v371b-integrity-ui.test.js'
+  'v371b-integrity-ui.test.js',
+  'v372-hotfixes.test.js',
+  'v372b-hardening.test.js',
+  'v372c-polish-ops.test.js'
 ];
 
 const failures = [];

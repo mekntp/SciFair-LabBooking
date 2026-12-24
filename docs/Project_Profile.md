@@ -2,7 +2,7 @@
 
 **Institution:** Mahidol University International Demonstration School (MUIDS) — Science Department  
 **Ecosystem:** Lab Oops OS (Project 13)  
-**Active Benchmark Release:** `v3.7.1` *(Audit Hardening & Release Hygiene — Batches 1–3 Complete on `fix/v3.7.1-audit-hardening`, ready for `/dev` staging & `/exec` promotion)*  
+**Active Benchmark Release:** `v3.7.2` *(Immediate Hotfixes — Bucket A, H-01 through H-10 complete; 25 offline QA suites)*  
 **Live Production (`/exec`):** `<PRODUCTION_EXEC_URL>` *(managed via `Backend!Config!WEBAPP_EXEC_URL`)*
 
 ---
@@ -45,3 +45,13 @@ Canonical DB role strings (`00_Config.js`): **`Admin`**, **`TA`**, **`LabTech`**
 
 - **Latest Security Hardening Draft (`v3.7.1a` — Batch 1):** Hardens `SUPERADMIN_EMAIL` trust boundary (`ScriptProperties` only), duplicate `Supervisors` precedence (`Admin > LabTech > TA > HoD > Teacher`) + audit check, removes stale `@5` fallback URL, sets `XFrameOptionsMode.DEFAULT` + private allowlisted `include_()` + fail-closed `includeStaffUi`/`includeAdminUi`, restricts Stealth Gateway/Export/Import to Admin with locked per-email & global PIN throttling, enforces Observer `projects: []` (`ADR-0003`) & strips non-staff supervisor emails, guards all 6 installed triggers with `requireTriggerOrStaffCaller_()` + `apiKickOutbox` throttling + morning-window locked `sendDailyTaltDigest()`, escapes literal template HTML, validates `chat.googleapis.com` webhook origins, masks non-staff `CONFIG`/`SCHEMA` errors and raw logged emails, makes `menuPopulateSchedule()` lock-safe with active booking replay (splitting trigger install to Admin-only `menuInstallManagedTriggers()`), and gates **Term Archive & Member Redaction** behind Admin PIN/token with `S-02` formula resurrection protection.
 - **Latest Benchmark Release (`v3.7.0` — Phases A–D Complete):** Combines Phase A (`v3.6.2` P0 security/privacy/RBAC hardening, 12-col `Outbox`, Calendar/Rollover/Domain guards), Phase B (`v3.7.0a` `:root` CSS design system, grouped Staff/Admin nav dropdowns, sticky modals, focus-restore/`Escape`, iPad `44×44px` touch targets, `👌` acknowledged TALT pills), Phase C (`v3.7.0b` Booking Form Hazcard Apply + Section Jumper + full draft save/restore, Chemical Prep 2-view split + `<details>` print expand, `<768px` mobile cards, synchronous week nav, bell auto-fetch/deep-links, `.skeleton` shimmer, uniform `.btn` & 18×18px checkboxes), and Phase D2 (`AUD-01`–`AUD-04` pre-release audit fixes, `package.json` `3.7.0` + single-source `v3.7.0` sync, and full 6-Pillar documentation parity).
+
+## v3.7.2b Part 2 Completion (2026-12-24)
+- **B-01:** Decoupled Docs/Gmail/Chat I/O outside `ScriptLock` via `Backend!Outbox` enqueueing under lock and best-effort `drainOutbox_(10)` outside lock across `apiProcessTaltDecision`, `apiUpdateBookingFromLog`, `apiStudentCancelBooking`, `apiStudentUpdateBooking`, `apiBulkManageBookingLogs('REJECT')`, `finalizeBookingStatusChange_`, and `expireStaleClarificationRows_`.
+- **B-02 (Remainder):** Separated Chat dispatch into `CHAT_DECISION` / `CHAT_CLARIFY` jobs with `skipChat: true` on `NOTIFY_*` jobs to prevent duplicate Chat cards on email retry; `executeOutboxJob_('DOC_CREATE')` now re-syncs fresh post-edit data if `updatedAt` changes mid-flight.
+- **B-04:** Hardened `apiBlockLabClassSlots` (Schedule date/period validation, deduplication, `requestId` idempotency, structured `SLOT_CONFLICT` with `allowOverride` confirmation modal), `apiUpdateBookingFromLog` (entity status rules for `BK-*` / `BLK-*`), `apiBulkManageBookingLogs('ASSIGN_TALT')` (intra-batch double-booking guard), and `onBackendEdit` multi-row paste revert (`BLK-` reverts to `UNAVAILABLE (Lab Class)` + Schedule rebuild).
+- **B-06 (UI Remainder):** Removed Admin PIN prompt from Booking Log Edit (replaced with confirmation modal), gated `DELETE_FROM_LOGS` UI action to Admin only, and gated the Stealth Admin Gateway tutorial step to `isAdmin` only.
+
+
+## v3.7.2c Part 3 Completion (2026-12-24)
+- **Bucket C (`C-01`..`C-05`):** WCAG 2.1 AA contrast/focus/nav/modal fixes, client booking form & calendar state guards, Admin-only maintenance & reset hygiene, Doc NamedRange/cache-epoch/digest/template-cap fixes, Owner Transfer & `@HEAD` trigger runbook, and `APP_VERSION` promoted to `v3.7.2c`.

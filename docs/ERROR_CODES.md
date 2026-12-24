@@ -46,3 +46,7 @@ All browser-callable `api*` functions return a universal `Result<T>` envelope:
 ## v3.6.1a / v3.6.2 Additions
 - `ASSIGNEE_MISMATCH`: Returned by `apiAcknowledgeTaltAssignment({ bookingId, ackRole })` when the signed-in `@mahidol.ac.th` staff member does not match the assigned Prep or Supervise person (fail-closed RBAC; idempotent if already acknowledged by the assignee; `v3.6.2` also rejects `BLK-` and non-`APPROVED` bookings with `VALIDATION_ERROR`).
 - `NOT_FOUND`, `CONFLICT`, `PREVIEW_STALE`, `LOCK_TIMEOUT`: Explicitly registered in `executeRpc_()` `knownCodes` (`06_Router.js`) so structured JSON `.code` values are preserved for client handling.
+
+## v3.7.2b Error & Conflict Codes (2026-12-24)
+- **`CORRUPT_RESERVATION_JSON`**: Logged/raised by inventory stock deduction when a booking's stored Equipment/Chemicals JSON is malformed; fails conservatively rather than silently overstating available stock.
+- **`SLOT_CONFLICT`**: Returned by `apiBlockLabClassSlots` (`{ ok: true, success: false, needsConfirm: true, code: 'SLOT_CONFLICT', conflicts: [...] }`) when an existing `BLK-` block or active student booking occupies the same `(date, period, labRoom)` unless `allowOverride: true` is confirmed.

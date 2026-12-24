@@ -36,6 +36,20 @@
       .replace(/'/g, '&#39;');
   }
 
+  function downloadTextAsFile(fileName, contentText, mimeType) {
+    var blob = new Blob([contentText], { type: mimeType || 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
   function sanitizeRawDocUrl(url) {
     const clean = String(url || '').trim();
     return /^https:\/\/docs\.google\.com\//i.test(clean) ? clean : '#';
@@ -897,7 +911,13 @@
       if (APP_DATA.uiMessages && APP_DATA.uiMessages.noProjectNotice) {
         const customSpan = document.getElementById('noProjectContactSpan');
         if (customSpan) {
-          customSpan.textContent = String(APP_DATA.uiMessages.noProjectNotice);
+          const safeNotice = escapeHtml(String(APP_DATA.uiMessages.noProjectNotice));
+          if (APP_DATA.supportEmail) {
+            const safeSup = escapeHtml(String(APP_DATA.supportEmail));
+            customSpan.innerHTML = safeNotice + ' <a href="mailto:' + safeSup + '" style="color:#991b1b; font-weight:bold;">' + safeSup + '<\/a>';
+          } else {
+            customSpan.textContent = String(APP_DATA.uiMessages.noProjectNotice);
+          }
         }
       }
     }
@@ -1180,15 +1200,15 @@
         if (typeof populateEditDropdowns === 'function') populateEditDropdowns();
         if (typeof renderBlockWeekGrid === 'function') renderBlockWeekGrid();
       }
-      const wasteBody = document.getElementById('wasteBody');
-      if (wasteBody && (!wasteBody.children || wasteBody.children.length === 0) && typeof addWasteRow === 'function') addWasteRow();
-      renderClientRiskAssessmentTable('riskAssessmentBody', []);
-
       if (typeof renderApprovalQueue === 'function') renderApprovalQueue();
       if (typeof renderChemicalPrep === 'function') renderChemicalPrep();
       if (typeof renderAllBookingsLogTable === 'function') renderAllBookingsLogTable();
       if (typeof renderStatsAndLogs === 'function') renderStatsAndLogs();
     }
+
+    const wasteBody = document.getElementById('wasteBody');
+    if (wasteBody && (!wasteBody.children || wasteBody.children.length === 0) && typeof addWasteRow === 'function') addWasteRow();
+    renderClientRiskAssessmentTable('riskAssessmentBody', []);
 
     if (typeof renderMyBookings === 'function') renderMyBookings();
 
@@ -1461,9 +1481,11 @@
     document.querySelectorAll('.tab-btn').forEach(b => {
       if (b && b.classList) b.classList.remove('active');
       if (b && b.setAttribute) b.setAttribute('aria-selected', 'false');
+      if (b && b.removeAttribute) b.removeAttribute('aria-current');
     });
     if (btn && btn.classList) btn.classList.add('active');
     if (btn && btn.setAttribute) btn.setAttribute('aria-selected', 'true');
+    if (btn && btn.setAttribute) btn.setAttribute('aria-current', 'page');
 
     closeAllNavGroupDropdowns();
     syncNavGroupActiveStates();

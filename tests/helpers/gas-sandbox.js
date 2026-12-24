@@ -450,23 +450,41 @@ function makeScriptCacheMock(initialCache = {}) {
 }
 
 function makeLockServiceMock(opts = {}) {
-  const state = { locked: false, acquireCount: 0, releaseCount: 0, failAcquire: Boolean(opts.failAcquire) };
+  const state = {
+    locked: false,
+    depth: 0,
+    owner: null,
+    acquireCount: 0,
+    releaseCount: 0,
+    prematureReleaseCount: 0,
+    failAcquire: Boolean(opts.failAcquire)
+  };
   return {
     _state: state,
     getScriptLock: () => ({
       tryLock: () => {
         if (state.failAcquire) return false;
         state.locked = true;
+        state.depth++;
+        if (!state.owner) state.owner = 'script';
         state.acquireCount++;
         return true;
       },
       waitLock: () => {
         if (state.failAcquire) throw new Error('Could not obtain lock');
         state.locked = true;
+        state.depth++;
+        if (!state.owner) state.owner = 'script';
         state.acquireCount++;
       },
+      hasLock: () => Boolean(state.locked),
       releaseLock: () => {
-        state.locked = false;
+        if (state.depth > 1) {
+          state.prematureReleaseCount++;
+        }
+        state.depth = Math.max(0, state.depth - 1);
+        state.locked = state.depth > 0;
+        if (!state.locked) state.owner = null;
         state.releaseCount++;
       }
     })

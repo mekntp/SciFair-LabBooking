@@ -99,7 +99,9 @@ function loadV335GasEnv(opts = {}) {
   const studentSheets = {
     Schedule: makeSheet('Schedule', [
       ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'],
+      ['2026-11-26', 'B', 'Regular', 'P4', '', 'OPEN', '', '', ''],
       ['2026-11-26', 'B', 'Regular', 'P6', '', 'OPEN', '', '', ''],
+      ['2026-11-26', 'B', 'Regular', 'P8', '', 'OPEN', '', '', ''],
       ['2026-11-27', 'C', 'Regular', 'P4', '', 'OPEN', '', '', '']
     ]),
     Projects: makeSheet('Projects', [
@@ -687,7 +689,7 @@ function runV335Tests() {
     const dailyHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'DailyView.html'), 'utf8');
     assert(formHtml.includes('waste-warning-banner') && formHtml.includes('DO NOT write "Ask teacher"'));
     assert(modalsHtml.includes('class="stealth-pill"') && modalsHtml.includes('textarea id="revClarQ_proc"'));
-    assert(dailyHtml.includes('id="dailyPrintPrepBar"') && dailyHtml.includes("printRoomDailyPrepSheet('Chem Lab 2')"));
+    assert(dailyHtml.includes('id="dailyPrintPrepBar"') && dailyHtml.includes('id="dailyPrintPrepBtns"'));
 
     // 1. Server Waste Disposal Table validation (blocks blank + blocks "Ask teacher", accepts valid 3-col rows)
     const env = loadV335GasEnv({ activeEmail: 'student1@student.mahidol.ac.th' });
@@ -1165,7 +1167,8 @@ function runV335Tests() {
         { date: '2026-11-26', period: 'P8', openSlots: 1 }
       ],
       equipment: [{ fromLab: 'Yes', name: 'Beaker 100mL', qty: '3' }],
-      remark: 'Leave 1 bench for SciFair'
+      remark: 'Leave 1 bench for SciFair',
+      allowOverride: true
     });
     assert.strictEqual(okMixed.ok, true, okMixed.message);
 

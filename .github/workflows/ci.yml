@@ -22,6 +22,12 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Install devDependencies (ESLint)
+        run: npm install --no-audit --no-fund
+
+      - name: Run ESLint (including no-unsanitized)
+        run: npm run lint
+
       - name: Check App_Script/*.js and Playwright E2E syntax
         run: |
           for f in App_Script/*.js; do

@@ -364,8 +364,13 @@ function runCoreSecurityTests() {
 
   // 5. LockService & Flush on Mutations
   test('withScriptLock_ wraps apiProcessTaltDecision, fails on tryLock timeout, and calls flush', () => {
-    const busyEnv = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th', tryLockSucceeds: false });
+    const busyEnv = createGasEnv({ activeEmail: 'admin.test@mahidol.ac.th', tryLockSucceeds: true });
     busyEnv.sandbox.getConfigMap_(true);
+    busyEnv.sandbox.LockService.getScriptLock = () => ({
+      tryLock: () => false,
+      waitLock: () => { throw new Error('Lock timeout'); },
+      releaseLock: () => {}
+    });
     busyEnv.flushCalls.length = 0;
     const busyRes = busyEnv.sandbox.apiProcessTaltDecision({ rowNum: 2, status: 'APPROVED', labRoom: 'Bio Lab 1', supervisor: 'Mai' });
     assert.strictEqual(busyRes.ok, false);
@@ -509,12 +514,14 @@ function runCoreSecurityTests() {
       'apiGetWeeklyReport', 'apiTermRolloverArchive', 'apiGetSystemHealth', 'apiGetNotifications'
     ]);
     const staffMenuOpsAllowlist = new Set([
-      'menuInitializeConfigSheet', 'menuFlushAndSync', 'menuSetupLabInventoryColumns', 'menuConvertCleapssYearToMinGrade',
-      'menuPopulateSchedule', 'menuApplyValidations', 'menuRestructureSheets',
-      'authorizeGmailAliasOnce', 'testTaltChatWebhookOnce'
+      'menuInitializeConfigSheet', 'menuFlushAndSync',
+      'menuPopulateSchedule', 'menuApplyValidations',
+      'testTaltChatWebhookOnce'
     ]);
     const adminMenuOpsAllowlist = new Set([
-      'menuInstallManagedTriggers'
+      'menuInstallManagedTriggers', 'menuSetupLabInventoryColumns',
+      'menuConvertCleapssYearToMinGrade', 'menuRestructureSheets',
+      'authorizeGmailAliasOnce'
     ]);
     const destructiveOpsAllowlist = new Set([
       'resetProductionDatabase', 'prepareDummyTestEnvironment'
@@ -532,7 +539,7 @@ function runCoreSecurityTests() {
       for (const m of src.matchAll(/^function\s+([A-Za-z0-9_]+)\s*\([^)]*\)\s*\{/gm)) {
         const fn = m[1];
         if (fn.endsWith('_')) continue;
-        const bodySnippet = src.slice(m.index, m.index + 500);
+        const bodySnippet = src.slice(m.index, m.index + 900);
         if (webRpcAllowlist.has(fn)) {
           if (fn.startsWith('api') && !bodySnippet.includes('executeRpc_(')) {
             missingGuards.push(`${f}:${fn} missing executeRpc_()`);

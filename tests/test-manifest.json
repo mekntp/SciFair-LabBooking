@@ -859,6 +859,222 @@
         { "action": "call", "fn": "getPeriodCapacitySummary" }
       ],
       "expected": "Server rejects openSlots > 0 on P4-P6 and accepts 0/1/2 on P8/P8(30min); partial P8 stores empty supervisor, skips TALT conflicts & Bulk Assign TALT, deducts occupied gear, marks Schedule PARTIAL / SETUP; apiProcessTaltDecision enforces 1-slot partial cap; client computes 7 open (3+3+1) -> 6 open after 1 booking and hides partial setup card in Student View"
+    },
+    {
+      "id": "TC-V372-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/Script_State.html",
+      "target_function": "initForm",
+      "preconditions": "Student roleMode (non-staff, empty draft)",
+      "steps": [{ "action": "assert_workspace_state", "wasteAndRiskInitialized": true }],
+      "expected": "#wasteBody and 6-row #riskAssessmentBody initialize outside if (hasQueueVisibility)"
+    },
+    {
+      "id": "TC-V372-02",
+      "layer": "unit-gas",
+      "target_file": "App_Script/06_Router.js",
+      "target_function": "apiAdminCommitImportData",
+      "preconditions": "Admin inventory/booking import payload",
+      "steps": [{ "action": "call", "fn": "apiAdminCommitImportData" }],
+      "expected": "Inventory import batch-writes full header width with setValues(); booking import validates status, labRoom, and docUrl"
+    },
+    {
+      "id": "TC-V372-03",
+      "layer": "unit-gas",
+      "target_file": "App_Script/05_NotificationService.js, App_Script/02_DatabaseService.js",
+      "target_function": "sendDailyTaltDigest, withScriptLock_, expireStaleClarificationRows_",
+      "preconditions": "DAILY_DIGEST_ENABLED = false and nested lock call",
+      "steps": [{ "action": "call", "fn": "sendDailyTaltDigest" }],
+      "expected": "expireStaleClarificationRows_() runs before lock & disabled early return; withScriptLock_() tracks reentrant depth"
+    },
+    {
+      "id": "TC-V372-04",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js, App_Script/04_DocService.js",
+      "target_function": "executeOutboxJob_, deleteDocTabsByUrls_",
+      "preconditions": "DOC_CREATE post-tab-creation failure or missing Queue row",
+      "steps": [{ "action": "call", "fn": "executeOutboxJob_" }],
+      "expected": "deleteDocTabsByUrls_() receives allowedDocId as 2nd arg; createdNewTabUrl cleared only after confirmed Queue write-back"
+    },
+    {
+      "id": "TC-V372-05",
+      "layer": "unit-gas",
+      "target_file": "App_Script/07_BookingMutations.js, App_Script/04_DocService.js",
+      "target_function": "apiStudentUpdateBooking, syncBookingDocTab_",
+      "preconditions": "Student edits procedure and notes",
+      "steps": [{ "action": "call", "fn": "apiStudentUpdateBooking" }],
+      "expected": "procedure and notes are passed to syncBookingDocTab_() with non-destructive NamedRange/context fallback"
+    },
+    {
+      "id": "TC-V372-06",
+      "layer": "unit-gas",
+      "target_file": "App_Script/Footer.html, App_Script/Script_State.html",
+      "target_function": "downloadTextAsFile",
+      "preconditions": "Non-Admin Staff (TA / LabTech, includeAdminUi = false)",
+      "steps": [{ "action": "assert_workspace_state", "sharedScopeDefined": true }],
+      "expected": "downloadTextAsFile() is defined in shared Script_State.html and removed from Admin-only Footer.html"
+    },
+    {
+      "id": "TC-V372-07",
+      "layer": "unit-gas",
+      "target_file": "App_Script/06_Router.js",
+      "target_function": "runNightlySelfAuditCore_",
+      "preconditions": "Flagged audit item contains HTML link",
+      "steps": [{ "action": "call", "fn": "runNightlySelfAuditCore_" }],
+      "expected": "CHAT_NIGHTLY_AUDIT_ALERT passes { escapeHtml: true } and escapes overallStatus/issueSummary"
+    },
+    {
+      "id": "TC-V372-08",
+      "layer": "unit-gas",
+      "target_file": "App_Script/00_Config.js, 04_DocService.js, 05_NotificationService.js, 08_ProjectsDirectory.js",
+      "target_function": "parseEmailList_",
+      "preconditions": "Comma-, semicolon-, and newline-delimited email list",
+      "steps": [{ "action": "call", "fn": "parseEmailList_" }],
+      "expected": "Centralized parseEmailList_() used across Doc sharing, notifications, and Projects directory"
+    },
+    {
+      "id": "TC-V372-09",
+      "layer": "unit-gas",
+      "target_file": "App_Script/06_Router.js",
+      "target_function": "runInternalSheetAuditCore_",
+      "preconditions": "EXPIRED Queue row on OPEN Schedule slot",
+      "steps": [{ "action": "call", "fn": "runInternalSheetAuditCore_" }],
+      "expected": "EXPIRED rows are excluded from active slot checks alongside REJECTED"
+    },
+    {
+      "id": "TC-V372-10",
+      "layer": "unit-gas",
+      "target_file": "App_Script/07_BookingMutations.js",
+      "target_function": "apiProcessTaltDecision, apiUpdateBookingFromLog",
+      "preconditions": "Stale staff payload missing prepBatchId/preparedBy/preparedAt",
+      "steps": [{ "action": "call", "fn": "apiProcessTaltDecision" }, { "action": "call", "fn": "apiUpdateBookingFromLog" }],
+      "expected": "Server re-merges prepBatchId, preparedBy, and preparedAt from existing Queue row"
+    },
+    {
+      "id": "TC-V372B-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js",
+      "target_function": "enqueueOutboxJob_, withScriptLock_",
+      "preconditions": "Lock/Outbox primitives present",
+      "steps": [{ "action": "assert_workspace_state", "outboxPrimitives": true }],
+      "expected": "Outbox enqueue and ScriptLock primitives present for post-commit async work"
+    },
+    {
+      "id": "TC-V372B-02",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js",
+      "target_function": "enqueueOutboxJob_, claimOutboxJobs_, drainOutbox_",
+      "preconditions": "Coalesced DOC_SYNC, concurrent DOC_SYNC, finalize lock timeout",
+      "steps": [{ "action": "call", "fn": "enqueueOutboxJob_" }, { "action": "call", "fn": "claimOutboxJobs_" }],
+      "expected": "Coalesce resets ATTEMPTS to 0; concurrent DOC_SYNC fenced; finalize errors isolated per job"
+    },
+    {
+      "id": "TC-V372B-03",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js",
+      "target_function": "setupTriggers_, drainOutbox, pruneDoneOutboxRows_, reconcileOrphanDocTabs",
+      "preconditions": "Trigger cadence, cache dirty flag, old DONE rows",
+      "steps": [{ "action": "call", "fn": "setupTriggers_" }, { "action": "call", "fn": "drainOutbox" }],
+      "expected": "drainOutbox runs every 5 min, short-circuits idle ticks via OUTBOX_HAS_WORK, prunes DONE > 14 days"
+    },
+    {
+      "id": "TC-V372B-04",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js",
+      "target_function": "validateManualQueueStatusEdit_",
+      "preconditions": "BK-* vs BLK-* entity status check",
+      "steps": [{ "action": "assert_workspace_state", "entityStatusGuard": true }],
+      "expected": "Student bookings cannot become UNAVAILABLE (Lab Class)"
+    },
+    {
+      "id": "TC-V372B-05",
+      "layer": "unit-gas",
+      "target_file": "App_Script/03_InventoryService.js",
+      "target_function": "deductSlotItemsFromMap_, assertItemsCategoryStock_",
+      "preconditions": "Malformed JSON, CLEAPSS diluted liquid vs solid stock, mismatched units",
+      "steps": [{ "action": "call", "fn": "deductSlotItemsFromMap_" }, { "action": "call", "fn": "assertItemsCategoryStock_" }],
+      "expected": "Malformed JSON flagged as CORRUPT_RESERVATION_JSON; diluted liquid vs solid & unit mismatch handled"
+    },
+    {
+      "id": "TC-V372B-06",
+      "layer": "unit-gas",
+      "target_file": "App_Script/07_BookingMutations.js",
+      "target_function": "apiUpdateBookingFromLog, apiBulkManageBookingLogs, verifyAdminGatewayPin_",
+      "preconditions": "Non-Admin TA/LabTech edits log, calls DELETE_FROM_LOGS, fails PIN repeatedly",
+      "steps": [{ "action": "call", "fn": "apiUpdateBookingFromLog" }, { "action": "call", "fn": "apiBulkManageBookingLogs" }],
+      "expected": "No PIN required for log edits; DELETE_FROM_LOGS requires Admin; global lockout isolated from non-Admin"
+    },
+    {
+      "id": "TC-V372B-07",
+      "layer": "unit-gas",
+      "target_file": "App_Script/01_AuthService.js",
+      "target_function": "requireTriggerOrStaffCaller_, sendDailyTaltDigest",
+      "preconditions": "Blank activeEmail without trigger shape; force: true caller",
+      "steps": [{ "action": "call", "fn": "requireTriggerOrStaffCaller_" }, { "action": "call", "fn": "sendDailyTaltDigest" }],
+      "expected": "Fails closed on blank activeEmail without trigger shape; rejects force: true for non-staff/blank caller"
+    },
+    {
+      "id": "TC-V372B-08",
+      "layer": "unit-gas",
+      "target_file": "eslint.config.js, .github/workflows/ci.yml",
+      "target_function": "lint config",
+      "preconditions": "Static CI/ESLint config files",
+      "steps": [{ "action": "assert_workspace_state", "eslintNoUnsanitized": true }],
+      "expected": "eslint-plugin-no-unsanitized enabled and CI runs npm run lint"
+    },
+    {
+      "id": "TC-V372B-09",
+      "layer": "unit-gas",
+      "target_file": "App_Script/02_DatabaseService.js, App_Script/04_DocService.js",
+      "target_function": "hidePastWeekRows, grantSilentDocEditors_",
+      "preconditions": "Contiguous past rows; partial Drive share failure",
+      "steps": [{ "action": "call", "fn": "hidePastWeekRows" }, { "action": "call", "fn": "grantSilentDocEditors_" }],
+      "expected": "hidePastWeekRows batches hideRows(runStart, runCount); grantSilentDocEditors_ returns { ok, granted, failed }"
+    },
+    {
+      "id": "TC-V372C-01",
+      "layer": "unit-gas",
+      "target_file": "App_Script/Styles.html, App_Script/Header.html, App_Script/Script_StaffWorkflows.html, App_Script/DailyView.html, App_Script/RoomBlocker.html, App_Script/MyBookings.html",
+      "target_function": "openChemPrepReceiptModal, nav, input labels",
+      "preconditions": "Static scan of UI HTML/CSS",
+      "steps": [{ "action": "assert_workspace_state", "wcagAA": true }],
+      "expected": "Darkened contrast hex colors, focus-visible pill outlines, semantic <nav> with aria-current, openModalEl on receipt modal, for/aria-label on inputs"
+    },
+    {
+      "id": "TC-V372C-02",
+      "layer": "unit-gas",
+      "target_file": "App_Script/Script_CalendarViews.html, App_Script/Script_BookingForm.html, App_Script/Script_State.html, App_Script/DailyView.html",
+      "target_function": "quickSelectBook, refreshSlotStock, collectEquipRows, collectChemRows, applyRoleUIState",
+      "preconditions": "Static scan of client state JS",
+      "steps": [{ "action": "assert_workspace_state", "clientStateFixes": true }],
+      "expected": "quickSelectBook cancels edit mode, refreshSlotStock uses REFRESH_STOCK_SEQ_, incomplete rows validate, dynamic APP_DATA.rooms print buttons, queued copy when !docUrl"
+    },
+    {
+      "id": "TC-V372C-03",
+      "layer": "unit-gas",
+      "target_file": "App_Script/05_NotificationService.js, App_Script/02_DatabaseService.js, App_Script/00_Config.js, App_Script/99_ProductionReset.js",
+      "target_function": "authorizeGmailAliasOnce, menuRestructureSheets, createConfigSheetIfMissing_, resetProductionDatabase",
+      "preconditions": "Static scan of Admin/reset handlers",
+      "steps": [{ "action": "assert_workspace_state", "adminHygiene": true }],
+      "expected": "Admin-only alias check returns masked status, menu handlers lock and require Admin, Config does not seed SUPERADMIN_EMAIL, reset omits email and re-sanitizes preserved rows"
+    },
+    {
+      "id": "TC-V372C-04",
+      "layer": "unit-gas",
+      "target_file": "App_Script/04_DocService.js, App_Script/00_Config.js, App_Script/06_Router.js, App_Script/05_NotificationService.js, App_Script/07_BookingMutations.js",
+      "target_function": "addRangeOnMatchedToken_, appendBookingTabToProjectDoc_, setUserTutorialStatus_, invalidateAllAppCaches_, sendDailyTaltDigest, apiSaveBookingTemplate",
+      "preconditions": "Static scan of Doc/Cache/Digest/Template logic",
+      "steps": [{ "action": "assert_workspace_state", "reliabilityFixes": true }],
+      "expected": "lastIndexOf offset loop, templateDoc finally close, TUT_CACHE_EPOCH salt, best-effort cache put, digest skips past-dated PENDING, 10-template cap"
+    },
+    {
+      "id": "TC-V372C-05",
+      "layer": "unit-gas",
+      "target_file": "docs/RUNBOOK.md, App_Script/00_Config.js, App_Script/Footer.html, package.json",
+      "target_function": "APP_VERSION, runbook",
+      "preconditions": "Static scan of docs and version files",
+      "steps": [{ "action": "assert_workspace_state", "version": "v3.7.2c" }],
+      "expected": "RUNBOOK updated with menuInstallManagedTriggers, 00_Config.js, Owner Transfer, @HEAD warning, Node >=20 <23; APP_VERSION synced to v3.7.2c"
     }
   ]
 }

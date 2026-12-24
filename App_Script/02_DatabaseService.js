@@ -377,17 +377,26 @@ function generateBookingId_(existingIdsSet) {
  * @param {Function} fn
  * @returns {*}
  */
+var SCRIPT_LOCK_DEPTH_ = 0;
+
 function withScriptLock_(timeoutMs, fn) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(timeoutMs)) {
+  const isOuter = SCRIPT_LOCK_DEPTH_ === 0;
+  if (isOuter && !lock.tryLock(timeoutMs)) {
     throw new Error('LOCK_TIMEOUT: Server busy processing another booking request, please retry.');
   }
+  SCRIPT_LOCK_DEPTH_++;
   try {
     const result = fn();
-    SpreadsheetApp.flush();
+    if (isOuter) {
+      SpreadsheetApp.flush();
+    }
     return result;
   } finally {
-    lock.releaseLock();
+    SCRIPT_LOCK_DEPTH_--;
+    if (isOuter) {
+      lock.releaseLock();
+    }
   }
 }
 
@@ -955,6 +964,13 @@ function verifyAdminGatewayPin_(pin, optActorEmail) {
   const actorEmail = String(optActorEmail || getActiveUserEmailOrThrow_()).toLowerCase().trim();
   const expectedPin = getScriptProp_('ADMIN_GATEWAY_PIN');
   const submitted = String(pin || '').trim();
+  let isAdminCaller = false;
+  try {
+    const roleInfo = resolveUserRoleAndSupervisors_(actorEmail);
+    isAdminCaller = Boolean(roleInfo && roleInfo.isAdmin);
+  } catch (roleErr) {
+    isAdminCaller = false;
+  }
 
   const checkResult = withScriptLock_(5000, () => {
     const cache = CacheService.getScriptCache();
@@ -963,27 +979,30 @@ function verifyAdminGatewayPin_(pin, optActorEmail) {
     const globalFailKey = 'ADMIN_PIN_FAILS_GLOBAL';
     const globalLockKey = 'ADMIN_PIN_LOCK_GLOBAL';
 
-    if (cache.get(lockKey) || cache.get(globalLockKey)) {
-      const reason = cache.get(globalLockKey)
-        ? 'Blocked during global 15-minute lockout window'
-        : 'Blocked during 15-minute lockout window';
-      return { ok: false, outcome: 'RATE_LIMITED', detail: reason };
+    if (cache.get(lockKey)) {
+      return { ok: false, outcome: 'RATE_LIMITED', detail: 'Blocked during 15-minute lockout window' };
+    }
+    if (isAdminCaller && cache.get(globalLockKey)) {
+      return { ok: false, outcome: 'RATE_LIMITED', detail: 'Blocked during global 15-minute lockout window' };
     }
 
     if (!submitted || submitted !== expectedPin) {
       const fails = (Number(cache.get(failKey)) || 0) + 1;
-      const globalFails = (Number(cache.get(globalFailKey)) || 0) + 1;
       cache.put(failKey, String(fails), ADMIN_PIN_LOCKOUT_SECONDS_);
-      cache.put(globalFailKey, String(globalFails), ADMIN_PIN_LOCKOUT_SECONDS_);
 
       let detail = `Failed attempt ${fails}/${ADMIN_PIN_MAX_FAILS_}`;
       if (fails >= ADMIN_PIN_MAX_FAILS_) {
         cache.put(lockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
         detail = `Locked out after ${fails} failed attempts`;
       }
-      if (globalFails >= ADMIN_PIN_GLOBAL_MAX_FAILS_) {
-        cache.put(globalLockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
-        detail = `Global lockout triggered after ${globalFails} failed attempts`;
+      // B-06: Only Admin callers contribute to the global lockout counter to prevent non-Admin DoS
+      if (isAdminCaller) {
+        const globalFails = (Number(cache.get(globalFailKey)) || 0) + 1;
+        cache.put(globalFailKey, String(globalFails), ADMIN_PIN_LOCKOUT_SECONDS_);
+        if (globalFails >= ADMIN_PIN_GLOBAL_MAX_FAILS_) {
+          cache.put(globalLockKey, '1', ADMIN_PIN_LOCKOUT_SECONDS_);
+          detail = `Global lockout triggered after ${globalFails} failed attempts`;
+        }
       }
       return { ok: false, outcome: 'FAILURE', detail: detail };
     }
@@ -1253,42 +1272,35 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
 
   rebuildScheduleSlotRow_(dateStr, period);
 
-  // Two-way update of Status, Assigned Room, Supervisor, TALT Comments, Item Approval/Remarks & Clarification Log in 1 Doc open
-  try {
-    if (docUrl) {
-      const syncOpts = {
+  // B-01/B-02: Enqueue Doc sync, Email, and Chat as distinct Outbox jobs under lock.
+  // Never execute Docs/Gmail/Chat I/O synchronously while holding ScriptLock.
+  const isBlkRow = String(bookingId || '').startsWith('BLK-');
+  const revStamp = String(parsedRec.revision || parsedRec.updatedAt || Date.now());
+  if (docUrl && !isBlkRow) {
+    try {
+      queueSheet.getRange(row, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+      enqueueOutboxJob_(backendSS, {
+        jobType: 'DOC_SYNC',
         bookingId: bookingId,
-        reviewUpdates: {
+        dedupeKey: `DOC_SYNC|${bookingId}|${status}|${revStamp}`,
+        payload: {
           status: status,
-          labRoom: labRoom,
-          supervisor: supervisor,
-          feedback: feedback,
-          prevStatus: prevSnapshot && prevSnapshot.status,
-          prevRoom: prevSnapshot && prevSnapshot.labRoom,
-          prevSupervisor: prevSnapshot && prevSnapshot.supervisor,
-          prevFeedback: prevSnapshot && prevSnapshot.feedback
+          prevSnapshot: prevSnapshot || null,
+          syncItems: Boolean(docSyncExtra && docSyncExtra.syncItems),
+          syncClarifications: Boolean((docSyncExtra && docSyncExtra.syncClarifications) || (parsedRec.clarificationLog && parsedRec.clarificationLog.length > 0))
         }
-      };
-      if (docSyncExtra && docSyncExtra.syncItems) {
-        syncOpts.equipment = parsedRec.equipment;
-        syncOpts.chemicals = parsedRec.chemicals;
-      }
-      if ((docSyncExtra && docSyncExtra.syncClarifications) || parsedRec.clarificationLog.length > 0) {
-        syncOpts.clarRounds = parsedRec.clarificationLog;
-      }
-      syncBookingDocTab_(docUrl, syncOpts);
-      if (!String(bookingId || '').startsWith('BLK-')) {
-        queueSheet.getRange(row, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
-      }
-    }
-  } catch (docSyncErr) {
-    Logger.log('[DatabaseService] Doc review sync warning: ' + docSyncErr.message);
-    if (!String(bookingId || '').startsWith('BLK-')) {
-      try { queueSheet.getRange(row, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
+      });
+    } catch (enqDocErr) {
+      Logger.log('[DatabaseService] DOC_SYNC enqueue warning: ' + enqDocErr.message);
     }
   }
 
   const reviewer = actorEmail || getTriggerActorEmail_() || 'Lab Staff';
+  const actionTimestamp = (docSyncExtra && docSyncExtra.actionTimestamp) || '';
+  const prepAssignee = (docSyncExtra && docSyncExtra.prepAssignee) || '';
+  const cancelledByStudent = Boolean(docSyncExtra && docSyncExtra.cancelledByStudent);
+  const clarificationItems = (docSyncExtra && docSyncExtra.clarificationItems) || null;
+
   appendAuditLogRow_(backendSS, reviewer, {
     bookingId: bookingId,
     dateStr: dateStr,
@@ -1297,35 +1309,47 @@ function finalizeBookingStatusChange_(backendSS, queueSheet, row, status, actorE
     actionLabel: status,
     labRoom: labRoom,
     supervisor: supervisor,
-    prepAssignee: (docSyncExtra && docSyncExtra.prepAssignee) || '',
-    actionTimestamp: (docSyncExtra && docSyncExtra.actionTimestamp) || '',
+    prepAssignee: prepAssignee,
+    actionTimestamp: actionTimestamp,
     feedback: feedback,
     docUrl: docUrl,
     tabTitle: tabTitle
   });
   SpreadsheetApp.flush();
 
-  dispatchBookingDecisionNotification_({
-    status: status,
-    bookingId: bookingId,
-    tabTitle: tabTitle,
-    dateStr: dateStr,
-    period: period,
-    projectName: projectName,
-    members: parsedRec.members,
-    labRoom: labRoom,
-    supervisor: supervisor,
-    prepAssignee: (docSyncExtra && docSyncExtra.prepAssignee) || '',
-    actionTimestamp: (docSyncExtra && docSyncExtra.actionTimestamp) || '',
-    feedback: feedback,
-    docUrl: docUrl,
-    memberEmails: memberEmails,
-    equipment: parsedRec.equipment,
-    chemicals: parsedRec.chemicals,
-    clarificationItems: (docSyncExtra && docSyncExtra.clarificationItems) || null,
-    cancelledByStudent: Boolean(docSyncExtra && docSyncExtra.cancelledByStudent),
-    actorEmail: reviewer
-  });
+  if (bookingId) {
+    try {
+      enqueueOutboxJob_(backendSS, {
+        jobType: 'NOTIFY_DECISION',
+        bookingId: bookingId,
+        dedupeKey: `NOTIFY_DECISION|${bookingId}|${status}|${cancelledByStudent ? 'CANCEL' : 'STAFF'}|${revStamp}`,
+        payload: {
+          status: status,
+          prepAssignee: prepAssignee,
+          actionTimestamp: actionTimestamp,
+          clarificationItems: clarificationItems,
+          cancelledByStudent: cancelledByStudent,
+          actorEmail: reviewer,
+          skipChat: true
+        }
+      });
+      enqueueOutboxJob_(backendSS, {
+        jobType: 'CHAT_DECISION',
+        bookingId: bookingId,
+        dedupeKey: `CHAT_DECISION|${bookingId}|${status}|${cancelledByStudent ? 'CANCEL' : 'STAFF'}|${revStamp}`,
+        payload: {
+          status: status,
+          prepAssignee: prepAssignee,
+          actionTimestamp: actionTimestamp,
+          clarificationItems: clarificationItems,
+          cancelledByStudent: cancelledByStudent,
+          actorEmail: reviewer
+        }
+      });
+    } catch (enqNotifErr) {
+      Logger.log('[DatabaseService] Decision notification enqueue warning: ' + enqNotifErr.message);
+    }
+  }
 }
 
 /**
@@ -1355,7 +1379,7 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
   });
   if (candidateIds.length === 0) return 0;
 
-  return withScriptLock_(15000, () => {
+  const expiredCount = withScriptLock_(15000, () => {
     const liveLastRow = queueSheet.getLastRow();
     if (liveLastRow < 2) return 0;
     const liveWidth = getQueueReadWidth_(queueSheet);
@@ -1382,23 +1406,23 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
       rebuildScheduleSlotRow_(rec.date, rec.period);
       if (rec.docUrl) {
         try {
-          syncBookingDocTab_(rec.docUrl, {
+          queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:PENDING');
+          enqueueOutboxJob_(ss, {
+            jobType: 'DOC_SYNC',
             bookingId: rec.bookingId,
-            reviewUpdates: {
+            dedupeKey: `DOC_SYNC|${rec.bookingId}|EXPIRED|${today}`,
+            payload: {
               status: 'EXPIRED',
-              labRoom: rec.labRoom,
-              supervisor: rec.supervisor,
-              feedback: nextFeedback,
-              prevStatus: 'NEEDS CLARIFICATION',
-              prevRoom: rec.labRoom,
-              prevSupervisor: rec.supervisor,
-              prevFeedback: rec.feedback
+              prevSnapshot: {
+                status: 'NEEDS CLARIFICATION',
+                labRoom: rec.labRoom,
+                supervisor: rec.supervisor,
+                feedback: rec.feedback
+              }
             }
           });
-          queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:OK');
-        } catch (docErr) {
-          Logger.log('[DatabaseService] EXPIRED Doc sync warning: ' + docErr.message);
-          try { queueSheet.getRange(rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue('DOC:FAILED'); } catch (syncCellErr) {}
+        } catch (enqErr) {
+          Logger.log('[DatabaseService] EXPIRED DOC_SYNC enqueue warning: ' + enqErr.message);
         }
       }
       appendAuditLogRow_(ss, 'System Auto-Expire', {
@@ -1418,6 +1442,11 @@ function expireStaleClarificationRows_(backendSS, todayStr) {
     if (expiredCount > 0) SpreadsheetApp.flush();
     return expiredCount;
   });
+
+  if (expiredCount > 0 && typeof drainOutbox_ === 'function') {
+    try { drainOutbox_(10); } catch (drainErr) { Logger.log('[DatabaseService] EXPIRED drain warning: ' + drainErr.message); }
+  }
+  return expiredCount;
 }
 
 /**
@@ -1447,7 +1476,7 @@ function setupTriggers_() {
   ScriptApp.newTrigger('onBackendEdit').forSpreadsheet(backendSS).onEdit().create();
   ScriptApp.newTrigger('hidePastWeekRows').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(8).create();
   ScriptApp.newTrigger('sendDailyTaltDigest').timeBased().everyDays(1).atHour(6).nearMinute(45).create();
-  ScriptApp.newTrigger('drainOutbox').timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger('drainOutbox').timeBased().everyMinutes(5).create();
   ScriptApp.newTrigger('reconcileOrphanDocTabs').timeBased().everyDays(1).atHour(2).create();
   ScriptApp.newTrigger('runNightlySelfAudit').timeBased().everyDays(1).atHour(3).create();
 }
@@ -1546,8 +1575,13 @@ function onBackendEdit(e) {
             try {
               validateManualQueueStatusEdit_(sheet, r, parsedRec, '');
             } catch (valErr) {
-              sheet.getRange(r, QUEUE_COL.COL.APPROVAL_STATUS).setValue('PENDING');
-              Logger.log('[onBackendEdit] Reverted invalid multi-row status paste on row ' + r + ': ' + valErr.message);
+              const isBlkRow = String(parsedRec.bookingId || '').startsWith('BLK-');
+              const revertVal = isBlkRow ? 'UNAVAILABLE (Lab Class)' : 'PENDING';
+              sheet.getRange(r, QUEUE_COL.COL.APPROVAL_STATUS).setValue(revertVal);
+              if (parsedRec.date && parsedRec.period) {
+                rebuildScheduleSlotRow_(parsedRec.date, parsedRec.period);
+              }
+              Logger.log('[onBackendEdit] Reverted invalid multi-row status paste on row ' + r + ' to ' + revertVal + ': ' + valErr.message);
             }
           }
           SpreadsheetApp.flush();
@@ -1615,8 +1649,8 @@ function onBackendEdit(e) {
 /**
  * Saturday Schedule Hygiene
  */
-function hidePastWeekRows() {
-  requireTriggerOrStaffCaller_();
+function hidePastWeekRows(e) {
+  requireTriggerOrStaffCaller_(e);
   const studentSS = getStudentSS_();
   const schedSheet = studentSS.getSheetByName('Schedule');
   if (!schedSheet) return;
@@ -1624,11 +1658,21 @@ function hidePastWeekRows() {
   const data = schedSheet.getDataRange().getValues();
   const todayStr = Utilities.formatDate(new Date(), ECOSYSTEM_CONFIG.TIMEZONE, 'yyyy-MM-dd');
 
+  let runStart = -1;
+  let runCount = 0;
   for (let i = 1; i < data.length; i++) {
     const d = formatCellDateIso_(data[i][0]);
     if (d && d < todayStr) {
-      schedSheet.hideRows(i + 1);
+      if (runStart < 0) runStart = i + 1;
+      runCount++;
+    } else if (runCount > 0) {
+      schedSheet.hideRows(runStart, runCount);
+      runStart = -1;
+      runCount = 0;
     }
+  }
+  if (runCount > 0) {
+    schedSheet.hideRows(runStart, runCount);
   }
 }
 
@@ -2025,8 +2069,10 @@ function restructureSheetsSchema_() {
 }
 
 function menuRestructureSheets() {
-  requireStaffAccess_();
-  const res = restructureSheetsSchema_();
+  requireAdminAccess_();
+  const res = typeof withScriptLock_ === 'function'
+    ? withScriptLock_(15000, function() { return restructureSheetsSchema_(); })
+    : restructureSheetsSchema_();
   SpreadsheetApp.getUi().alert(
     `✅ Sheets restructured cleanly:\n` +
     `• Queue & Logs headers migrated to Booking Tab URL + Booking Tab\n` +
@@ -2132,11 +2178,13 @@ function enqueueOutboxJob_(backendSS, jobSpec) {
       if (jobType === 'DOC_SYNC' && rType === 'DOC_SYNC' && rBookingId === bookingId && (rStatus === 'PENDING' || rStatus === 'FAILED')) {
         const rowNum = i + 2;
         sheet.getRange(rowNum, OUTBOX_COL.COL.STATUS).setValue('PENDING');
+        sheet.getRange(rowNum, OUTBOX_COL.COL.ATTEMPTS).setValue(0);
         sheet.getRange(rowNum, OUTBOX_COL.COL.NEXT_ATTEMPT_AT).setValue(nowIso);
         sheet.getRange(rowNum, OUTBOX_COL.COL.LAST_ERROR).setValue('');
         if (payloadJson) {
           sheet.getRange(rowNum, OUTBOX_COL.COL.PAYLOAD_JSON).setValue(payloadJson);
         }
+        try { CacheService.getScriptCache().put('OUTBOX_HAS_WORK', '1', 21600); } catch (cacheErr) {}
         return { jobId: rJobId, coalesced: true };
       }
     }
@@ -2157,6 +2205,7 @@ function enqueueOutboxJob_(backendSS, jobSpec) {
     '',
     payloadJson
   ]);
+  try { CacheService.getScriptCache().put('OUTBOX_HAS_WORK', '1', 21600); } catch (cacheErr) {}
   return { jobId: jobId };
 }
 
@@ -2197,12 +2246,18 @@ function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
 
   const readCols = Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH);
   const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, readCols).getValues();
+  const activeDocSyncBookings = new Set();
   const eligible = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const status = String(r[OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
+    const rBookingId = String(r[OUTBOX_COL.IDX.BOOKING_ID] || '').trim();
+    const rJobType = String(r[OUTBOX_COL.IDX.JOB_TYPE] || '').trim().toUpperCase();
     const nextAtMs = parseOutboxIsoMs_(r[OUTBOX_COL.IDX.NEXT_ATTEMPT_AT]);
     const leaseMs = parseOutboxIsoMs_(r[OUTBOX_COL.IDX.LEASE_UNTIL]);
+    if (status === 'RUNNING' && rJobType === 'DOC_SYNC' && rBookingId && Number.isFinite(leaseMs) && leaseMs >= now) {
+      activeDocSyncBookings.add(rBookingId);
+    }
     const isDue = status === 'PENDING' ||
       (status === 'FAILED' && (!Number.isFinite(nextAtMs) || nextAtMs <= now)) ||
       (status === 'RUNNING' && (!Number.isFinite(leaseMs) || leaseMs <= 0 || leaseMs < now));
@@ -2210,8 +2265,8 @@ function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
     eligible.push({
       rowNum: i + 2,
       jobId: String(r[OUTBOX_COL.IDX.JOB_ID] || '').trim(),
-      bookingId: String(r[OUTBOX_COL.IDX.BOOKING_ID] || '').trim(),
-      jobType: String(r[OUTBOX_COL.IDX.JOB_TYPE] || '').trim().toUpperCase(),
+      bookingId: rBookingId,
+      jobType: rJobType,
       dedupeKey: String(r[OUTBOX_COL.IDX.DEDUPE_KEY] || '').trim(),
       attempts: Number(r[OUTBOX_COL.IDX.ATTEMPTS] || 0),
       payloadJson: String(r[OUTBOX_COL.IDX.PAYLOAD_JSON] || '').trim()
@@ -2236,11 +2291,18 @@ function claimOutboxJobs_(backendSS, maxJobs, nowMs) {
       sheet.getRange(job.rowNum, OUTBOX_COL.COL.DONE_AT).setValue(nowIso);
       continue;
     }
+    // B-02: Prevent concurrent DOC_SYNC workers from overwriting newer state for the same bookingId
+    if (job.jobType === 'DOC_SYNC' && job.bookingId && activeDocSyncBookings.has(job.bookingId)) {
+      continue;
+    }
     if (claimed.length >= limit) break;
     const nextAttempts = job.attempts + 1;
     sheet.getRange(job.rowNum, OUTBOX_COL.COL.STATUS).setValue('RUNNING');
     sheet.getRange(job.rowNum, OUTBOX_COL.COL.ATTEMPTS).setValue(nextAttempts);
     sheet.getRange(job.rowNum, OUTBOX_COL.COL.LEASE_UNTIL).setValue(leaseIso);
+    if (job.jobType === 'DOC_SYNC' && job.bookingId) {
+      activeDocSyncBookings.add(job.bookingId);
+    }
     claimed.push(Object.assign({}, job, { attempts: nextAttempts }));
   }
 
@@ -2417,10 +2479,15 @@ function executeOutboxJob_(job) {
       });
       const deepLinkedDocUrl = typeof docResult === 'string' ? docResult : String(docResult.docUrl || '').trim();
       const tabTitle = typeof docResult === 'string' ? formatBookingTabTitle_(rec.date, rec.period) : String(docResult.tabTitle || rec.tabTitle || '').trim();
+      const parsedCreated = (typeof extractDocAndTabIdFromUrl_ === 'function')
+        ? extractDocAndTabIdFromUrl_(deepLinkedDocUrl || baseDocUrl)
+        : { docId: '' };
+      const allowedDocId = String(parsedCreated.docId || '').trim();
       if (deepLinkedDocUrl && !(docResult && docResult.reused)) {
         createdNewTabUrl = deepLinkedDocUrl;
       }
       let freshAfterCreate = null;
+      let queueUpdated = false;
       withScriptLock_(10000, () => {
         const fresh = findQueueRowByBookingId_(backendSS.getSheetByName('Queue'), rec.bookingId);
         if (fresh) {
@@ -2430,12 +2497,23 @@ function executeOutboxJob_(job) {
           qSheet.getRange(fresh.rowNum, QUEUE_COL.COL.SYNC_STATUS).setValue(deepLinkedDocUrl ? 'DOC:OK' : 'DOC:FAILED');
           SpreadsheetApp.flush();
           freshAfterCreate = fresh;
+          queueUpdated = true;
         }
       });
+      if (!queueUpdated) {
+        throw new Error(`OUTBOX_BOOKING_NOT_FOUND: Booking ${rec.bookingId} disappeared before Queue write-back.`);
+      }
       // Queue write-back succeeded; clear orphan cleanup tracker so the linked tab is preserved.
       createdNewTabUrl = '';
-      // If staff reviewed/changed status before DOC_CREATE finished, immediately sync review fields onto the new tab
-      if (deepLinkedDocUrl && freshAfterCreate && freshAfterCreate.status && freshAfterCreate.status !== 'PENDING') {
+      // If staff reviewed/changed status OR booking was edited (updatedAt changed) while DOC_CREATE was in-flight,
+      // immediately re-sync fresh post-edit data onto the newly created tab so it never locks in stale pre-edit state.
+      const editedInFlight = Boolean(
+        freshAfterCreate &&
+        rec.updatedAt &&
+        freshAfterCreate.updatedAt &&
+        String(freshAfterCreate.updatedAt) !== String(rec.updatedAt)
+      );
+      if (deepLinkedDocUrl && freshAfterCreate && ((freshAfterCreate.status && freshAfterCreate.status !== 'PENDING') || editedInFlight)) {
         syncBookingDocTab_(deepLinkedDocUrl, {
           bookingId: freshAfterCreate.bookingId,
           requireTabId: true,
@@ -2447,6 +2525,8 @@ function executeOutboxJob_(job) {
           },
           equipment: freshAfterCreate.equipment,
           chemicals: freshAfterCreate.chemicals,
+          procedure: freshAfterCreate.procedure,
+          notes: freshAfterCreate.notes,
           clarRounds: freshAfterCreate.clarificationLog,
           wasteDisposal: freshAfterCreate.wasteDisposal,
           riskAssessment: freshAfterCreate.riskAssessment
@@ -2455,7 +2535,10 @@ function executeOutboxJob_(job) {
     } catch (docErr) {
       if (createdNewTabUrl && typeof deleteDocTabsByUrls_ === 'function') {
         try {
-          deleteDocTabsByUrls_([createdNewTabUrl]);
+          const parsedCleanup = (typeof extractDocAndTabIdFromUrl_ === 'function')
+            ? extractDocAndTabIdFromUrl_(createdNewTabUrl)
+            : { docId: '' };
+          deleteDocTabsByUrls_([createdNewTabUrl], parsedCleanup.docId || '');
         } catch (cleanupErr) {
           Logger.log('[Outbox] Orphan Doc tab cleanup warning: ' + cleanupErr.message);
         }
@@ -2546,16 +2629,21 @@ function executeOutboxJob_(job) {
         dateStr: rec.date,
         period: rec.period,
         tabTitle: rec.tabTitle,
-        status: rec.status,
+        status: jobPayload.status || rec.status,
         labRoom: rec.labRoom,
         supervisor: rec.supervisor,
+        prepAssignee: jobPayload.prepAssignee || '',
+        actionTimestamp: jobPayload.actionTimestamp || '',
         feedback: rec.feedback,
         docUrl: rec.docUrl,
         equipment: rec.equipment,
         chemicals: rec.chemicals,
-        clarificationItems: (rec.clarificationLog && rec.clarificationLog.length > 0)
+        clarificationItems: jobPayload.clarificationItems || ((rec.clarificationLog && rec.clarificationLog.length > 0)
           ? rec.clarificationLog[rec.clarificationLog.length - 1].items
-          : [],
+          : []),
+        cancelledByStudent: Boolean(jobPayload.cancelledByStudent),
+        actorEmail: jobPayload.actorEmail || '',
+        skipChat: true,
         throwOnError: true
       });
     } else if (jobType === 'NOTIFY_CLARIFY') {
@@ -2574,6 +2662,7 @@ function executeOutboxJob_(job) {
         clarificationNote: latestRound.generalAnswer || '',
         itemAnswers: latestRound.answers || [],
         docUrl: rec.docUrl,
+        skipChat: true,
         throwOnError: true
       });
     } else if (jobType === 'NOTIFY_DIFF') {
@@ -2597,6 +2686,9 @@ function executeOutboxJob_(job) {
         equipment: rec.equipment,
         chemicals: rec.chemicals,
         changes: structuredChanges,
+        editedBy: jobPayload.editedBy || '',
+        actorEmail: jobPayload.actorEmail || '',
+        skipChat: true,
         throwOnError: true
       });
     }
@@ -2642,6 +2734,52 @@ function executeOutboxJob_(job) {
     return;
   }
 
+  if (jobType === 'CHAT_DECISION') {
+    const cfg = getConfigMap_();
+    const spaceKey = jobPayload.cancelledByStudent ? 'CANCELLED' : (jobPayload.status || rec.status);
+    sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_(spaceKey, {
+      bookingId: rec.bookingId,
+      tabTitle: rec.tabTitle,
+      dateStr: rec.date,
+      period: rec.period,
+      projectName: rec.projectName,
+      members: rec.members,
+      labRoom: rec.labRoom,
+      supervisor: rec.supervisor,
+      prepAssignee: jobPayload.prepAssignee || '',
+      actionTimestamp: jobPayload.actionTimestamp || '',
+      feedback: rec.feedback,
+      docUrl: rec.docUrl,
+      equipment: rec.equipment,
+      chemicals: rec.chemicals,
+      clarificationItems: jobPayload.clarificationItems || null,
+      cancelledByStudent: Boolean(jobPayload.cancelledByStudent),
+      actorEmail: jobPayload.actorEmail || ''
+    }, cfg), cfg);
+    return;
+  }
+
+  if (jobType === 'CHAT_CLARIFY') {
+    const latestRound = (rec.clarificationLog && rec.clarificationLog.length > 0)
+      ? rec.clarificationLog[rec.clarificationLog.length - 1]
+      : {};
+    const cfg = getConfigMap_();
+    sendTaltGoogleChatCard_(buildSpaceStatusCardOpts_('CLARIFY_ANSWERED', {
+      bookingId: rec.bookingId,
+      tabTitle: rec.tabTitle,
+      dateStr: rec.date,
+      period: rec.period,
+      projectName: rec.projectName,
+      members: rec.members,
+      supervisor: rec.supervisor,
+      actorEmail: latestRound.answeredBy || '',
+      clarificationNote: latestRound.generalAnswer || '',
+      itemAnswers: latestRound.answers || [],
+      docUrl: rec.docUrl
+    }, cfg), cfg);
+    return;
+  }
+
   if (jobType === 'CHAT_DIFF') {
     const structuredChanges = Array.isArray(jobPayload.changes) && jobPayload.changes.length > 0
       ? jobPayload.changes
@@ -2659,6 +2797,8 @@ function executeOutboxJob_(job) {
       changes: structuredChanges,
       equipment: rec.equipment,
       chemicals: rec.chemicals,
+      editedBy: jobPayload.editedBy || '',
+      actorEmail: jobPayload.actorEmail || '',
       throwOnError: true,
       skipIfUnconfigured: true
     });
@@ -2692,7 +2832,14 @@ function drainOutbox_(maxJobs) {
       Logger.log(`[Outbox] Job ${job.jobId} (${job.jobType} ${job.bookingId}) failed attempt ${job.attempts}: ${outcome.error}`);
     }
 
-    const fin = withScriptLock_(10000, () => finalizeOutboxJob_(backendSS, job, outcome, Date.now()));
+    let fin = null;
+    try {
+      fin = withScriptLock_(10000, () => finalizeOutboxJob_(backendSS, job, outcome, Date.now()));
+    } catch (finErr) {
+      Logger.log(`[Outbox] Finalize lock/write failed for job ${job.jobId}: ${finErr && finErr.message ? finErr.message : finErr}`);
+      summary.failed++;
+      continue;
+    }
     summary.processed++;
     if (fin.status === 'DONE') summary.done++;
     else if (fin.status === 'DEAD') {
@@ -2704,14 +2851,18 @@ function drainOutbox_(maxJobs) {
       summary.failed++;
     }
   }
+  if (claimed.length === 0) {
+    try { CacheService.getScriptCache().remove('OUTBOX_HAS_WORK'); } catch (cacheErr) {}
+  }
   return summary;
 }
 
 /**
- * 1-minute managed trigger entrypoint: clamps batch size <= 10, ignores non-numeric trigger objects,
+ * 5-minute managed trigger entrypoint: clamps batch size <= 10, ignores non-numeric trigger objects,
+ * short-circuits idle ticks when OUTBOX_HAS_WORK cache flag is absent,
  * and enforces a 30s ScriptCache throttle against browser console spam.
  * @param {number} [maxJobs=10]
- * @returns {{ processed: number, done: number, failed: number, dead: number, throttled?: boolean }}
+ * @returns {{ processed: number, done: number, failed: number, dead: number, throttled?: boolean, idle?: boolean }}
  */
 function drainOutbox(maxJobs) {
   requireTriggerOrStaffCaller_();
@@ -2725,15 +2876,45 @@ function drainOutbox(maxJobs) {
       return { processed: 0, done: 0, failed: 0, dead: 0, throttled: true };
     }
     if (cache) cache.put(throttleKey, '1', 30);
+    if (cache && !cache.get('OUTBOX_HAS_WORK')) {
+      return { processed: 0, done: 0, failed: 0, dead: 0, idle: true };
+    }
   } catch (e) {}
   return drainOutbox_(safeMax);
+}
+
+/**
+ * Prunes DONE Outbox rows older than maxAgeDays (default 14 days).
+ * Preserves recent DONE, PENDING, FAILED, RUNNING, and DEAD rows.
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} backendSS
+ * @param {number} [maxAgeDays=14]
+ * @returns {number} count of pruned rows
+ */
+function pruneDoneOutboxRows_(backendSS, maxAgeDays) {
+  const sheet = ensureOutboxSheet_(backendSS);
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  const cutoffMs = Date.now() - Math.max(1, Number(maxAgeDays) || 14) * 24 * 60 * 60 * 1000;
+  const readCols = Math.min(sheet.getLastColumn() || OUTBOX_COL.WIDTH, OUTBOX_COL.WIDTH);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, readCols).getValues();
+  let pruned = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const status = String(rows[i][OUTBOX_COL.IDX.STATUS] || '').trim().toUpperCase();
+    if (status !== 'DONE') continue;
+    const doneMs = parseOutboxIsoMs_(rows[i][OUTBOX_COL.IDX.DONE_AT]) || parseOutboxIsoMs_(rows[i][OUTBOX_COL.IDX.CREATED_AT]);
+    if (Number.isFinite(doneMs) && doneMs > 0 && doneMs < cutoffMs) {
+      sheet.deleteRow(i + 2);
+      pruned++;
+    }
+  }
+  return pruned;
 }
 
 /**
  * Nightly orphan-tab / failed-sync reconciliation job (registered in setupTriggers_).
  * Ignores untrusted external arguments, enforces caller guard & 30s ScriptCache throttle.
  * Re-enqueues DOC_CREATE or DOC_SYNC for active bookings stuck in DOC:FAILED / stale DOC:PENDING / missing tab.
- * @returns {{ scanned: number, requeued: number, throttled?: boolean }}
+ * Also prunes DONE Outbox rows older than 14 days.
+ * @returns {{ scanned: number, requeued: number, pruned?: number, throttled?: boolean }}
  */
 function reconcileOrphanDocTabs() {
   requireTriggerOrStaffCaller_();
@@ -2746,8 +2927,14 @@ function reconcileOrphanDocTabs() {
     if (cache) cache.put(throttleKey, '1', 30);
   } catch (e) {}
   const backendSS = getBackendSS_();
+  let pruned = 0;
+  try {
+    pruned = withScriptLock_(10000, () => pruneDoneOutboxRows_(backendSS, 14));
+  } catch (pruneErr) {
+    Logger.log('[reconcileOrphanDocTabs] Outbox prune warning: ' + (pruneErr && pruneErr.message ? pruneErr.message : pruneErr));
+  }
   const queueSheet = backendSS.getSheetByName('Queue');
-  if (!queueSheet || queueSheet.getLastRow() < 2) return { scanned: 0, requeued: 0 };
+  if (!queueSheet || queueSheet.getLastRow() < 2) return { scanned: 0, requeued: 0, pruned: pruned };
 
   const staleThresholdMs = Date.now() - 10 * 60 * 1000;
   let scanned = 0;

@@ -444,7 +444,7 @@ test('TC-V360-A11Y1', 'HTML lang, modal role="dialog"/aria-modal, role="tablist"
   const roomBlockerHtml = fs.readFileSync(path.join(APP_SCRIPT_DIR, 'RoomBlocker.html'), 'utf8');
 
   assert(/<html\s+lang="en"/i.test(indexHtml), 'Index.html must declare <html lang="en">');
-  assert(headerHtml.includes('role="tablist"'), 'Header.html tabs must use role="tablist"');
+  assert(headerHtml.includes('<nav class="tabs" aria-label="Portal Navigation"'), 'Header.html grouped nav must use semantic <nav>');
   assert(headerHtml.includes('aria-selected="true"'), 'Header.html active tab must set aria-selected="true"');
   assert(!roomBlockerHtml.includes('href="#bookedLabClassesSection"'), 'RoomBlocker.html must replace #bookedLabClassesSection anchor with scrollIntoView()');
   assert(!/bilingual|toggleLanguage|langToggle/i.test(headerHtml + indexHtml), 'Bilingual TH/EN toggle must NOT be added');

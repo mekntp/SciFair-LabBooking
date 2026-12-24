@@ -352,7 +352,7 @@ function requireBookableAccess_() {
  * domain AND Staff/Admin role (throws AUTH_DENIED for Students/Observers/unauthorized domain users).
  * @returns {{ isTrigger: boolean, actorEmail: string, isStaff: boolean }}
  */
-function requireTriggerOrStaffCaller_() {
+function requireTriggerOrStaffCaller_(eventObj) {
   let activeEmail = '';
   let effectiveEmail = '';
   try {
@@ -364,9 +364,23 @@ function requireTriggerOrStaffCaller_() {
     if (effective) effectiveEmail = String(effective.getEmail() || '').toLowerCase().trim();
   } catch (e) {}
 
-  if (!activeEmail || (effectiveEmail && activeEmail === effectiveEmail)) {
-    return { isTrigger: true, actorEmail: activeEmail || effectiveEmail, isStaff: true };
+  // Verified owner trigger (activeEmail === effectiveEmail)
+  if (activeEmail && effectiveEmail && activeEmail === effectiveEmail) {
+    return { isTrigger: true, actorEmail: activeEmail, isStaff: true };
   }
+
+  // Blank activeEmail: fail closed unless accompanied by an explicit verified trigger-event shape
+  if (!activeEmail) {
+    const hasTriggerShape = !!(eventObj && typeof eventObj === 'object' && (
+      (eventObj.triggerUid !== undefined && eventObj.triggerUid !== null && String(eventObj.triggerUid).trim() !== '') ||
+      (eventObj.range !== undefined && eventObj.range !== null)
+    ));
+    if (hasTriggerShape) {
+      return { isTrigger: true, actorEmail: effectiveEmail, isStaff: true };
+    }
+    throw new Error('AUTH_DENIED: Trigger execution requires a verified trigger event or Staff/Admin caller');
+  }
+
   if (!isEmailAllowed_(activeEmail)) {
     throw new Error('AUTH_DENIED: Account domain is not permitted for trigger execution');
   }

@@ -332,6 +332,18 @@
         (isObserver ? ' (Read-Only View)' : (isBookableDate ? '' : ' (Locked: Lead time)'));
     }
 
+    const printBtnsWrap = document.getElementById('dailyPrintPrepBtns');
+    if (printBtnsWrap) {
+      const roomsList = (APP_DATA && Array.isArray(APP_DATA.rooms) && APP_DATA.rooms.length > 0)
+        ? APP_DATA.rooms
+        : [];
+      printBtnsWrap.innerHTML = roomsList.map(function(rm) {
+        const safeName = escapeHtml(String(rm || ''));
+        const attrName = String(rm || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        return '<button type="button" class="btn btn-secondary btn-compact" onclick="printRoomDailyPrepSheet(\'' + attrName + '\')">\ud83d\udda8\ufe0f ' + safeName + '<\/button>';
+      }).join('');
+    }
+
     const projSel = document.getElementById('projectSelect');
     const currentProj = (!isObserver && APP_DATA.projects && APP_DATA.projects.length > 0 && projSel)
       ? APP_DATA.projects[projSel.value] : null;
@@ -1009,6 +1021,9 @@
 
   function quickSelectBook(dateStr, periodLabel) {
     if (isObserverView()) return;
+    if (window.STUDENT_EDIT_ROW_NUM && typeof cancelStudentEditMode === 'function') {
+      cancelStudentEditMode();
+    }
     const dateSel = document.getElementById('dateSelect');
     if (dateSel) dateSel.value = dateStr;
     if (typeof onBookingDateChange === 'function') onBookingDateChange();

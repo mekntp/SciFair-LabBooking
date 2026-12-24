@@ -112,6 +112,7 @@ function makeRichDocEnv(options = {}) {
       ['Date', 'DayType', 'BellSchedule', 'Periods', 'Project / Lab Class Title', 'Status', 'Supervisor', 'Lab Room', 'Remark'],
       ['2026-11-25', 'A', 'Wed', 'P8 (30min)', '', 'OPEN', '', '', ''],
       ['2026-11-26', 'B', 'Regular', 'P6', '', 'OPEN', '', '', ''],
+      ['2026-11-27', 'C', 'Regular', 'P4', '', 'OPEN', '', '', ''],
       ['2026-11-27', 'C', 'Regular', 'P6', '', 'OPEN', '', '', '']
     ]),
     'Projects': makeSheet('Projects', [

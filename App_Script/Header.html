@@ -61,7 +61,7 @@
 
 <!-- Navigation Tabs Row + Interactive Project Selector Pill (Student / Simulator only) -->
 <div class="nav-bar-row">
-  <div class="tabs" role="tablist" aria-label="Portal Navigation" style="margin-bottom:0;">
+  <nav class="tabs" aria-label="Portal Navigation" style="margin-bottom:0;">
     <button type="button" class="tab-btn hidden" id="navDashboardBtn" role="tab" aria-selected="false" onclick="switchTab('staffDashboardTab', this)">Dashboard</button>
 
     <div id="navGroupCalendar" class="nav-group nav-group-flat">
@@ -70,7 +70,7 @@
         <span class="nav-group-caret" aria-hidden="true">&#9662;</span>
       </button>
       <div id="navGroupCalendarMenu" class="nav-group-menu">
-        <button type="button" class="tab-btn active" id="navWeekBtn" role="tab" aria-selected="true" onclick="switchTab('weekTab', this)">Weekly View</button>
+        <button type="button" class="tab-btn active" id="navWeekBtn" role="tab" aria-selected="true" aria-current="page" onclick="switchTab('weekTab', this)">Weekly View</button>
         <button type="button" class="tab-btn" id="navCalBtn" role="tab" aria-selected="false" onclick="switchTab('calTab', this)">Daily View</button>
       </div>
     </div>
@@ -119,7 +119,7 @@
         <button type="button" class="tab-btn hidden" id="navCalendarBtn" role="tab" aria-selected="false" onclick="switchTab('adminCalendarTab', this)">Calendar &amp; Audit</button>
       </div>
     </div>
-  </div>
+  </nav>
 
   <div id="activeProjectPillWrap" class="project-pill-wrap hidden">
     <button type="button" id="activeProjectBanner" class="active-project-pill hidden" onclick="toggleProjectPillDropdown(event)" aria-haspopup="listbox" aria-expanded="false" title="Click to select Science Fair project group"></button>

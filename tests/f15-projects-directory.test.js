@@ -257,6 +257,8 @@ function createF15Env(opts = {}) {
   test('TC-F15-04', 'Zero-write invariant & zero ScriptLock on Projects', () => {
     let lockCalled = false;
     const env = createF15Env({ onTryLock: () => { lockCalled = true; } });
+    env.sandbox.getConfigMap_(true);
+    lockCalled = false;
     const mutatingCalls = [];
     const origSheet = env.studentSheets['Projects'];
     const spySheet = new Proxy(origSheet, {

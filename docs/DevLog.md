@@ -1,6 +1,29 @@
 # Engineering DevLog — Lab Oops OS (Project 13)
 
-Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.1`.
+Architectural notes, debugging lessons, and technical constraints recorded across `v3.2.5` -> `v3.7.2`.
+
+---
+
+## 2026-12-24 — `v3.7.2c`: UI/A11y Polish, Security Hygiene & Ops Runbook (Bucket C)
+- **C-01 & C-02 (UI/A11y & Client State):** Darkened low-contrast button/slot colors and added `:focus-visible` pill outlines in `Styles.html`; replaced `role="tablist"` on grouped nav with `<nav>` + `aria-current="page"`; routed `openChemPrepReceiptModal()` through `openModalEl()`; added `for`/`aria-label` attributes on filter/form inputs; added `cancelStudentEditMode()` call in `quickSelectBook()`, `REFRESH_STOCK_SEQ_` race guard in `refreshSlotStock()`, validation on incomplete equip/chem rows, dynamic `APP_DATA.rooms` print buttons, preserved `mailto:` in `#noProjectContactSpan`, and queued copy when `!docUrl`.
+- **C-03 & C-04 (Security & Reliability):** Restricted `authorizeGmailAliasOnce()` (masked response), `menuRestructureSheets()`, and inventory maintenance menu handlers to `requireAdminAccess_()` with `withScriptLock_()`; stopped seeding `SUPERADMIN_EMAIL` into `Backend!Config`; scrubbed `SUPERADMIN_EMAIL` from `99_ProductionReset.js` `AUTH_DENIED`, re-sanitized preserved rows, and switched to `invalidateAllAppCaches_()`. Fixed `addRangeOnMatchedToken_()` `lastIndexOf` offset matching, closed `templateDoc` in `try/finally`, added `TUT_CACHE_EPOCH` salt + best-effort `setUserTutorialStatus_()` cache writes, filtered past-dated `PENDING` rows from `sendDailyTaltDigest()`, logged `ALIAS_FALLBACK_USED`, and capped saved templates at `10` per project.
+- **C-05 (Runbook & Version Sync):** Updated `docs/RUNBOOK.md` with corrected menu entrypoints, Node `>=20 <23`, `@HEAD` trigger/staging warning, and Owner Transfer / Secret Rotation / `DEAD` Outbox remediation. Synced `APP_VERSION` to `v3.7.2c`.
+
+---
+
+## 2026-12-24 — `v3.7.2b`: Concurrency, Outbox & Validation Hardening (Bucket B)
+- **Outbox & Trigger Cadence (B-02, B-03):** `enqueueOutboxJob_()` now resets `ATTEMPTS` to `0` on `DOC_SYNC` coalesce and sets `OUTBOX_HAS_WORK` in `ScriptCache`. `claimOutboxJobs_()` skips claiming a second active `DOC_SYNC` for a `bookingId` already `RUNNING`. `drainOutbox_()` isolates `finalizeOutboxJob_()` errors per job and clears `OUTBOX_HAS_WORK` when idle. `setupTriggers_()` schedules `drainOutbox` every 5 minutes and `reconcileOrphanDocTabs()` calls `pruneDoneOutboxRows_(backendSS, 14)`.
+- **Inventory & Security Boundaries (B-05, B-06, B-07):** `03_InventoryService.js` flags malformed reservation JSON (`CORRUPT_RESERVATION_JSON`) and guards diluted liquid vs solid gram stock and mismatched units. `apiUpdateBookingFromLog()` no longer requires `ADMIN_GATEWAY_PIN`, `DELETE_FROM_LOGS` requires `requireAdminAccess_()`, and `verifyAdminGatewayPin_()` isolates global lockout to Admin callers. `requireTriggerOrStaffCaller_(eventObj)` fails closed on blank `activeEmail` without a verified trigger event shape.
+- **CI Lint & Batching (B-08, B-09):** Enabled `eslint-plugin-no-unsanitized` in `eslint.config.js`, added `npm run lint` to `.github/workflows/ci.yml`, batched `hidePastWeekRows()`, and returned `{ ok, granted, failed }` from `grantSilentDocEditors_()`.
+
+---
+
+## 2026-12-24 — `v3.7.2`: Immediate Hotfixes (Bucket A — H-01 through H-10)
+- **Student Form Safety Init (H-01) & Shared Export Utility (H-06):** Moved `#wasteBody` and 6-row `#riskAssessmentBody` initialization out of `if (hasQueueVisibility)` in `Script_State.html` `initForm()`. Moved `downloadTextAsFile()` from the Admin-only `Footer.html` block into shared `Script_State.html` scope (ES5-safe).
+- **Full-Width Import & Validation (H-02), Audit Escaping & Expiry Filter (H-07, H-09):** Updated `apiAdminCommitImportData()` in `06_Router.js` to batch-write full inventory column width via header mapping and validate `status`, `labRoom`, and `docUrl` on Bookings import. Escaped `CHAT_NIGHTLY_AUDIT_ALERT` variables and `overallStatus` / `issueSummary` with `escapeEmailHtml_()`. Excluded `EXPIRED` rows from `isActive` in `runInternalSheetAuditCore_()`.
+- **Digest Expiry/Lock Ordering & Reentrant Lock (H-03):** Moved `expireStaleClarificationRows_()` before `withScriptLock_(15000)` and before `DAILY_DIGEST_ENABLED === false` in `sendDailyTaltDigest()`, and added `SCRIPT_LOCK_DEPTH_` inside `withScriptLock_()` in `02_DatabaseService.js`.
+- **Safe `DOC_CREATE` Rollback (H-04) & `procedure`/`notes` Sync (H-05):** Passed verified `allowedDocId` into `deleteDocTabsByUrls_()` and required confirmed Queue write-back before clearing `createdNewTabUrl`. Added `BOOKING_DOC_RANGES_.PROCEDURE` and `NOTES` in `04_DocService.js` with non-destructive fallback and wired `procedure`/`notes` from `apiStudentUpdateBooking()`.
+- **Centralized Email List Parsing (H-08) & Prep-Lock Preservation (H-10):** Added `parseEmailList_(raw)` in `00_Config.js` and reused it in `04_DocService.js`, `05_NotificationService.js`, and `08_ProjectsDirectory.js`. Re-merged `prepBatchId`, `preparedBy`, and `preparedAt` from existing Queue rows in `apiProcessTaltDecision()` and `apiUpdateBookingFromLog()`.
 
 ---
 
@@ -179,3 +202,7 @@ Architectural notes, debugging lessons, and technical constraints recorded acros
 - Completed T4 Equipment Condition modal (`Modals.html`, `Script_StaffWorkflows.html`), T5 actor email + `Asia/Bangkok` `yyyy-MM-dd HH:mm` Chat card subtitle, T6 split Prep/Supervise selector + `BookingOps.PrepAssignee` persistence + 2-button Google Chat `cardsV2` assignment card with optional `<users/USER_ID>` pings, and T7 `Prepared by:` line in `buildChemBatchPrintHtml()`.
 - Fixed `TC-V360-GOV1` hardcoded `'v3.6.0'` assertion and appended `TC-V361A-T5`, `TC-V361A-T6A`, `TC-V361A-T7` to `tests/v361a-polish-ack.test.js`.
 - Kept `Backend!Queue` untouched at 26 columns (`A–Z`). No commands (`node`, `clasp`, `git`, `npm`) executed.
+
+## 2026-12-24 — v3.7.2b Part 2 (Bucket B Completion)
+- Completed remaining Bucket B items: B-01 (Outbox decoupling outside `ScriptLock`), B-02 remainder (Chat job split with `skipChat: true` + in-flight `DOC_CREATE` `updatedAt` re-sync), B-04 (Room Blocker Schedule/dedup/idempotency/conflict override, entity status rules, intra-batch `ASSIGN_TALT` guard, `onBackendEdit` multi-row `BLK-` revert + Schedule rebuild), B-06 UI (Booking Log Edit confirm modal without PIN, Admin-only `DELETE_FROM_LOGS` UI, `isAdmin`-only Stealth Gateway tutorial step), and doc/test syncs.
+- No tests, `clasp`, `git`, `npm`, `node`, `dev.ps1`, or browser QA commands were executed per strict scope.
