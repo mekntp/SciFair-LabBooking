@@ -38,6 +38,10 @@ function readRoot(rel) {
   assert(daily.includes('for="calDateFilter"'), 'DailyView.html date label must use for="calDateFilter"');
   assert(myBookings.includes('id="myBookingsStatusFilter" aria-label='), 'MyBookings status filter must have aria-label');
   assert(myBookings.includes('id="myBookingsSearch" aria-label='), 'MyBookings search must have aria-label');
+
+  const modals = readApp('Modals.html');
+  assert(!modals.includes('editBookingAdminPin'), 'Modals.html #editBookingModal must not render editBookingAdminPin');
+  assert(!modals.includes('Admin Password Required to Save Log Edits'), 'Modals.html #editBookingModal must not render Admin Password label');
   console.log('PASS: TC-V372C-01 WCAG contrast, focus-visible, semantic nav, modal keyboard & labels verified');
 })();
 

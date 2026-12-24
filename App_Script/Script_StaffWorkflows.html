@@ -2143,8 +2143,6 @@
     if (editPrepSel) {
       editPrepSel.value = rec.prepAssignee ? (getSupervisorDisplayName(rec.prepAssignee) || rec.prepAssignee) : '';
     }
-    const pinEl = document.getElementById('editBookingAdminPin');
-    if (pinEl) pinEl.value = '';
     const fbEl = document.getElementById('editBookingFeedback');
     fbEl.value = rec.feedback || '';
     if (fbEl.classList) fbEl.classList.remove('input-invalid');
@@ -2218,7 +2216,6 @@
       supervisor: document.getElementById('editBookingSup').value,
       prepAssignee: document.getElementById('editBookingPrep') ? document.getElementById('editBookingPrep').value : '',
       feedback: document.getElementById('editBookingFeedback').value,
-      adminPin: document.getElementById('editBookingAdminPin') ? document.getElementById('editBookingAdminPin').value.trim() : '',
       equipment: collectedEquip,
       chemicals: collectedChems
     };
